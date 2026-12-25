@@ -31,6 +31,7 @@ class ProviderError(Exception):
     (ProviderError(429, "You exceeded your current quota. quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
      "daily_limit"),
     (ProviderError(429, "Rate limit reached for model `x` on tokens per day (TPD): Limit 200000"), "daily_limit"),
+    (ProviderError(429, "Rate limit exceeded: free-models-per-day"), "daily_limit"),
     (ProviderError(429, "Rate limit reached for model `x` on tokens per minute (TPM)"), "rate_limit_or_quota"),
     # Wrong keys
     (ProviderError(401, "Incorrect API key provided"), "invalid_api_key"),

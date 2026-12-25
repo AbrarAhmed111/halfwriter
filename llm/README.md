@@ -19,6 +19,8 @@ cp .env.example .env
 
 On PowerShell, use `Copy-Item .env.example .env`. The keys in `.env` serve `/api/chat`: Google Gemini, Groq, OpenAI, Anthropic, Mistral, Cerebras, Cohere and OpenRouter. Add more keys for one provider by numbering them, as in `GOOGLE_API_KEY1`, `GOOGLE_API_KEY2`. The co-writer never uses them; it works with the keys writers send. Keep unused keys blank and never commit `.env`.
 
+A key that hits a limit rests for as long as the provider says, then rejoins by itself. When the provider doesn't say, daily limits last until midnight Pacific for Gemini and midnight UTC for OpenRouter, and an hour elsewhere. Other limits last a minute. If a provider can't be reached, all its keys rest for a minute.
+
 Start the API:
 
 ```bash
@@ -57,7 +59,7 @@ The answer is one JSON event per line:
 
 | Event | Meaning |
 | --- | --- |
-| `{"type":"failed","provider","key","model","reason","state","rest"}` | A key or model didn't work, and how long to rest it |
+| `{"type":"failed","provider","key","model","reason","state","rest"}` | A key or model didn't work, and how long to rest it. Adds `"outage":true` when the whole AI can't be reached |
 | `{"type":"using","provider","key","model"}` | Who is answering |
 | `{"type":"text","text"}` | The next words |
 | `{"type":"restart"}` | Drop the words so far; another AI starts over |
@@ -92,7 +94,7 @@ The response includes the assistant reply, provider and model, token usage, dete
 ### Other endpoints
 
 - `GET /api/chat/fast-prompts` returns suggested prompts.
-- `GET /health` returns service health.
+- `GET /health` returns service health, and for each key and model its `status` (`available`, `rate_limited`, `quota_exhausted`, `invalid` or `temporarily_unavailable`), the `reason`, and when it is `available_again`. It never shows a key. This is kept in memory, so a restart clears it.
 
 `/api/chat` does not stream.
 

@@ -3,6 +3,7 @@ Co-writer endpoint. Streams an answer from the writer's own AIs, using the keys 
 
 The reply is one JSON object per line:
   {"type": "failed", "provider", "key", "model", "reason", "state", "rest"}   a key failed, moving on
+                                                    (and "outage": true when its whole AI can't be reached)
   {"type": "using", "provider", "key", "model"}                               this one is answering
   {"type": "text", "text"}                                                    the next piece of the answer
   {"type": "restart"}                                                         drop the text so far
@@ -69,7 +70,7 @@ async def events(request: WriterRequest) -> AsyncIterator[Dict[str, Any]]:
                     yield {"type": "using", **_who(event.deployment)}
                 elif isinstance(event, Failed):
                     yield {"type": "failed", **_who(event.deployment), "reason": event.reason, "state": event.state,
-                           "rest": event.rest}
+                           "rest": event.rest, **({"outage": True} if event.outage else {})}
                 elif isinstance(event, Restart):
                     yield {"type": "restart"}
                 elif isinstance(event, Finished):

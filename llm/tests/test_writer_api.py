@@ -134,3 +134,9 @@ def test_prompts_carry_the_job():
 
 def test_a_long_passage_gets_room_for_a_longer_version():
     assert prompt(task="rewrite", text="x" * 40_000)[2] == 20_000
+
+
+async def test_an_unreachable_ai_is_reported_as_an_outage(monkeypatch):
+    monkeypatch.setitem(PROVIDERS, "groq", dataclasses.replace(PROVIDERS["groq"], base_url="http://127.0.0.1:9"))
+    failed, error = await ask(ai("groq", "a", "b"))
+    assert (failed["reason"], failed["outage"], error["type"]) == ("network_or_timeout", True, "error")

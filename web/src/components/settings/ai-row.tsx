@@ -14,6 +14,7 @@ import {
   isConnected,
   keyState,
   modelsOf,
+  restLabel,
   type AiAccess,
   type AiId,
   type AiInfo,
@@ -166,7 +167,7 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
                   ••••{key.secret.slice(-4)}
                 </span>
                 <span className={cn('flex-1 whitespace-nowrap text-sm font-medium', states[state].tone)}>
-                  {states[state].label}
+                  {restLabel(key, now) ?? states[state].label}
                 </span>
                 <span className="ml-auto flex">
                   {!works(state) && (

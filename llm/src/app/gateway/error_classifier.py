@@ -50,7 +50,7 @@ _BALANCE = re.compile(
     r"insufficient_quota|insufficient (credit|balance|fund)|credit_balance|credit balance|spend_limit_exceeded"
     r"|usage_limit_exceeded|billing_hard_limit|billing_error|credits? (are|is) depleted|requires more credits"
     r"|key limit exceeded|payment required")
-_DAILY = re.compile(r"per ?day|\btpd\b|\brpd\b|daily")
+_DAILY = re.compile(r"per[ _-]?day|\btpd\b|\brpd\b|daily")
 _WRONG_KEY = re.compile(r"api[ _]key[ _](not valid|invalid)|(incorrect|invalid) (x-)?api[ -]key|unauthorized"
                         r"|authentication")
 _MODEL = re.compile(r"model_not_found|decommissioned|invalid model|not a valid model|model.*(does not exist|not found)"

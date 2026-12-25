@@ -4,12 +4,15 @@ Tests /health, /api/chat, /api/chat/fast-prompts, and CORS headers.
 Completely mocked (zero tokens consumed).
 """
 
+from datetime import datetime, timezone
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from unittest.mock import patch, AsyncMock
 
 from src.app.main import app
-from src.app.gateway import GatewayResult
+from src.app.gateway import PROVIDERS, GatewayResult, KeyAccess, deployments_of
+from src.app.services import gateway
 
 
 @pytest.fixture
@@ -38,6 +41,24 @@ async def test_health():
         assert data["status"] == "healthy"
         assert "rag_index" in data
         assert "gateway" in data
+
+
+@pytest.mark.asyncio
+async def test_health_says_what_each_key_is_doing(monkeypatch):
+    """Each key shows its status and when it is back, and never the key itself."""
+    deployments = deployments_of(PROVIDERS["groq"], [KeyAccess(s, f"sk-secret-{s}") for s in "abc"], "main", "")
+    deployments[0].mark_cooldown(90, "rate_limit_or_quota")
+    deployments[1].mark_disabled("invalid_api_key")
+    monkeypatch.setattr(gateway, "deployments", deployments)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/health")
+    shown = response.json()["gateway"]["deployments"]
+    assert [(d["status"], d["reason"]) for d in shown] == [
+        ("rate_limited", "rate_limit_or_quota"), ("invalid", "invalid_api_key"), ("available", None)]
+    back = datetime.fromisoformat(shown[0]["available_again"]) - datetime.now(timezone.utc)
+    assert 60 < back.total_seconds() <= 90
+    assert shown[1]["available_again"] is None and shown[2]["available_again"] is None
+    assert "sk-secret" not in response.text
 
 
 @pytest.mark.asyncio

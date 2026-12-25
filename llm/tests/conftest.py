@@ -33,7 +33,7 @@ def no_real_keys(monkeypatch):
 class FakeProvider:
     """
     A provider on this computer that speaks the OpenAI and Anthropic streaming formats.
-    `answers` maps an API key to what it gets: a list of text pieces, or (status, body).
+    `answers` maps an API key to what it gets: a list of text pieces, or (status, body[, headers]).
     A None among the pieces cuts the connection there.
     """
 
@@ -56,6 +56,8 @@ class FakeProvider:
                     self.send_response(answer[0])
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(data)))
+                    for name, value in (answer[2] if len(answer) > 2 else {}).items():
+                        self.send_header(name, value)
                     self.end_headers()
                     self.wfile.write(data)
                     return

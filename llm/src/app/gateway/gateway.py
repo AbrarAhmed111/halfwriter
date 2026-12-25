@@ -18,6 +18,7 @@ from .adapters import stream_completion
 from .deployment import ProviderDeployment
 from .error_classifier import ErrorClassifier, InvalidOutputError
 from .status import ProviderStatusEvent
+from .waits import stated_wait
 
 logger = logging.getLogger("LLMGateway")
 
@@ -33,6 +34,7 @@ class Failed:
     reason: str
     state: Optional[str]
     rest: Optional[float]
+    outage: bool = False  # The whole provider is unreachable, not only this key
 
 
 @dataclass
@@ -79,7 +81,7 @@ class LLMGateway:
     def __init__(self, deployments: List[ProviderDeployment], max_attempts: Optional[int] = None,
                  timeout: float = 30.0):
         self.deployments = deployments
-        self.max_attempts = max_attempts
+        self.max_attempts = max_attempts or None  # None or 0: until nothing is left to try
         self.timeout = timeout
 
     def get_available_deployments(self) -> List[ProviderDeployment]:
@@ -132,7 +134,9 @@ class LLMGateway:
                 effect = ErrorClassifier.effect(reason)
                 # An answer that broke off proves the provider is reachable, so its other keys stay in.
                 skip = "deployment" if started and effect.skip == "provider" else effect.skip
-                self._sideline(deployment, effect.state, effect.rest, skip)
+                rest = stated_wait(error, reason, deployment.provider) or effect.rest
+                if effect.state is not None:
+                    self._sideline(deployment, reason, rest, skip)
                 queue = [d for d in queue if not _shares(d, deployment, skip)]
                 # The provider's own message can repeat the key or the prompt, so it stays out of the log.
                 logger.warning(
@@ -141,9 +145,10 @@ class LLMGateway:
                 )
                 if started:
                     yield Restart()
-                yield Failed(deployment, reason, effect.state, effect.rest)
+                yield Failed(deployment, reason, effect.state, rest, outage=skip == "provider")
                 continue
 
+            deployment.mark_available()
             logger.info(
                 f"✅ {deployment.name} ({deployment.default_model}) answered in "
                 f"{int((time.monotonic() - began) * 1000)}ms | {usage.get('total_tokens', 0)} tokens"
@@ -154,16 +159,21 @@ class LLMGateway:
         logger.error(f"❌ No provider could answer after {attempts} attempts.")
         raise GatewayUnavailableError("No LLM provider could answer. They are out of quota, unreachable or not set up.")
 
-    def _sideline(self, failed: ProviderDeployment, state: Optional[str], rest: Optional[float], skip: str) -> None:
-        """Keeps a failed deployment out of later requests, with everything that shares an empty or wrong key."""
-        if state is None:
-            return
+    def _sideline(self, failed: ProviderDeployment, reason: str, rest: Optional[float], skip: str) -> None:
+        """
+        Keeps a failed deployment out of later requests, with everything that shares its empty or wrong key,
+        or its unreachable provider.
+        """
         for deployment in self.deployments:
-            if deployment is failed or (skip == "key" and _shares(deployment, failed, "key")):
-                if rest is None:
-                    deployment.mark_disabled()
-                else:
-                    deployment.mark_cooldown(rest)
+            if deployment is not failed and not _shares(deployment, failed, skip):
+                continue
+            if deployment.is_permanently_disabled:
+                continue
+            if rest is None:
+                deployment.mark_disabled(reason)
+            # What rests along may already be resting longer, for a reason of its own.
+            elif deployment is failed or deployment.cooldown_until < time.time() + rest:
+                deployment.mark_cooldown(rest, reason)
 
     async def generate(
         self,
