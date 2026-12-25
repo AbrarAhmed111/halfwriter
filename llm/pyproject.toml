@@ -13,6 +13,8 @@ dependencies = [
     "openai>=1.50.0",
     "python-dotenv>=1.0.1",
     "anthropic>=0.80.0",
+    "cryptography>=43",
+    "pyjwt[crypto]>=2.10",
 ]
 
 [dependency-groups]

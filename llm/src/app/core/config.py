@@ -9,6 +9,7 @@ Provider API keys are not declared here: the gateway discovers any number of num
 import os
 from functools import lru_cache
 from typing import List, Optional
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +45,10 @@ class Settings(BaseSettings):
     # Lets writers use Ollama and LM Studio, which this server reaches at its own localhost. Unset: only while
     # ENVIRONMENT=development. Leave it off on a shared server, where localhost isn't the writer's computer.
     ALLOW_LOCAL_AI: Optional[bool] = None
+
+    # Saving writers' keys to their accounts. SEAL_KEYS encrypts them: see core/sealing.py.
+    SUPABASE_URL: str = ""
+    SEAL_KEYS: SecretStr = SecretStr("")
 
     # Provider models (keys are discovered dynamically, see gateway/providers.py)
     GEMINI_MODEL: str = "gemini-2.5-flash-lite"
