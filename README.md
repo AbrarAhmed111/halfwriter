@@ -228,14 +228,24 @@ The two apps deploy and scale independently. On Vercel, create a project
 for `web` with **Root Directory** set to `web`, and set
 `NEXT_PUBLIC_BASE_URL` to the deployed backend URL.
 
-Deploy `llm` first, then copy its production URL into the web project.
+Go in this order, for the first deploy and for updates that touch saved keys:
+
+1. Run the new files in [`supabase/migrations`](supabase/migrations). Saved keys
+   need the `ai_keys` table.
+2. Deploy `llm` with `SUPABASE_URL` and `SEAL_KEYS` set.
+3. Copy its production URL into the web project and deploy `web`.
+
+`SEAL_KEYS` is the master key for writers' saved keys. Whoever runs the server
+makes the value and enters it in the host's settings themselves; don't send it
+through a chat or a ticket. Keep a backup somewhere apart from the database. See
+[Saved keys](llm/README.md#saved-keys) for how to make, back up and change it.
 
 For generic hosts:
 
 - `web`: `npm ci` + `npm run build` + `npm start`.
 - `llm`: `uv sync --frozen --no-dev` + `uv run uvicorn src.app.main:app
-  --host 0.0.0.0 --port 8000` (no `--reload`), set `ENVIRONMENT=production` and
-  `ALLOWED_ORIGINS`. In production, Ollama and LM Studio are off unless
+  --host 0.0.0.0 --port 8000` (no `--reload`), set `ENVIRONMENT=production`,
+  `ALLOWED_ORIGINS`, `SUPABASE_URL` and `SEAL_KEYS`. In production, Ollama and LM Studio are off unless
   `ALLOW_LOCAL_AI=true`; only set it when `llm` runs on the writer's own computer.
 
 ## Related docs

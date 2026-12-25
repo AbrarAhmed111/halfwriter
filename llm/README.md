@@ -91,6 +91,7 @@ Make a master key with:
 python -c "import base64, os; print('1:' + base64.b64encode(os.urandom(32)).decode())"
 ```
 
+- **Name it plainly.** A name may hold only letters, digits, `_` and `-`. Anything else stops the server at startup.
 - **Keep it here only.** Never put it in the web app, Supabase or git.
 - **Back it up, apart from the database.** If it is lost, saved keys can't be opened and every writer has to add theirs again.
 - **To change it,** put a new one with a new name first and keep the old one after a comma: `2:...,1:...`. The first encrypts new keys, and all of them open old ones. Existing rows are not encrypted again, so taking an old master key out means the keys saved with it have to be added again.
