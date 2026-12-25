@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@jest/globals'
 import {
   aiList,
+  browserKeys,
   cantAdd,
+  endOf,
   failureMessage,
   isConnected,
   keyState,
@@ -10,12 +12,25 @@ import {
   switchNote,
   type AiAccess,
   type Failure,
+  type KeyRow,
 } from '@/utils/ais'
 import reducer, { ais as act, cleaned, type AisState } from '../aisSlice'
 
 const NOW = 1_000_000
 const key = (id: string, rests = {}) => ({ id, secret: `sk-${id}`, rests })
 const access = (...keys: AiAccess['keys']): AiAccess => ({ keys })
+const sealed = (id: string, user = 'a') => ({
+  user,
+  sealed: `v1.${id}`,
+  last4: 'wxyz',
+  fingerprint: `print-${id}`,
+  created_at: '2026-12-01T00:00:00+00:00',
+})
+const kept = (id: string, user = 'a', rests = {}) => ({ id, saved: sealed(id, user), rests })
+const row = (id: string, day: number, provider: KeyRow['provider'] = 'gemini'): KeyRow => {
+  const { user: _, ...rest } = sealed(id)
+  return { ...rest, id, provider, created_at: `2026-12-0${day}T00:00:00+00:00` }
+}
 const failure = (over: Partial<Failure> = {}): Failure => ({
   provider: 'gemini',
   key: 'a',
@@ -71,6 +86,23 @@ describe('what is sent to the server', () => {
     const wrong = key('a', { '*': { state: 'wrong', until: null } })
     expect(routeFor({ gemini: access(wrong, key('b')) }, 'gemini', false, NOW)[0].keys).toHaveLength(1)
     expect(routeFor({ gemini: access(wrong) }, 'gemini', false, NOW)).toEqual([])
+  })
+
+  it('sends a saved key sealed, and a browser key as it is', () => {
+    const state = { gemini: access(key('a'), kept('s')) }
+    expect(routeFor(state, 'gemini', false, NOW)[0].keys).toStrictEqual([
+      { id: 'a', secret: 'sk-a', resting: {} },
+      { id: 's', sealed: 'v1.s', resting: {} },
+    ])
+  })
+
+  it('sends no more keys for one AI than the server takes', () => {
+    const many = Array.from({ length: MAX_KEYS + 1 }, (_, i) => key(`${i}`))
+    const sent = (keys: AiAccess['keys']) =>
+      routeFor({ gemini: access(...keys) }, 'gemini', false, NOW)[0].keys.map(k => k.id)
+    expect(sent(many)).toEqual(many.slice(0, MAX_KEYS).map(k => k.id))
+    const wrong = key('0', { '*': { state: 'wrong', until: null } })
+    expect(sent([wrong, ...many.slice(1)])).toEqual(many.slice(1).map(k => k.id))
   })
 
   it('does not count a local AI without a model as connected', () => {
@@ -154,6 +186,106 @@ describe('keys over time', () => {
   })
 })
 
+describe('keys saved to an account', () => {
+  const used = { '*': { state: 'empty' as const, until: NOW + 1000 } }
+  const mixed: AisState = {
+    gemini: { keys: [kept('s1'), key('b'), kept('s2', 'b')], model: 'gemini-9' },
+    groq: { keys: [kept('s3')], backup: '' },
+  }
+
+  it('drops the saved keys of anyone else', () => {
+    expect(reducer(mixed, act.savedKept('b'))).toEqual({
+      gemini: { keys: [key('b'), kept('s2', 'b')], model: 'gemini-9' },
+      groq: { keys: [], backup: '' },
+    })
+    expect(reducer(mixed, act.savedKept(null)).gemini!.keys).toEqual([key('b')])
+  })
+
+  it('makes the saved keys exactly what the account has, oldest first', () => {
+    const before: AisState = {
+      gemini: { keys: [{ ...kept('s2', 'a', used), worked: true }, key('b'), kept('gone')] },
+      groq: { keys: [kept('s3')], model: 'x' },
+    }
+    const after = reducer(
+      before,
+      act.savedLoaded({
+        user: 'a',
+        rows: [
+          row('s4', 3),
+          row('s2', 2),
+          row('s1', 1),
+          row('m', 1, 'mistral'),
+          row('?', 1, 'skynet' as KeyRow['provider']),
+        ],
+      }),
+    )
+    expect(after.gemini!.keys.map(k => k.id)).toEqual(['b', 's1', 's2', 's4'])
+    expect(after.gemini!.keys[2]).toEqual({
+      id: 's2',
+      saved: { ...sealed('s2'), created_at: '2026-12-02T00:00:00+00:00' },
+      worked: true,
+      rests: used,
+    })
+    expect(after.groq).toEqual({ keys: [], model: 'x' })
+    expect(after.mistral!.keys.map(k => k.id)).toEqual(['m'])
+    expect(Object.keys(after).sort()).toEqual(['gemini', 'groq', 'mistral'])
+  })
+
+  it('does not keep a plain copy of a key the account lists', () => {
+    const before = { gemini: access({ ...key('s1', used), worked: true }) }
+    const after = reducer(before, act.savedLoaded({ user: 'a', rows: [row('s1', 1)] }))
+    expect(after.gemini!.keys).toHaveLength(1)
+    expect(after.gemini!.keys[0]).toMatchObject({ saved: { sealed: 'v1.s1' }, worked: true, rests: used })
+    expect(after.gemini!.keys[0]).not.toHaveProperty('secret')
+  })
+
+  it('turns a browser key into a saved one where it is', () => {
+    const before = { gemini: access({ ...key('a', used), worked: true }, key('b')) }
+    const after = reducer(before, act.keySaved({ ai: 'gemini', id: 'a', saved: sealed('a') }))
+    expect(after.gemini!.keys).toStrictEqual([{ ...kept('a', 'a', used), worked: true }, key('b')])
+  })
+
+  it('adds a saved key that is new here, and replaces one that is not', () => {
+    const added = reducer({}, act.keySaved({ ai: 'gemini', id: 's', saved: sealed('s') }))
+    expect(added.gemini!.keys).toStrictEqual([kept('s')])
+    const again = reducer(added, act.keySaved({ ai: 'gemini', id: 's', saved: sealed('new') }))
+    expect(again.gemini!.keys).toStrictEqual([{ id: 's', saved: sealed('new'), rests: {} }])
+  })
+
+  it('tells two saved keys apart when one is put back', () => {
+    const start = { gemini: access(kept('s1'), kept('s2')) }
+    const gone = reducer(start, act.keyRemoved({ ai: 'gemini', key: 's1' }))
+    const put = act.keyPut({ ai: 'gemini', key: kept('s1'), index: 0 })
+    expect(reducer(gone, put)).toEqual(start)
+    expect(reducer(start, put)).toEqual(start)
+  })
+
+  it('shows the end of either kind, and finds the browser ones', () => {
+    expect(endOf(key('abcd'))).toBe('abcd')
+    expect(endOf(kept('s'))).toBe('wxyz')
+    expect(browserKeys({ gemini: access(kept('s'), key('a')), anthropic: access(key('c')) })).toEqual([
+      { ai: 'anthropic', key: key('c') },
+      { ai: 'gemini', key: key('a') },
+    ])
+  })
+
+  it('loads saved keys from storage, and drops damaged ones', () => {
+    const { sealed: _, ...partial } = sealed('p')
+    const keys = [
+      kept('s'),
+      { ...key('worked'), worked: true },
+      { id: 'neither', rests: {} },
+      { ...kept('both'), secret: 'sk' },
+      { id: 'partial', saved: partial },
+      { id: 'number', saved: { ...sealed('n'), last4: 1 } },
+      { id: 'null', saved: null },
+    ]
+    expect(cleaned({ gemini: { keys } })).toEqual({
+      gemini: access(kept('s'), { ...key('worked'), worked: true }),
+    })
+  })
+})
+
 describe('what the writer is told', () => {
   const ais: AisState = { gemini: access(key('a'), key('b')), anthropic: access(key('c')) }
   const used = { provider: 'gemini' as const, key: 'b', model: 'gemini-2.5-flash-lite' }
@@ -181,11 +313,21 @@ describe('what the writer is told', () => {
     expect(failureMessage([])).toMatch(/Settings/)
   })
 
+  it('says to add a key again when it can’t be opened', () => {
+    const unreadable = { reason: 'unreadable_key', state: 'wrong' as const, rest: null }
+    expect(failureMessage([failure(unreadable), failure({ ...unreadable, provider: 'anthropic' })])).toBe(
+      'Your saved key can’t be opened. Remove it in Settings and add it again.',
+    )
+    expect(switchNote([failure(unreadable)], used, ais)).toBe(
+      'Gemini key 1 has to be added again. Using key 2.',
+    )
+  })
+
   it('has a plain message for every reason the server gives', () => {
     const reasons = [
       'out_of_balance', 'daily_limit', 'rate_limit_or_quota', 'provider_server_error', 'unknown_error',
       'invalid_api_key', 'model_or_endpoint_not_found', 'network_or_timeout', 'refusal', 'bad_request',
-      'invalid_output', 'local_off', 'bad_address',
+      'invalid_output', 'local_off', 'bad_address', 'unreadable_key',
     ]
     reasons.forEach(reason => {
       expect(failureMessage([failure({ reason })])).not.toMatch(/undefined|None of your/)

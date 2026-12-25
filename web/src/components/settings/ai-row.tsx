@@ -11,6 +11,7 @@ import { useApp, useStore } from '@/store/hooks'
 import store from '@/store/store'
 import {
   cantAdd,
+  endOf,
   isConnected,
   keyState,
   modelsOf,
@@ -162,8 +163,8 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
             return (
               <li key={key.id} className="flex min-h-[3rem] flex-wrap items-center gap-x-3 py-1.5">
                 <span className="tnum w-5 text-sm text-ink-3">{i + 1}</span>
-                <span className="w-20 font-medium" aria-label={`Key ending in ${key.secret.slice(-4)}`}>
-                  ••••{key.secret.slice(-4)}
+                <span className="w-20 font-medium" aria-label={`Key ending in ${endOf(key)}`}>
+                  ••••{endOf(key)}
                 </span>
                 <span className={cn('flex-1 whitespace-nowrap text-sm font-medium', states[state].tone)}>
                   {states[state].label}

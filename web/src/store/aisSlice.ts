@@ -10,11 +10,13 @@ import {
   type Ais,
   type ApiKey,
   type Failure,
+  type KeyRow,
+  type SavedKey,
   type Used,
 } from '@/utils/ais'
 import { uid } from '@/utils/text'
 
-/** The writer’s AIs and keys. Saved in this browser, apart from their stories. */
+/** The writer’s AIs and keys. Kept in this browser, apart from their stories. */
 export type AisState = Ais
 
 const initialState: AisState = {}
@@ -40,7 +42,48 @@ const aisSlice = createSlice({
     keyPut(state, action: PayloadAction<{ ai: AiId; key: ApiKey; index: number }>) {
       const { ai, key, index } = action.payload
       const { keys } = (state[ai] ??= { keys: [] })
-      if (!keys.some(k => k.secret === key.secret)) keys.splice(index, 0, key)
+      // Saved keys have no secret, so only their ids can tell them apart.
+      const same = (k: ApiKey) => k.id === key.id || (k.secret !== undefined && k.secret === key.secret)
+      if (!keys.some(same)) keys.splice(index, 0, key)
+    },
+    /** The account has this key now, so the plain copy goes. */
+    keySaved(state, action: PayloadAction<{ ai: AiId; id: string; saved: SavedKey }>) {
+      const { ai, id, saved } = action.payload
+      const { keys } = (state[ai] ??= { keys: [] })
+      const key = keys.find(k => k.id === id)
+      if (!key) {
+        keys.push({ id, saved, rests: {} })
+        return
+      }
+      delete key.secret
+      key.saved = saved
+    },
+    /** Drops saved keys that belong to anyone but this writer. */
+    savedKept(state, action: PayloadAction<string | null>) {
+      for (const access of Object.values(state))
+        access.keys = access.keys.filter(k => !k.saved || k.saved.user === action.payload)
+    },
+    /** Makes the saved keys exactly the ones the account lists. */
+    savedLoaded(state, action: PayloadAction<{ user: string; rows: KeyRow[] }>) {
+      const { user, rows } = action.payload
+      // Going through our own list skips AIs this version doesn’t know.
+      for (const { id: ai } of aiList) {
+        const mine = rows
+          .filter(r => r.provider === ai)
+          .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+        if (!state[ai] && !mine.length) continue
+        const access = (state[ai] ??= { keys: [] })
+        const here = new Map(access.keys.map(k => [k.id, k]))
+        const listed = new Set(mine.map(r => r.id))
+        access.keys = [
+          ...access.keys.filter(k => !k.saved && !listed.has(k.id)),
+          ...mine.map(({ id, sealed, last4, fingerprint, created_at }) => {
+            const { worked, rests = {} } = here.get(id) ?? {}
+            const saved = { user, sealed, last4, fingerprint, created_at }
+            return { id, saved, rests, ...(worked && { worked }) }
+          }),
+        ]
+      }
     },
     keyRetried(state, action: PayloadAction<{ ai: AiId; key: string }>) {
       const key = state[action.payload.ai]?.keys.find(k => k.id === action.payload.key)
@@ -87,6 +130,16 @@ const aisSlice = createSlice({
   },
 })
 
+const isSaved = (saved: unknown) =>
+  ['user', 'sealed', 'last4', 'fingerprint', 'created_at'].every(
+    field => typeof (saved as Record<string, unknown> | null)?.[field] === 'string',
+  )
+
+/** A browser key has a secret and a saved one has its sealed copy, never both. */
+const isKey = (k: ApiKey) =>
+  typeof k?.id === 'string' &&
+  (k.saved === undefined ? typeof k.secret === 'string' : k.secret === undefined && isSaved(k.saved))
+
 /** Whatever was in storage, down to the parts that make sense. */
 export function cleaned(saved: unknown): AisState {
   if (!saved || typeof saved !== 'object') return {}
@@ -98,7 +151,7 @@ export function cleaned(saved: unknown): AisState {
     const { address, model, backup } = access
     state[id] = {
       keys: access.keys
-        .filter(k => k && typeof k.id === 'string' && typeof k.secret === 'string')
+        .filter(isKey)
         .map(k => ({ ...k, rests: k.rests ?? {} })),
       ...(text(address) !== undefined && { address }),
       ...(text(model) !== undefined && { model }),

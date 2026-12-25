@@ -1,6 +1,7 @@
 /**
  * The AIs a writer can connect, and what to do when one of their keys stops
- * working. Keys stay in this browser and go along with each request.
+ * working. A key stays in this browser or, sealed, in the writer’s account, and goes
+ * along with each request.
  */
 
 export type AiId =
@@ -54,9 +55,26 @@ export interface Rest {
 /** Stands for every model in a key’s rests. */
 export const EVERY_MODEL = '*'
 
+/** A key sealed by the server and kept in an account. Only the server can open it. */
+export interface SavedKey {
+  user: string
+  sealed: string
+  last4: string
+  fingerprint: string
+  created_at: string
+}
+
+/** A saved key as the account lists it. */
+export interface KeyRow extends Omit<SavedKey, 'user'> {
+  id: string
+  provider: AiId
+}
+
+/** Has exactly one of secret, for a key kept in this browser, and saved. */
 export interface ApiKey {
   id: string
-  secret: string
+  secret?: string
+  saved?: SavedKey
   /** It has answered at least once. */
   worked?: boolean
   /** By model, because most limits are counted per model. */
@@ -72,6 +90,15 @@ export interface AiAccess {
 }
 
 export type Ais = Partial<Record<AiId, AiAccess>>
+
+/** The last four characters, to tell keys apart. */
+export const endOf = (key: ApiKey) => key.saved?.last4 ?? key.secret!.slice(-4)
+
+/** The keys that only this browser has. */
+export const browserKeys = (ais: Ais) =>
+  aiList.flatMap(({ id }) =>
+    (ais[id]?.keys ?? []).filter(k => !k.saved).map(key => ({ ai: id, key })),
+  )
 
 export const modelsOf = (id: AiId, access?: AiAccess) => ({
   model: access?.model || aiOf(id).model,
@@ -111,7 +138,7 @@ export interface RouteStop {
   model: string
   backup: string
   address: string
-  keys: { id: string; secret: string; resting: Record<string, number> }[]
+  keys: ({ id: string; resting: Record<string, number> } & ({ secret: string } | { sealed: string }))[]
 }
 
 /** The AIs to try, in order, with the keys the server may use for this request. */
@@ -126,9 +153,11 @@ export function routeFor(ais: Ais, first: string, localOnly: boolean, now = Date
         address: access.address ?? '',
         keys: access.keys
           .filter(k => keyState(k, now) !== 'wrong')
+          // Two devices can add past the limit, and the server refuses the whole request.
+          .slice(0, MAX_KEYS)
           .map(k => ({
             id: k.id,
-            secret: k.secret,
+            ...(k.saved ? { sealed: k.saved.sealed } : { secret: k.secret! }),
             resting: Object.fromEntries(
               Object.entries(k.rests)
                 .filter(([, r]) => r.until !== null && !isOver(r, now))
@@ -166,6 +195,7 @@ const why = (f: Failure) =>
     bad_request: 'couldn’t take that request',
     local_off: 'only works on your own computer',
     bad_address: 'has an address that isn’t on this computer',
+    unreadable_key: 'has to be added again',
   })[f.reason] ?? 'didn’t answer'
 
 /** Tells the writer what stopped and what took over. Null when nothing did. */
@@ -187,9 +217,10 @@ const settle = {
   busy: 'Your co-writer is busy right now. Try again in a minute.',
   wrong: 'Your key didn’t work. Check it in Settings.',
   mixed: 'None of your AIs could answer. Check your keys in Settings.',
+  unreadable: 'Your saved key can’t be opened. Remove it in Settings and add it again.',
 }
 
-const kindOf: Record<string, 'empty' | 'busy' | 'wrong'> = {
+const kindOf: Record<string, keyof typeof settle> = {
   out_of_balance: 'empty',
   daily_limit: 'empty',
   rate_limit_or_quota: 'busy',
@@ -197,6 +228,7 @@ const kindOf: Record<string, 'empty' | 'busy' | 'wrong'> = {
   unknown_error: 'busy',
   invalid_output: 'busy',
   invalid_api_key: 'wrong',
+  unreadable_key: 'unreadable',
 }
 
 /** What to do now that nothing could answer. */
