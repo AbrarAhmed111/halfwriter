@@ -6,13 +6,21 @@ import { emptyProject, seedProjects } from '@/data'
 import { ais } from '@/store/aisSlice'
 import { defaultPrefs, desk } from '@/store/deskSlice'
 import store from '@/store/store'
-import { compose, readEvents } from '../writer'
+import { compose, readEvents, WriterError } from '../writer'
 
 const said: string[] = []
 jest.spyOn(toast, 'custom').mockImplementation(note => {
   const shown = typeof note === 'function' ? note({ visible: true } as never) : note
   said.push(renderToStaticMarkup(shown as never).replace(/<[^>]+>/g, ''))
   return ''
+})
+
+type Session = { data: { session: { access_token: string } | null }; error: { name: string } | null }
+const loaded = jest.fn()
+const getSession = jest.fn<() => Promise<Session>>()
+jest.mock('@/lib/supabaseClient', () => {
+  loaded()
+  return { supabase: { auth: { getSession } } }
 })
 
 const story = seedProjects()['the-ashen-crown']
@@ -130,6 +138,120 @@ describe('asking the co-writer', () => {
     store.dispatch(ais.restored({}))
     await expect(run()).rejects.toThrow('Connect an AI')
     expect(await run(undefined, 'the-ashen-crown')).toEqual({ text: 'Ready-made.', cut: false, sample: true })
+    expect(fetched).not.toHaveBeenCalled()
+  })
+})
+
+describe('writing with saved keys', () => {
+  const fetched = jest.fn<typeof fetch>()
+  const real = global.fetch
+  const signedIn: Session = { data: { session: { access_token: 'token-1' } }, error: null }
+  const signedOut = (name?: string): Session => ({ data: { session: null }, error: name ? { name } : null })
+  const run = (signal = new AbortController().signal) =>
+    compose(
+      { task: 'lines', context: 'She waited.', avoid: [] },
+      { project: 'mine', sample: () => '', onText: () => {}, signal, pace: 0 },
+    )
+  const save = () =>
+    store.dispatch(
+      ais.keySaved({
+        ai: 'gemini',
+        id: 'saved-1',
+        saved: { user: 'u1', sealed: 'sealed-1', fingerprint: 'f', last4: '', created_at: '2026-12-25T00:00:00Z' },
+      }),
+    )
+  const sent = () => fetched.mock.calls[0][1]!
+
+  beforeEach(() => {
+    global.fetch = fetched
+    fetched.mockReset()
+    fetched.mockImplementation(async () => new Response(bytes(...lines({ type: 'done', cut: false }))))
+    // So the next use of the client loads it again, and is counted.
+    jest.resetModules()
+    loaded.mockReset()
+    getSession.mockReset()
+    getSession.mockResolvedValue(signedIn)
+    store.dispatch(ais.restored({}))
+    store.dispatch(desk.prefsSet({ ...defaultPrefs, models: { ...defaultPrefs.models, writing: 'gemini' } }))
+  })
+  afterEach(() => {
+    global.fetch = real
+    jest.useRealTimers()
+  })
+
+  it('sends the sign-in token along with a saved key', async () => {
+    save()
+    await run()
+    expect(sent().headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer token-1' })
+    expect(JSON.parse(sent().body as string).ais[0].keys).toEqual([{ id: 'saved-1', sealed: 'sealed-1', resting: {} }])
+  })
+
+  it('leaves the account alone when every key is in this browser', async () => {
+    store.dispatch(ais.keyAdded('gemini', 'sk-1'))
+    await run()
+    expect(sent().headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(loaded).not.toHaveBeenCalled()
+  })
+
+  it('asks to sign in again when there is no session', async () => {
+    save()
+    for (const answer of [signedOut(), signedOut('AuthApiError')]) {
+      getSession.mockResolvedValue(answer)
+      await expect(run()).rejects.toThrow(new WriterError('Sign in again to use your saved keys.'))
+    }
+    expect(fetched).not.toHaveBeenCalled()
+  })
+
+  it('asks to sign in again when the server turns the token down', async () => {
+    save()
+    fetched.mockResolvedValue(new Response('{}', { status: 401 }))
+    await expect(run()).rejects.toThrow(new WriterError('Sign in again to use your saved keys.'))
+  })
+
+  it('blames the connection when the sign-in can’t be checked', async () => {
+    save()
+    getSession.mockResolvedValue(signedOut('AuthRetryableFetchError'))
+    await expect(run()).rejects.toThrow('reach')
+    getSession.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(run()).rejects.toThrow('reach')
+    jest.resetModules()
+    loaded.mockImplementation(() => {
+      throw new Error('Loading chunk failed')
+    })
+    await expect(run()).rejects.toThrow('reach')
+    expect(fetched).not.toHaveBeenCalled()
+    fetched.mockResolvedValue(new Response('{}', { status: 503 }))
+    loaded.mockReset()
+    getSession.mockResolvedValue(signedIn)
+    jest.resetModules()
+    await expect(run()).rejects.toThrow('reach')
+  })
+
+  it('gives up on a sign-in after 8 seconds', async () => {
+    save()
+    jest.useFakeTimers()
+    getSession.mockReturnValue(new Promise(() => {}))
+    let failure: unknown
+    void run().catch(error => (failure = error))
+    await jest.advanceTimersByTimeAsync(7_999)
+    expect(failure).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(1)
+    expect(failure).toBeInstanceOf(WriterError)
+    expect((failure as Error).message).toContain('reach')
+    expect(fetched).not.toHaveBeenCalled()
+  })
+
+  it('stops at once while the token is being fetched', async () => {
+    save()
+    jest.useFakeTimers()
+    const control = new AbortController()
+    getSession.mockImplementation(() => {
+      control.abort()
+      return new Promise(() => {})
+    })
+    expect(await run(control.signal)).toBeNull()
+    expect(getSession).toHaveBeenCalled()
+    expect(jest.getTimerCount()).toBe(0)
     expect(fetched).not.toHaveBeenCalled()
   })
 })

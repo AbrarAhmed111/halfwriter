@@ -31,6 +31,32 @@ const problems = {
   local: 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.',
   server: 'We couldn’t reach HalfWriter’s server. Check your connection and try again.',
   settings: 'Your AI settings or your text didn’t fit. Check your models in Settings.',
+  signIn: 'Sign in again to use your saved keys.',
+}
+
+/** How long to wait for the sign-in, which may have to be renewed first. */
+const SIGN_IN_WAIT = 8_000
+
+/** The sign-in token. The client can't be told to stop or hurry, so the wait is cut short here. */
+async function signInToken(signal: AbortSignal) {
+  signal.throwIfAborted()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let stop = () => {}
+  const givenUp = new Promise<never>((_, fail) => {
+    stop = () => fail(signal.reason)
+    signal.addEventListener('abort', stop)
+    timer = setTimeout(() => fail(new WriterError(problems.server)), SIGN_IN_WAIT)
+  })
+  // The account's client is bigger than the writing page needs for browser keys.
+  const asked = import('@/lib/supabaseClient').then(m => m.supabase.auth.getSession())
+  try {
+    const { data, error } = await Promise.race([asked, givenUp])
+    if (data.session) return data.session.access_token
+    throw new WriterError(error?.name === 'AuthRetryableFetchError' ? problems.server : problems.signIn)
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
+  }
 }
 
 /** One event per line, however the network happens to cut them up. */
@@ -87,12 +113,16 @@ export async function compose(
   let text = ''
   const failures: Failure[] = []
   try {
+    const saved = route.some(stop => stop.keys.some(key => 'sealed' in key))
+    // Only saved keys need it, so browser keys never wait on the account.
+    const token = saved ? await signInToken(signal) : null
     const response = await fetch(`${server}/api/writer/stream`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify({ ...job, ais: route }),
       signal,
     })
+    if (response.status === 401) throw new WriterError(problems.signIn)
     if (response.status === 422) throw new WriterError(problems.settings)
     if (!response.ok || !response.body) throw new WriterError(problems.server)
     for await (const event of readEvents(response.body)) {
