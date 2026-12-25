@@ -3,7 +3,7 @@ Sealing writers' AI keys, so they can be saved to an account without anyone read
 
 `SEAL_KEYS` is `name:base64` pairs, comma-separated, each holding 32 bytes. The first one seals
 and every one opens, so a master key can be replaced without losing what the old one sealed.
-A sealed key is `v1.<name>.<base64 of nonce and ciphertext>`.
+A sealed key is `v1.<name>.<base64url of nonce and ciphertext>`.
 """
 
 import base64
@@ -41,7 +41,7 @@ class Sealer:
         self._fingerprint_key = b""
         for entry in keys.split(","):
             name, _, encoded = entry.strip().partition(":")
-            # Errors never quote the setting, and `from None` drops anything that might.
+            # Errors never quote the setting, and `from None` keeps an earlier one out of tracebacks.
             try:
                 master = base64.b64decode(encoded, validate=True)
             except ValueError:
@@ -57,14 +57,14 @@ class Sealer:
         name, cipher = next(iter(self._ciphers.items()))
         nonce = os.urandom(NONCE_BYTES)
         data = nonce + cipher.encrypt(nonce, secret.encode(), _bound_to(writer, provider, key_id))
-        return f"v1.{name}.{base64.b64encode(data).decode()}"
+        return f"v1.{name}.{base64.urlsafe_b64encode(data).decode()}"
 
     def open(self, writer: str, provider: str, key_id: str, sealed: str) -> str:
         try:
             version, name, encoded = sealed.split(".")
             if version != "v1":
                 raise CannotOpen
-            data = base64.b64decode(encoded, validate=True)
+            data = base64.b64decode(encoded, altchars=b"-_", validate=True)
             plain = self._ciphers[name].decrypt(
                 data[:NONCE_BYTES], data[NONCE_BYTES:], _bound_to(writer, provider, key_id))
             return plain.decode()

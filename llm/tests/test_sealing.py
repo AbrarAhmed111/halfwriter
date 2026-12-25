@@ -44,6 +44,13 @@ def test_a_spoiled_key_is_refused(spoil):
         s.open(*WHO, spoil(s.seal(*WHO, "sk-secret")))
 
 
+def test_a_sealed_payload_is_base64url():
+    s = Sealer(f"1:{ONE}")
+    # Random nonces: across 200 seals, standard base64 would be sure to show a + or a /.
+    payloads = "".join(s.seal(*WHO, "sk-secret").split(".")[2] for _ in range(200))
+    assert "+" not in payloads and "/" not in payloads
+
+
 def test_sealing_twice_never_looks_the_same():
     s = Sealer(f"1:{ONE}")
     assert s.seal(*WHO, "sk") != s.seal(*WHO, "sk")
