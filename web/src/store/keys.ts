@@ -43,8 +43,11 @@ export interface Keys {
   /** Says who is signed in, null for nobody, and loads their keys. */
   open(user: string | null): Promise<void>
   refresh(): Promise<void>
-  /** Says 'left' when the writer changed on the way, so whoever is here now needn't hear of it. */
-  add(ai: AiId, secret: string): Promise<'added' | 'taken' | 'failed' | 'left'>
+  /**
+   * Says 'left' when the writer changed on the way, so whoever is here now needn't hear of it,
+   * and 'refused' when this key can't be saved however often it is tried.
+   */
+  add(ai: AiId, secret: string): Promise<'added' | 'taken' | 'refused' | 'failed' | 'left'>
   /** False when the account couldn't be reached. The key is back in its place then. */
   remove(ai: AiId, id: string): Promise<boolean>
   /** False when the key is gone and has to be added again. */
@@ -193,8 +196,9 @@ export function createKeys({ cloudFor, store }: Options): Keys {
           store.dispatch(ais.keySaved({ ai, id, saved }))
           return 'added'
         }
-      } catch {
-        return session === mine ? 'failed' : 'left'
+      } catch (error) {
+        if (session !== mine) return 'left'
+        return error instanceof KeyRefused ? 'refused' : 'failed'
       }
       // The last try may have been saved without us hearing back. The list shows it.
       await load(mine)

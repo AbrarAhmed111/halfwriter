@@ -60,8 +60,10 @@ const aisSlice = createSlice({
     },
     /** Drops saved keys that belong to anyone but this writer. */
     savedKept(state, action: PayloadAction<string | null>) {
+      const isKept = (k: ApiKey) => !k.saved || k.saved.user === action.payload
       for (const access of Object.values(state))
-        access.keys = access.keys.filter(k => !k.saved || k.saved.user === action.payload)
+        // Even an equal list would count as a change, and be written over newer keys.
+        if (!access.keys.every(isKept)) access.keys = access.keys.filter(isKept)
     },
     /** Makes the saved keys exactly the ones the account lists. */
     savedLoaded(state, action: PayloadAction<{ user: string; rows: KeyRow[] }>) {

@@ -201,6 +201,13 @@ describe('keys saved to an account', () => {
     expect(reducer(mixed, act.savedKept(null)).gemini!.keys).toEqual([key('b')])
   })
 
+  it('changes nothing when there is nobody else’s to drop', () => {
+    const mine: AisState = { gemini: { keys: [key('b'), kept('s1')] }, groq: { keys: [] } }
+    expect(reducer(mine, act.savedKept('a'))).toBe(mine)
+    const browser: AisState = { gemini: { keys: [key('b')] } }
+    expect(reducer(browser, act.savedKept(null))).toBe(browser)
+  })
+
   it('makes the saved keys exactly what the account has, oldest first', () => {
     const before: AisState = {
       gemini: { keys: [{ ...kept('s2', 'a', used), worked: true }, key('b'), kept('gone')] },

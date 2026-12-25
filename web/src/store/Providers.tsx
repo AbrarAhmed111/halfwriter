@@ -3,10 +3,10 @@
 import { LazyMotion, MotionConfig } from 'framer-motion'
 import { ReactNode, useEffect, useState } from 'react'
 import { Provider } from 'react-redux'
-import { ais, cleaned } from './aisSlice'
 import { desk, type Prefs } from './deskSlice'
+import { keyKeeper } from './keyKeeper'
 import created from './store'
-import { AIS_KEY, readSaved, STORAGE_KEY, writeSaved } from '@/utils/storage'
+import { readSaved, STORAGE_KEY } from '@/utils/storage'
 
 const motion = () => import('@/components/ui/motion').then(m => m.default)
 
@@ -18,20 +18,9 @@ const Providers = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     // The stories themselves are opened by the desk pages, in keep.ts.
     store.dispatch(desk.prefsRestored(readSaved<{ prefs?: Prefs }>(STORAGE_KEY)?.prefs))
-    const openKeys = () => store.dispatch(ais.restored(cleaned(readSaved(AIS_KEY))))
-    openKeys()
-    // A key removed in one tab must not come back from another.
-    const follow = (e: StorageEvent) => {
-      if (e.key === AIS_KEY) openKeys()
-    }
-    window.addEventListener('storage', follow)
-    let kept = store.getState().ais
+    const stopKeeper = keyKeeper.start()
     const unsubscribe = store.subscribe(() => {
       const next = store.getState()
-      if (next.ais !== kept) {
-        kept = next.ais
-        writeSaved(AIS_KEY, kept)
-      }
       const root = document.documentElement
       if (next.desk.prefs.theme !== root.dataset.theme) {
         // Swap every colour at once instead of letting each element fade on its own.
@@ -43,7 +32,7 @@ const Providers = ({ children }: { children: ReactNode }) => {
     })
     return () => {
       unsubscribe()
-      window.removeEventListener('storage', follow)
+      stopKeeper()
     }
   }, [store])
 

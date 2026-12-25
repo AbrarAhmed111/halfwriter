@@ -66,7 +66,7 @@ describe('a typed key', () => {
   const sent = { secret: 'sk-1', open: true, busy: 'Adding' as const }
   const none = { secret: '', open: false }
 
-  it.each(['failed', 'taken'] as const)('is still there when the row was closed and it %s', result => {
+  it.each(['failed', 'taken', 'refused'] as const)('is still there when the row was closed and it %s', result => {
     expect(row.afterToggle(true, sent)).toEqual(sent)
     const back = row.afterAdd(result, 'sk-1')
     expect(row.afterToggle(false, back)).toEqual({ secret: 'sk-1', open: true })
@@ -87,6 +87,10 @@ describe('removing a key', () => {
   const key = saved('one')
   let settle: (ok: boolean) => void
   const undo = () => told.mock.calls[0][1]!()
+  // Nothing here may reach a real account.
+  beforeAll(() => {
+    jest.doMock('@/lib/keyCloud', () => ({ keyCloudFor: () => ({ list: async () => [] }) }))
+  })
   const rest = () => new Promise(done => setTimeout(done))
 
   beforeEach(() => {
@@ -134,6 +138,26 @@ describe('removing a key', () => {
     settle(false)
     await rest()
     expect(oops).not.toHaveBeenCalled()
+  })
+
+  it('does nothing on Undo once the writer has left', async () => {
+    const browser = plain('one')
+    await account.open('a')
+    store.dispatch(ais.restored({ gemini: { keys: [browser] } }))
+    row.removeKey('gemini', browser, 0, 'Key removed')
+    await account.open(null)
+    undo()
+    await rest()
+    expect(putBack).not.toHaveBeenCalled()
+    expect(oops).not.toHaveBeenCalled()
+  })
+
+  it('still undoes for a writer who is signed out all along', async () => {
+    await account.open(null)
+    row.removeKey('gemini', plain('one'), 0, 'Key removed')
+    await account.open(null)
+    undo()
+    expect(putBack).toHaveBeenCalledWith('gemini', plain('one'), 0)
   })
 
   it('says so when Undo comes too late', async () => {

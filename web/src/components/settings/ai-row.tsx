@@ -66,7 +66,10 @@ function giveJobs(id: AiId) {
 /** Hides the key and offers Undo at once. The account hears about it meanwhile. */
 export function removeKey(ai: AiId, key: ApiKey, index: number, text: string) {
   let undone = false
+  const isStill = account.stay()
   notify(text, async () => {
+    // Whoever is here now must not get this writer's key.
+    if (!isStill()) return
     undone = true
     if (!(await account.putBack(ai, key, index)))
       notifyOops('We couldn’t put that key back. Add it again.')
@@ -92,9 +95,15 @@ const noKey: NewKey = { secret: '', open: false }
 export const afterToggle = (wasOpen: boolean, newKey: NewKey) =>
   wasOpen && !newKey.busy ? noKey : newKey
 
+const notAdded = {
+  taken: 'You already added that key',
+  refused: 'That key has a character that can’t be used.',
+  failed: 'We couldn’t save your key. Try again.',
+}
+
 /** A key that wasn't added stays in its field. */
 export const afterAdd = (result: Awaited<ReturnType<typeof account.add>>, secret: string) =>
-  result === 'failed' || result === 'taken' ? { secret, open: true } : noKey
+  result === 'added' || result === 'left' ? noKey : { secret, open: true }
 
 export function AiRow({
   ai,
@@ -199,9 +208,7 @@ function Keys({
     flushSync(() => setNewKey(afterAdd(result, secret)))
     if (result === 'left') return
     if (result !== 'added') {
-      return notifyOops(
-        result === 'taken' ? 'You already added that key' : 'We couldn’t save your key. Try again.',
-      )
+      return notifyOops(notAdded[result])
     }
     giveJobs(ai.id)
     notifyDone(first ? `${ai.name} is connected` : 'Key added')

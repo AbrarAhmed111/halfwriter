@@ -4,6 +4,7 @@ import { accountKey, readSaved, STORAGE_KEY, writeSaved } from '@/utils/storage'
 import type { Project } from '@/utils/types'
 import { ais } from './aisSlice'
 import { desk, type Prefs } from './deskSlice'
+import { keyKeeper } from './keyKeeper'
 import { keys } from './keys'
 import { library, type LibraryState } from './librarySlice'
 import type created from './store'
@@ -136,7 +137,10 @@ export function keepStories(from: Store) {
     queue = queue.then(() => show(next)).catch(lost)
     // A step later, because on the first page this runs before Providers has put the
     // stored keys back, and another writer's must not slip in after the check.
-    void Promise.resolve().then(() => keys.open(next))
+    void Promise.resolve().then(() => {
+      keyKeeper.turn(next)
+      return keys.open(next)
+    })
   }
   if (!maybeSignedIn()) turn(null)
 
@@ -192,9 +196,23 @@ export const retrySync = () => check()
 export async function signOut() {
   const sent = sync ? await Promise.race([sync.finish(), wait(8_000).then(() => false)]) : true
   const supabase = await client()
-  await supabase.auth.signOut({ scope: 'local' })
   // The next person at this computer must not spend this writer's AI credit.
-  store?.dispatch(ais.restored({}))
+  const clear = () => store?.dispatch(ais.restored({}))
+  let left = false
+  // The client says this once the session is gone, and only then waits for the server. Any
+  // sooner, a sign-out that fails would cost the writer keys that only this browser has.
+  const { data } = supabase.auth.onAuthStateChange(event => {
+    if (event !== 'SIGNED_OUT') return
+    left = true
+    clear()
+  })
+  try {
+    await supabase.auth.signOut({ scope: 'local' })
+  } finally {
+    data.subscription.unsubscribe()
+    // Again, in case another tab put its older keys back meanwhile.
+    if (left) clear()
+  }
   return sent
 }
 

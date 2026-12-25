@@ -145,6 +145,15 @@ describe('adding a key', () => {
     expect(state()).toEqual(before)
   })
 
+  it('says so when the key itself was refused, as trying again can’t help', async () => {
+    const { a, keys, state } = setup(plain('mine'))
+    await keys.open('a')
+    const before = state()
+    jest.spyOn(a.cloud, 'seal').mockRejectedValueOnce(new KeyRefused())
+    expect(await keys.add('gemini', 'sk-“secret”')).toBe('refused')
+    expect(state()).toEqual(before)
+  })
+
   it('finds a save whose reply was lost when tried again', async () => {
     const { a, keys, ids } = setup()
     await keys.open('a')
