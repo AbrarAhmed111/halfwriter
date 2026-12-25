@@ -165,7 +165,7 @@ describe('adding a key', () => {
     await keys.open('b')
     const before = state()
     release()
-    await adding
+    expect(await adding).toBe('left')
     expect(state()).toEqual(before)
   })
 
@@ -177,9 +177,40 @@ describe('adding a key', () => {
     await settle()
     await keys.open('b')
     release()
-    expect(await adding).toBe('failed')
+    expect(await adding).toBe('left')
     expect([...a.rows, ...b.rows]).toEqual([])
     expect(ids()).toEqual([])
+  })
+})
+
+describe('whether the writer is still here', () => {
+  it('holds while they are only announced again', async () => {
+    const { keys } = setup()
+    await keys.open('a')
+    const isStill = keys.stay()
+    await keys.open('a')
+    expect(isStill()).toBe(true)
+  })
+
+  it.each(['b', null])('ends for good when they leave', async next => {
+    const { keys } = setup()
+    await keys.open('a')
+    const isStill = keys.stay()
+    await keys.open(next)
+    expect(isStill()).toBe(false)
+    await keys.open('a')
+    expect(isStill()).toBe(false)
+    expect(keys.stay()()).toBe(true)
+  })
+
+  it('counts from the first writer when asked before anyone is known', async () => {
+    const { keys } = setup()
+    const isStill = keys.stay()
+    expect(isStill()).toBe(true)
+    await keys.open('a')
+    expect(isStill()).toBe(true)
+    await keys.open('b')
+    expect(isStill()).toBe(false)
   })
 })
 
@@ -502,7 +533,7 @@ describe('loading the list', () => {
     await settle()
     expect(ids()).toEqual([])
     release()
-    await adding
+    expect(await adding).toBe('left')
     await settle()
     arrive?.()
     await opening
@@ -529,7 +560,7 @@ describe('moving browser keys to the account', () => {
   it('swaps each plain copy for a saved one as it goes', async () => {
     const { a, keys, here, ids } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
-    expect(await keys.saveBrowserKeys()).toBe(true)
+    expect((await keys.saveBrowserKeys()).ok).toBe(true)
     expect(ids()).toEqual(['one', 'three'])
     expect(a.rows.map(r => r.id)).toEqual(['one', 'three'])
     expect(here().every(k => k.saved?.user === 'a' && !('secret' in k))).toBe(true)
@@ -538,7 +569,7 @@ describe('moving browser keys to the account', () => {
   it('moves only the keys it is asked to', async () => {
     const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
-    expect(await keys.saveBrowserKeys(['three'])).toBe(true)
+    expect((await keys.saveBrowserKeys(['three'])).ok).toBe(true)
     expect(here()[0]).toEqual(plain('one'))
     expect(a.calls.filter(c => c.startsWith('seal'))).toEqual(['seal three'])
   })
@@ -552,14 +583,14 @@ describe('moving browser keys to the account', () => {
     await settle()
     expect(here().map(k => k.secret)).toEqual([undefined, 'sk-other'])
     release()
-    expect(await saving).toBe(true)
+    expect((await saving).ok).toBe(true)
   })
 
   it('leaves a refused key as it was and saves the others', async () => {
     const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
     a.refused.add('one')
-    expect(await keys.saveBrowserKeys()).toBe(false)
+    expect((await keys.saveBrowserKeys()).ok).toBe(false)
     expect(here()[0]).toEqual(plain('one'))
     expect(here()[1].saved?.last4).toBe('ther')
     expect(a.rows.map(r => r.id)).toEqual(['three'])
@@ -569,7 +600,7 @@ describe('moving browser keys to the account', () => {
     const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
     a.down.add('seal')
-    expect(await keys.saveBrowserKeys()).toBe(false)
+    expect((await keys.saveBrowserKeys()).ok).toBe(false)
     expect(here()).toEqual([plain('one'), plain('three', 'sk-other')])
     expect(a.calls.filter(c => c.startsWith('seal'))).toEqual(['seal one'])
   })
@@ -578,7 +609,7 @@ describe('moving browser keys to the account', () => {
     const { a, keys, here } = setup(plain('one'))
     await keys.open('a')
     a.net.loseReply = true
-    expect(await keys.saveBrowserKeys()).toBe(false)
+    expect((await keys.saveBrowserKeys()).ok).toBe(false)
     await settle()
     expect(here()).toMatchObject([{ id: 'one', saved: { user: 'a' } }])
     expect(here()[0].secret).toBeUndefined()
@@ -593,7 +624,7 @@ describe('moving browser keys to the account', () => {
     await keys.open('b')
     const before = state()
     release()
-    expect(await saving).toBe(false)
+    expect((await saving).ok).toBe(false)
     expect(state()).toEqual(before)
   })
 
@@ -602,7 +633,7 @@ describe('moving browser keys to the account', () => {
     await keys.open('a')
     const { fingerprint } = await a.cloud.seal('other', 'gemini', 'sk-mine')
     a.rows.push({ ...row('other'), fingerprint })
-    expect(await keys.saveBrowserKeys()).toBe(true)
+    expect(await keys.saveBrowserKeys()).toEqual({ ok: true, already: ['mine'] })
     expect(ids()).toEqual(['other'])
     expect(JSON.stringify(state())).not.toContain('sk-mine')
   })
@@ -623,7 +654,7 @@ describe('moving browser keys to the account', () => {
   it('saves nothing when signed out', async () => {
     const { a, keys, here } = setup(plain('one'))
     await keys.open(null)
-    expect(await keys.saveBrowserKeys()).toBe(false)
+    expect((await keys.saveBrowserKeys()).ok).toBe(false)
     expect(here()).toEqual([plain('one')])
     expect(a.calls).toEqual([])
   })

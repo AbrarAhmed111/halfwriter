@@ -43,13 +43,19 @@ export interface Keys {
   /** Says who is signed in, null for nobody, and loads their keys. */
   open(user: string | null): Promise<void>
   refresh(): Promise<void>
-  add(ai: AiId, secret: string): Promise<'added' | 'taken' | 'failed'>
+  /** Says 'left' when the writer changed on the way, so whoever is here now needn't hear of it. */
+  add(ai: AiId, secret: string): Promise<'added' | 'taken' | 'failed' | 'left'>
   /** False when the account couldn't be reached. The key is back in its place then. */
   remove(ai: AiId, id: string): Promise<boolean>
   /** False when the key is gone and has to be added again. */
   putBack(ai: AiId, key: ApiKey, index: number): Promise<boolean>
-  /** Moves this browser's keys, or only these, into the account. False when some had to stay. */
-  saveBrowserKeys(only?: string[]): Promise<boolean>
+  /**
+   * Moves this browser's keys, or only these, into the account. Not ok when some had to stay.
+   * The ones the account already had are listed there under another id.
+   */
+  saveBrowserKeys(only?: string[]): Promise<{ ok: boolean; already: string[] }>
+  /** Tells later on whether the writer here now has stayed, without signing out in between. */
+  stay(): () => boolean
 }
 
 interface Options {
@@ -75,6 +81,7 @@ const SHOW_END = 8
 export function createKeys({ cloudFor, store }: Options): Keys {
   /** Undefined until it is known who is signed in. */
   let session: Session | undefined
+  let first: Session | undefined
   let known = () => {}
   const opened = new Promise<void>(done => (known = done))
 
@@ -164,6 +171,7 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       // First, so one writer's keys never wait on the network to leave another's screen.
       store.dispatch(ais.savedKept(user))
       if (session?.user !== user) session = { user, queue: Promise.resolve() }
+      first ??= session
       known()
       await load(session)
     },
@@ -180,16 +188,17 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       const id = uid('key')
       try {
         const saved = await change(mine, cloud => save(mine, cloud, ai, id, secret))
+        if (session !== mine) return 'left'
         if (saved) {
-          if (session === mine) store.dispatch(ais.keySaved({ ai, id, saved }))
+          store.dispatch(ais.keySaved({ ai, id, saved }))
           return 'added'
         }
       } catch {
-        return 'failed'
+        return session === mine ? 'failed' : 'left'
       }
       // The last try may have been saved without us hearing back. The list shows it.
       await load(mine)
-      return 'taken'
+      return session === mine ? 'taken' : 'left'
     },
 
     async remove(ai, id) {
@@ -243,8 +252,9 @@ export function createKeys({ cloudFor, store }: Options): Keys {
     },
 
     async saveBrowserKeys(only) {
+      const already: string[] = []
       const mine = await current()
-      if (!mine?.user) return false
+      if (!mine?.user) return { ok: false, already }
       let stale = false
       let failed = false
       // One at a time, so another change never waits behind all of them.
@@ -259,6 +269,7 @@ export function createKeys({ cloudFor, store }: Options): Keys {
             if (session !== mine) throw new Error('The writer changed')
             if (!saved) {
               store.dispatch(ais.keyRemoved({ ai, key: id }))
+              already.push(id)
               stale = true
             } else if (isHere()) store.dispatch(ais.keySaved({ ai, id, saved }))
             else {
@@ -276,10 +287,16 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       if (failed) {
         // A save may have gone through without us hearing back. The writer needn't wait for that.
         void load(mine)
-        return false
+        return { ok: false, already }
       }
       if (stale) await load(mine)
-      return true
+      return { ok: true, already }
+    },
+
+    stay() {
+      const mine = session
+      // Asked before anyone is known, it means the first writer to be.
+      return () => session === (mine ?? first)
     },
   }
 }

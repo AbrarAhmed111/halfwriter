@@ -3,13 +3,23 @@ import { howItWent, keysToOffer } from '@/components/settings/save-keys'
 import { ais } from '@/store/aisSlice'
 import { keys as account } from '@/store/keys'
 import store from '@/store/store'
-import type { ApiKey } from '@/utils/ais'
+import type { Ais, ApiKey } from '@/utils/ais'
 
 const plain = (id: string): ApiKey => ({ id, secret: `sk-${id}`, rests: {} })
 const saved = (id: string): ApiKey => ({
   id,
   saved: { user: 'a', sealed: `v1.${id}`, last4: 'wxyz', fingerprint: id, created_at: '2026-12-01' },
   rests: {},
+})
+
+const oops = jest.fn<(text: string) => void>()
+const told = jest.fn<(text: string, undo?: () => void) => void>()
+let row: typeof import('@/components/settings/ai-row')
+
+// Loaded late, so that it sees the stand-in for the toasts.
+beforeAll(async () => {
+  jest.doMock('@/components/ui/toast', () => ({ notify: told, notifyOops: oops }))
+  row = await import('@/components/settings/ai-row')
 })
 
 describe('offering to save browser keys', () => {
@@ -21,26 +31,57 @@ describe('offering to save browser keys', () => {
     expect(keysToOffer(mine, ['three'])).toEqual(['four', 'one'])
   })
 
-  it('counts a save whose reply was lost', () => {
-    expect(howItWent(false, ['one'], { gemini: { keys: [saved('one')] } })).toBe('done')
-    expect(howItWent(true, ['one'], { gemini: { keys: [saved('one')] } })).toBe('done')
+  const went = (ids: string[], mine: Ais, { already = [] as string[], isStill = true } = {}) =>
+    howItWent({ ids, already, isStill, ais: mine })
+
+  it('goes by where the keys are, so a lost reply can’t hide a success', () => {
+    expect(went(['one'], { gemini: { keys: [saved('one')] } })).toBe('done')
   })
 
   it('says so when a key had to stay, but not for one the writer kept here', () => {
     const mine = { gemini: { keys: [plain('one'), saved('two')] } }
-    expect(howItWent(false, ['one', 'two'], mine)).toBe('failed')
-    expect(howItWent(false, ['two'], mine)).toBe('done')
+    expect(went(['one', 'two'], mine)).toBe('failed')
+    expect(went(['two'], mine)).toBe('done')
   })
 
-  it('claims nothing once a sign-out has cleared every key', () => {
-    expect(howItWent(false, ['one'], {})).toBeNull()
+  it('counts a key the account already had under another id', () => {
+    const mine = { gemini: { keys: [saved('other')] } }
+    expect(went(['one'], mine, { already: ['one'] })).toBe('done')
+  })
+
+  it('claims nothing because of other saved keys', () => {
+    expect(went(['one'], { gemini: { keys: [saved('other')] } })).toBeNull()
+  })
+
+  it('says nothing once the writer has changed', () => {
+    const left = { isStill: false }
+    expect(went(['one'], { gemini: { keys: [saved('one')] } }, left)).toBeNull()
+    expect(went(['one'], { gemini: { keys: [plain('one')] } }, left)).toBeNull()
+    expect(went(['one'], {}, { ...left, already: ['one'] })).toBeNull()
+  })
+})
+
+describe('a typed key', () => {
+  const typed = { secret: 'sk-1', open: false }
+  const sent = { secret: 'sk-1', open: true, busy: 'Adding' as const }
+  const none = { secret: '', open: false }
+
+  it.each(['failed', 'taken'] as const)('is still there when the row was closed and it %s', result => {
+    expect(row.afterToggle(true, sent)).toEqual(sent)
+    const back = row.afterAdd(result, 'sk-1')
+    expect(row.afterToggle(false, back)).toEqual({ secret: 'sk-1', open: true })
+  })
+
+  it('goes when the writer closes the row', () => {
+    expect(row.afterToggle(true, typed)).toEqual(none)
+  })
+
+  it.each(['added', 'left'] as const)('goes when it was %s', result => {
+    expect(row.afterAdd(result, 'sk-1')).toEqual(none)
   })
 })
 
 describe('removing a key', () => {
-  const oops = jest.fn<(text: string) => void>()
-  const told = jest.fn<(text: string, undo?: () => void) => void>()
-  let removeKey: typeof import('@/components/settings/ai-row').removeKey
   const remove = jest.spyOn(account, 'remove')
   const putBack = jest.spyOn(account, 'putBack')
   const key = saved('one')
@@ -48,11 +89,6 @@ describe('removing a key', () => {
   const undo = () => told.mock.calls[0][1]!()
   const rest = () => new Promise(done => setTimeout(done))
 
-  // Loaded late, so that it sees the stand-in for the toasts.
-  beforeAll(async () => {
-    jest.doMock('@/components/ui/toast', () => ({ notify: told, notifyOops: oops }))
-    ;({ removeKey } = await import('@/components/settings/ai-row'))
-  })
   beforeEach(() => {
     jest.clearAllMocks()
     store.dispatch(ais.restored({ gemini: { keys: [key] } }))
@@ -67,7 +103,7 @@ describe('removing a key', () => {
   })
 
   it('offers Undo before the account has answered', async () => {
-    removeKey('gemini', key, 0, 'Key removed')
+    row.removeKey('gemini', key, 0, 'Key removed')
     expect(told).toHaveBeenCalledWith('Key removed', expect.any(Function))
     undo()
     expect(putBack).toHaveBeenCalledWith('gemini', key, 0)
@@ -77,7 +113,7 @@ describe('removing a key', () => {
   })
 
   it('says so when the key is back because it couldn’t be removed', async () => {
-    removeKey('gemini', key, 0, 'Key removed')
+    row.removeKey('gemini', key, 0, 'Key removed')
     store.dispatch(ais.keyPut({ ai: 'gemini', key, index: 0 }))
     settle(false)
     await rest()
@@ -85,7 +121,7 @@ describe('removing a key', () => {
   })
 
   it('says nothing about it after Undo', async () => {
-    removeKey('gemini', key, 0, 'Key removed')
+    row.removeKey('gemini', key, 0, 'Key removed')
     undo()
     store.dispatch(ais.keyPut({ ai: 'gemini', key, index: 0 }))
     settle(false)
@@ -94,7 +130,7 @@ describe('removing a key', () => {
   })
 
   it('says nothing about it once the writer has left', async () => {
-    removeKey('gemini', key, 0, 'Key removed')
+    row.removeKey('gemini', key, 0, 'Key removed')
     settle(false)
     await rest()
     expect(oops).not.toHaveBeenCalled()
@@ -102,7 +138,7 @@ describe('removing a key', () => {
 
   it('says so when Undo comes too late', async () => {
     putBack.mockResolvedValue(false)
-    removeKey('gemini', key, 0, 'Key removed')
+    row.removeKey('gemini', key, 0, 'Key removed')
     undo()
     await rest()
     expect(oops).toHaveBeenCalledWith('We couldn’t put that key back. Add it again.')

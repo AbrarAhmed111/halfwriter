@@ -18,37 +18,56 @@ export const keysToOffer = (ais: Ais, left: string[]) =>
     .map(({ key }) => key.id)
     .filter(id => !left.includes(id))
 
-/** What to tell the writer after saving these keys. Null when a sign-out cleared them. */
-export function howItWent(ok: boolean, ids: string[], ais: Ais) {
-  if (ok) return 'done'
-  if (browserKeys(ais).some(({ key }) => ids.includes(key.id))) return 'failed'
-  return Object.values(ais).some(access => access.keys.some(k => k.saved)) ? 'done' : null
+/** What to tell the writer after saving these keys. Null when there is nothing true to say. */
+export function howItWent({
+  ids,
+  already,
+  isStill,
+  ais,
+}: {
+  ids: string[]
+  /** Those the account had before, under another id. */
+  already: string[]
+  /** The writer who asked is still here. */
+  isStill: boolean
+  ais: Ais
+}) {
+  if (!isStill) return null
+  const asked = Object.values(ais).flatMap(({ keys }) => keys.filter(k => ids.includes(k.id)))
+  if (asked.some(k => !k.saved)) return 'failed'
+  // With neither, the writer removed the keys on the way.
+  return asked.length || already.length ? 'done' : null
 }
 
 /** How long a failed save may take to find out whether it worked after all. */
 const DOUBT = 2_000
 
 // Outside the card, because it is on two pages and a writer can walk between them mid-save.
-let saving: string[] | undefined
+// The next writer must not see it, so it only counts while the one who asked is here.
+let saving: { ids: string[]; isStill: () => boolean } | undefined
+const idsSaving = () => (saving?.isStill() ? saving.ids : undefined)
 const watchers = new Set<() => void>()
 const watch = (watcher: () => void) => {
   watchers.add(watcher)
   return () => void watchers.delete(watcher)
 }
-function setSaving(ids?: string[]) {
-  saving = ids
+function setSaving(next: typeof saving) {
+  saving = next
   watchers.forEach(watcher => watcher())
 }
 
 async function save(ids: string[]) {
-  if (saving) return
-  setSaving(ids)
-  const ok = await keys.saveBrowserKeys(ids)
+  if (idsSaving()) return
+  const isStill = keys.stay()
+  const mine = { ids, isStill }
+  setSaving(mine)
+  const { ok, already } = await keys.saveBrowserKeys(ids)
   // Only the reply may have been lost. The account's list, already on its way, shows it.
-  if (!ok) await Promise.race([keys.refresh(), new Promise(done => setTimeout(done, DOUBT))])
-  setSaving()
+  if (!ok && isStill())
+    await Promise.race([keys.refresh(), new Promise(done => setTimeout(done, DOUBT))])
+  if (saving === mine) setSaving(undefined)
   const one = ids.length === 1
-  const result = howItWent(ok, ids, store.getState().ais)
+  const result = howItWent({ ids, already, isStill: isStill(), ais: store.getState().ais })
   if (result === 'done')
     notifyDone(one ? 'Your key is in your account' : 'Your keys are in your account')
   if (result === 'failed')
@@ -59,7 +78,7 @@ async function save(ids: string[]) {
 export function SaveKeys({ className }: { className?: string }) {
   const mine = useStore(s => s.ais)
   const [left, setLeft] = useState(keysLeftHere)
-  const busy = useSyncExternalStore(watch, () => saving, () => undefined)
+  const busy = useSyncExternalStore(watch, idsSaving, () => undefined)
 
   useEffect(() => {
     // The writer may have answered in another tab.

@@ -88,6 +88,14 @@ interface NewKey {
 
 const noKey: NewKey = { secret: '', open: false }
 
+/** Closing a row clears what was typed. Opening it doesn't, as a key may have failed meanwhile. */
+export const afterToggle = (wasOpen: boolean, newKey: NewKey) =>
+  wasOpen && !newKey.busy ? noKey : newKey
+
+/** A key that wasn't added stays in its field. */
+export const afterAdd = (result: Awaited<ReturnType<typeof account.add>>, secret: string) =>
+  result === 'failed' || result === 'taken' ? { secret, open: true } : noKey
+
 export function AiRow({
   ai,
   blocked,
@@ -143,7 +151,7 @@ export function AiRow({
             aria-label={`${open ? 'Close' : connected ? 'Change' : 'Connect'} ${ai.name}`}
             onClick={() => {
               setOpen(!open)
-              if (!newKey.busy) setNewKey(noKey)
+              setNewKey(afterToggle(open, newKey))
             }}
           >
             {open ? 'Close' : connected ? 'Change' : 'Connect'}
@@ -188,7 +196,8 @@ function Keys({
     setNewKey({ secret, open: true, busy: first ? 'Connecting' : 'Adding' })
     const result = await account.add(ai.id, secret)
     // Drawn before the next frame. Signed out this takes no time, and the button mustn't blink.
-    flushSync(() => setNewKey(result === 'added' ? noKey : { secret, open: true }))
+    flushSync(() => setNewKey(afterAdd(result, secret)))
+    if (result === 'left') return
     if (result !== 'added') {
       return notifyOops(
         result === 'taken' ? 'You already added that key' : 'We couldn’t save your key. Try again.',
