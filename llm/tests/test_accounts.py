@@ -229,3 +229,8 @@ def test_a_published_key_of_another_kind_is_refused(endpoint, private_key):
     endpoint.publish({**RSAAlgorithm.to_jwk(other, as_dict=True), "kid": "key-1", "use": "sig", "alg": "RS256"})
     with pytest.raises(NotSignedIn):
         writer_of(endpoint.token(private_key))
+
+
+def test_a_token_dated_slightly_ahead_is_accepted(token):
+    # Supabase's clock may be ahead of this server's.
+    assert writer_of(token(iat=int(time.time()) + 30)) == "writer-a"

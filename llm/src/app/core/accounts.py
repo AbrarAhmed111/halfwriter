@@ -56,7 +56,8 @@ def writer_of(token: str) -> str:
     # `from None` keeps the token and its claims out of tracebacks.
     try:
         claims = jwt.decode(token, signing_key(token), algorithms=["ES256"], audience="authenticated",
-                            issuer=issuer, options={"require": ["exp", "sub"]})
+                            # No iat check: this server's clock may run behind Supabase's, and leeway would stretch exp.
+                            issuer=issuer, options={"require": ["exp", "sub"], "verify_iat": False})
     except jwt.PyJWKClientConnectionError:
         raise AccountsUnavailable from None
     except (jwt.PyJWTError, ValueError):  # ValueError: text that can't be encoded.
