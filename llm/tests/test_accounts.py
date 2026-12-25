@@ -16,19 +16,7 @@ from jwt.algorithms import ECAlgorithm, RSAAlgorithm
 
 from src.app.core import accounts
 from src.app.core.accounts import AccountsUnavailable, NotSignedIn, writer_of
-from src.app.core.config import Settings
-
-ISSUER = "https://x.test/auth/v1"
-
-
-def use_url(monkeypatch, url):
-    """Settings of the test's own, never the developer's .env."""
-    monkeypatch.setattr(accounts, "get_settings", lambda: Settings(_env_file=None, SUPABASE_URL=url))
-
-
-def claims(issuer=ISSUER, **changes):
-    all_claims = {"iss": issuer, "aud": "authenticated", "sub": "writer-a", "exp": int(time.time()) + 60, **changes}
-    return {name: value for name, value in all_claims.items() if value is not None}
+from tests.conftest import claims, use_url
 
 
 @pytest.fixture(autouse=True)
@@ -39,20 +27,8 @@ def fresh_client():
 
 
 @pytest.fixture(scope="module")
-def private_key():
-    return ec.generate_private_key(ec.SECP256R1())
-
-
-@pytest.fixture(scope="module")
 def another_private_key():
     return ec.generate_private_key(ec.SECP256R1())
-
-
-@pytest.fixture
-def token(monkeypatch, private_key):
-    use_url(monkeypatch, "https://x.test")
-    monkeypatch.setattr(accounts, "signing_key", lambda _: private_key.public_key())
-    return lambda **changes: jwt.encode(claims(**changes), private_key, algorithm="ES256")
 
 
 def test_a_good_token_names_its_writer(token):

@@ -2,21 +2,27 @@
 The co-writer endpoint, end to end: a writer's keys in, their AI's words out.
 """
 
+import base64
 import dataclasses
 import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 
 from src.app.api.routes import writer
 from src.app.core.config import get_settings
+from src.app.core.sealing import get_sealer
 from src.app.gateway import PROVIDERS, KeyAccess, deployments_of
 from src.app.main import app
 from src.app.schemas.writer import WriterRequest
 from src.app.services import gateway as server_gateway
 from src.app.services.writer_prompts import prompt_for
+from tests.conftest import use_url
 
 EMPTY = (402, {"error": {"message": "Payment required"}})
+MASTER = "1:" + base64.b64encode(bytes(32)).decode()
+SURROGATE = "sk-hidden\ud800"
 
 
 @pytest.fixture(autouse=True)
@@ -26,14 +32,56 @@ def online_ais_are_fake(provider, monkeypatch):
             monkeypatch.setitem(PROVIDERS, name, dataclasses.replace(spec, base_url=provider.url))
 
 
+@pytest.fixture(autouse=True)
+def seal_keys(monkeypatch):
+    """Sets SEAL_KEYS, which starts empty whatever the developer's .env says."""
+    def use(value):
+        monkeypatch.setattr(get_settings(), "SEAL_KEYS", SecretStr(value))
+        get_sealer.cache_clear()
+
+    use("")
+    yield use
+    get_sealer.cache_clear()
+
+
 def ai(name="gemini", *secrets, **more):
     return {"provider": name, "model": "main", "keys": [{"id": f"id-{s}", "secret": s} for s in secrets], **more}
 
 
-async def ask(*ais, status=200, **body):
+async def post(path, body, token=None, authorization=None):
+    if token:
+        authorization = f"Bearer {token}"
+    headers = {"Authorization": authorization} if authorization else {}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            "/api/writer/stream", json={"task": "chat", "text": "Who is Emily?", "ais": list(ais), **body})
+        # json.dumps escapes what isn't ASCII, so a lone surrogate reaches the server as a browser would send it.
+        return await client.post(path, content=json.dumps(body),
+                                 headers={"Content-Type": "application/json", **headers})
+
+
+async def seal(token, secret="a", provider="mistral", status=200, **more):
+    response = await post("/api/writer/seal", {"id": "key-1", "provider": provider, "secret": secret}, token, **more)
+    assert response.status_code == status
+    if status == 200:
+        assert response.headers["Cache-Control"] == "no-store"
+    return response.json()
+
+
+def sealed_ai(name, sealed, key_id="key-1", **more):
+    return {"provider": name, "model": "main", "keys": [{"id": key_id, "sealed": sealed}], **more}
+
+
+def sealed_for(provider, secret="a", writer="writer-a", key_id="key-1"):
+    return get_sealer().seal(writer, provider, key_id, secret)
+
+
+def unreadable(provider, key="key-1"):
+    return {"type": "failed", "provider": provider, "key": key, "model": "main", "reason": "unreadable_key",
+            "state": "wrong", "rest": None}
+
+
+async def ask(*ais, status=200, token=None, authorization=None, **body):
+    response = await post("/api/writer/stream", {"task": "chat", "text": "Who is Emily?", "ais": list(ais), **body},
+                          token, authorization)
     assert response.status_code == status
     return [json.loads(line) for line in response.text.splitlines()] if status == 200 else response.json()
 
@@ -75,13 +123,20 @@ async def test_the_browser_says_which_keys_are_resting(provider):
     assert provider.tried == [("b", "main")]
 
 
-async def test_neither_keys_nor_the_story_are_logged(provider, caplog):
-    provider.answers = {"sk-one": (400, {"error": {"message": "sk-one Emily"}}), "sk-two": ["Emily waits."]}
-    with caplog.at_level("INFO"):
-        await ask(ai("gemini", "sk-one"), ai("groq", "sk-two"), context="Emily went down.")
+async def test_neither_keys_nor_the_story_are_logged(provider, caplog, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"sk-one": (400, {"error": {"message": "sk-one Emily"}}), "sk-two": ["Emily waits."],
+                        "sk-three": (400, {"error": {"message": "sk-three Emily"}})}
+    sent = token()
+    with caplog.at_level("DEBUG"):
+        sealed = (await seal(sent, "sk-three"))["sealed"]
+        await ask(ai("gemini", "sk-one"), sealed_ai("mistral", sealed), ai("groq", "sk-two"),
+                  context="Emily went down.", token=sent)
+    assert ("sk-three", "main") in provider.tried
     said = " ".join(r.getMessage() for r in caplog.records)
     assert "bad_request" in said
     assert "sk-" not in said and "Emily" not in said
+    assert "v1." not in said and sealed not in said and sent not in said
 
 
 async def test_an_ai_on_this_computer(provider, monkeypatch):
@@ -134,3 +189,171 @@ def test_prompts_carry_the_job():
 
 def test_a_long_passage_gets_room_for_a_longer_version():
     assert prompt(task="rewrite", text="x" * 40_000)[2] == 20_000
+
+
+async def test_seal_then_write(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"sk-mine": ["Hi"]}
+    saved = await seal(token(), "  sk-mine \n", "gemini")
+    assert set(saved) == {"sealed", "fingerprint"}
+    assert saved["fingerprint"] == get_sealer().fingerprint("writer-a", "gemini", "sk-mine")
+    events = await ask(sealed_ai("gemini", saved["sealed"]), token=token())
+    assert {"type": "text", "text": "Hi"} in events
+    assert provider.tried == [("sk-mine", "main")]
+    assert "sk-mine" not in json.dumps([saved, events])
+
+
+async def test_plain_and_sealed_keys_work_together(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"a": EMPTY, "b": ["Hi"]}
+    both = sealed_ai("gemini", sealed_for("gemini", "b"))
+    both["keys"].insert(0, {"id": "plain", "secret": "a"})
+    events = await ask(both, token=token())
+    assert [(e["type"], e.get("key")) for e in events[:2]] == [("failed", "plain"), ("using", "key-1")]
+    assert provider.tried == [("a", "main"), ("b", "main")]
+
+
+async def test_plain_keys_need_no_token(provider):
+    provider.answers = {"a": ["Hi"]}
+    assert {"type": "text", "text": "Hi"} in await ask(ai("gemini", "a"))
+    # A token nobody can check is not looked at.
+    assert {"type": "text", "text": "Hi"} in await ask(ai("gemini", "a"), authorization="Bearer nonsense")
+
+
+async def test_another_writer_cannot_use_a_sealed_key(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"a": ["Hi"]}
+    theirs = sealed_for("gemini")
+    assert await ask(sealed_ai("gemini", theirs), token=token(sub="writer-b")) == [
+        unreadable("gemini"), {"type": "error"}]
+    assert provider.tried == []
+
+
+async def test_a_sealed_key_does_not_move_to_another_ai(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"a": ["Hi"]}
+    assert await ask(sealed_ai("groq", sealed_for("gemini")), token=token()) == [
+        unreadable("groq"), {"type": "error"}]
+    assert provider.tried == []
+
+
+async def test_an_unreadable_key_gives_way_to_the_next(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"a": EMPTY, "b": ["Hi"]}
+    mixed = ai("gemini", "a", "b")
+    mixed["keys"].insert(1, {"id": "bad", "sealed": "v1.1.damaged"})
+    events = await ask(mixed, token=token())
+    assert events[0] == unreadable("gemini", "bad")
+    assert [(e["type"], e.get("key")) for e in events[1:3]] == [("failed", "id-a"), ("using", "id-b")]
+    assert provider.tried == [("a", "main"), ("b", "main")]
+
+
+async def test_a_resting_sealed_key_waits(provider, seal_keys, token):
+    seal_keys(MASTER)
+    provider.answers = {"a": ["a"], "b": ["b"]}
+    tired = sealed_ai("gemini", sealed_for("gemini", "a"))
+    tired["keys"][0]["resting"] = {"*": 1200}
+    tired["keys"].append({"id": "other", "secret": "b"})
+    await ask(tired, token=token())
+    assert provider.tried == [("b", "main")]
+
+
+async def test_a_local_ai_ignores_sealed_keys(provider, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ALLOW_LOCAL_AI", True)
+    provider.answers = {"local": ["Hi"]}
+    local = sealed_ai("ollama", "v1.1.damaged", address=f"127.0.0.1:{provider.port}")
+    events = await ask(local)
+    assert [e["type"] for e in events] == ["using", "text", "done"]
+
+
+@pytest.mark.parametrize("authorization", [None, "Basic x", "Bearer ", "expired"])
+async def test_sealed_keys_need_a_token(provider, seal_keys, token, authorization):
+    seal_keys(MASTER)
+    if authorization == "expired":
+        authorization = f"Bearer {token(exp=1)}"
+    body = {"id": "key-1", "provider": "gemini", "secret": "a"}
+    for path, sent in (("/api/writer/seal", body), ("/api/writer/stream",
+                       {"task": "chat", "ais": [sealed_ai("gemini", sealed_for("gemini"))]})):
+        response = await post(path, sent, authorization=authorization)
+        assert (response.status_code, response.headers["WWW-Authenticate"]) == (401, "Bearer")
+        assert response.json() == {"detail": "Sign in again."}
+    assert provider.tried == []
+
+
+@pytest.mark.parametrize("missing", ["SEAL_KEYS", "SUPABASE_URL"])
+async def test_sealing_that_is_not_set_up_is_503(monkeypatch, seal_keys, token, missing):
+    sent = token()
+    if missing == "SUPABASE_URL":
+        seal_keys(MASTER)
+        use_url(monkeypatch, "")
+    for reply in (await seal(sent, status=503),
+                  await ask(sealed_ai("gemini", "v1.1.x"), token=sent, status=503)):
+        assert reply == {"detail": "Saved keys aren’t available right now."}
+
+
+async def test_the_token_is_checked_before_sealing(seal_keys, token):
+    await seal(None, status=401)
+    await ask(sealed_ai("gemini", "v1.1.x"), status=401)
+
+
+@pytest.mark.parametrize("key", [{"secret": "sk-hidden", "sealed": "v1.hidden"}, {}, {"secret": None}])
+async def test_a_key_is_either_plain_or_sealed(key):
+    await ask({"provider": "gemini", "model": "main", "keys": [{"id": "k", **key}]}, status=422)
+
+
+@pytest.mark.parametrize("provider_name", ["ollama", "lmstudio", "skynet"])
+async def test_only_online_ais_have_keys_to_seal(provider_name, token):
+    await seal(token(), provider=provider_name, status=422)
+
+
+@pytest.mark.parametrize("secret", ["", "   ", "x" * 501])
+async def test_a_blank_or_over_long_key_is_not_sealed(secret, token):
+    await seal(token(), secret, status=422)
+
+
+@pytest.mark.parametrize("key", [
+    {"secret": "sk-hidden" + "x" * 591},
+    {"secret": "sk-hidden", "sealed": "v1.hidden"},
+    {"sealed": "v1.hidden" + "x" * 3000},
+    {"secret": SURROGATE},
+    {"sealed": SURROGATE},
+    {"secret": ["sk-hidden"]},
+    {"secret": "a", "resting": {"sk-hidden": "sk-hidden"}},
+    {"secret": "a", "resting": {SURROGATE: "soon"}},
+])
+async def test_a_refused_request_is_not_repeated(key):
+    reply = await ask({"provider": "gemini", "model": "main", "keys": [{"id": "k", **key}]}, status=422)
+    assert "hidden" not in json.dumps(reply)
+    assert all(set(error) == {"loc", "msg", "type"} for error in reply["detail"])
+
+
+@pytest.mark.parametrize("secret", ["sk-hidden" + "x" * 591, SURROGATE, ["sk-hidden"]])
+async def test_a_refused_seal_is_not_repeated(secret, token):
+    reply = await seal(token(), secret, status=422)
+    assert "hidden" not in json.dumps(reply)
+    assert all(set(error) == {"loc", "msg", "type"} for error in reply["detail"])
+
+
+async def test_a_body_that_is_not_json_is_not_repeated():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for path in ("/api/writer/seal", "/api/writer/stream", "/api/chat"):
+            for kind in ("application/json", "text/plain"):
+                response = await client.post(path, content='{"secret": "sk-hidden', headers={"Content-Type": kind})
+                assert response.status_code == 422 and "hidden" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/api/writer/seal", "/api/writer/stream"])
+async def test_the_browser_may_send_a_token(path):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.options(path, headers={
+            "Origin": get_settings().allowed_origins_list[0], "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type"})
+    assert response.status_code == 200
+    assert "authorization" in response.headers["Access-Control-Allow-Headers"].lower()
+
+
+async def test_a_malformed_master_key_stops_the_server(seal_keys):
+    seal_keys("1:too-short")
+    with pytest.raises(ValueError, match="SEAL_KEYS"):
+        async with app.router.lifespan_context(app):
+            pass

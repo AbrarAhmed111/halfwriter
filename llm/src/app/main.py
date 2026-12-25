@@ -6,11 +6,14 @@ Initializes FastAPI, configures CORS, mounts API routes, and manages application
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.app.core.config import get_settings
 from src.app.core.logging import setup_logging
+from src.app.core.sealing import get_sealer
 from src.app.api.router import api_router
 from src.app.api.routes.health import router as health_router
 from src.app.gateway import load_anthropic
@@ -26,6 +29,9 @@ async def lifespan(app: FastAPI):
     Application lifecycle management.
     Initializes knowledge base indexing upon server startup.
     """
+    # A mistyped SEAL_KEYS stops the server here, not on a writer's first request.
+    if get_settings().SEAL_KEYS.get_secret_value():
+        get_sealer()
     threading.Thread(target=load_anthropic, daemon=True).start()
     rag_pipeline.initialize()
     yield
@@ -48,6 +54,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _without_dict_keys(loc):
+    """The names under `resting` are the sender's own text, so the path stops there."""
+    return loc[:loc.index("resting") + 1] if "resting" in loc else loc
+
+
+@app.exception_handler(RequestValidationError)
+async def refuse_without_repeating(request: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's own 422 sends the input back, and the input may hold a key."""
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": _without_dict_keys(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in error.errors()]})
+
 
 # Mount root health check (e.g. for container health checks)
 app.include_router(health_router)

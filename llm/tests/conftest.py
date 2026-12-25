@@ -7,9 +7,12 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
 # Ensure app and starter root are discoverable in test runs
 STARTER_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -28,6 +31,37 @@ def no_real_keys(monkeypatch):
     from src.app.services import gateway
 
     monkeypatch.setattr(gateway, "deployments", [])
+
+
+ISSUER = "https://x.test/auth/v1"
+
+
+def use_url(monkeypatch, url):
+    """Settings of the test's own, never the developer's .env."""
+    from src.app.core import accounts
+    from src.app.core.config import Settings
+
+    monkeypatch.setattr(accounts, "get_settings", lambda: Settings(_env_file=None, SUPABASE_URL=url))
+
+
+def claims(issuer=ISSUER, **changes):
+    all_claims = {"iss": issuer, "aud": "authenticated", "sub": "writer-a", "exp": int(time.time()) + 60, **changes}
+    return {name: value for name, value in all_claims.items() if value is not None}
+
+
+@pytest.fixture(scope="module")
+def private_key():
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+@pytest.fixture
+def token(monkeypatch, private_key):
+    """Makes sign-in tokens that are accepted without fetching anything."""
+    from src.app.core import accounts
+
+    use_url(monkeypatch, "https://x.test")
+    monkeypatch.setattr(accounts, "signing_key", lambda _: private_key.public_key())
+    return lambda **changes: jwt.encode(claims(**changes), private_key, algorithm="ES256")
 
 
 class FakeProvider:

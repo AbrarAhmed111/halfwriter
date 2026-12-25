@@ -2,23 +2,57 @@
 Pydantic Schemas for the co-writer: what a writer's browser sends with each request.
 """
 
-from typing import Dict, List, Literal
+from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
 from src.app.gateway import MAX_KEYS_PER_PROVIDER, PROVIDERS
 
 Task = Literal["chat", "lines", "rewrite"]
 Action = Literal["rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
 Provider = Literal[tuple(PROVIDERS)]
+OnlineProvider = Literal[tuple(name for name, spec in PROVIDERS.items() if not spec.local)]
+
+
+def _encodable(value: Optional[SecretStr]) -> Optional[SecretStr]:
+    """Refuses a lone surrogate. Encoding one later raises an error that quotes the whole key."""
+    if value is not None and any("\ud800" <= c <= "\udfff" for c in value.get_secret_value()):
+        raise ValueError("The key holds a character that can’t be used.")
+    return value
 
 
 class WriterKey(BaseModel):
-    """One of the writer's API keys. It is used for this request and never stored or logged."""
+    """One of the writer's API keys, plain or sealed. It is used for this request and never stored or logged."""
     id: str = Field(..., max_length=40, description="The browser's own name for this key")
-    secret: SecretStr = Field(..., min_length=1, max_length=500)
+    secret: Optional[SecretStr] = Field(None, min_length=1, max_length=500)
+    sealed: Optional[SecretStr] = Field(None, min_length=1, max_length=3000, description="From /writer/seal")
     resting: Dict[str, float] = Field(
         default_factory=dict, max_length=20, description="Seconds left to rest, by model name or '*' for all")
+
+    _check_characters = field_validator("secret", "sealed")(_encodable)
+
+    @model_validator(mode="after")
+    def _one_kind(self):
+        if (self.secret is None) == (self.sealed is None):
+            raise ValueError("Give either secret or sealed.")
+        return self
+
+
+class SealRequest(BaseModel):
+    """A key to seal, so the browser can save it to the writer's account."""
+    id: str = Field(..., max_length=40, description="The browser's own name for this key")
+    provider: OnlineProvider
+    secret: SecretStr = Field(..., max_length=500)
+
+    _check_characters = field_validator("secret")(_encodable)
+
+    @field_validator("secret")
+    @classmethod
+    def _stripped(cls, value: SecretStr) -> SecretStr:
+        stripped = value.get_secret_value().strip()
+        if not stripped:
+            raise ValueError("The key is blank.")
+        return SecretStr(stripped)
 
 
 class WriterAi(BaseModel):
