@@ -5,6 +5,7 @@ The co-writer endpoint, end to end: a writer's keys in, their AI's words out.
 import base64
 import dataclasses
 import json
+import logging
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -12,6 +13,7 @@ from pydantic import SecretStr
 
 from src.app.api.routes import writer
 from src.app.core.config import get_settings
+from src.app.core.logging import setup_logging
 from src.app.core.sealing import get_sealer
 from src.app.gateway import PROVIDERS, KeyAccess, deployments_of
 from src.app.main import app
@@ -133,10 +135,43 @@ async def test_neither_keys_nor_the_story_are_logged(provider, caplog, seal_keys
         await ask(ai("gemini", "sk-one"), sealed_ai("mistral", sealed), ai("groq", "sk-two"),
                   context="Emily went down.", token=sent)
     assert ("sk-three", "main") in provider.tried
-    said = " ".join(r.getMessage() for r in caplog.records)
+    # Formatted, so that tracebacks are searched too.
+    said = " ".join(logging.Formatter().format(r) for r in caplog.records)
     assert "bad_request" in said
     assert "sk-" not in said and "Emily" not in said
     assert "v1." not in said and sealed not in said and sent not in said
+
+
+@pytest.mark.parametrize("name", ["gemini", "anthropic"])
+async def test_a_key_that_cannot_be_sent_is_not_logged_while_debugging(name):
+    records = []
+    handler = logging.Handler()
+    handler.emit = lambda record: records.append(logging.Formatter().format(record))
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    try:
+        setup_logging("DEBUG")
+        root.addHandler(handler)
+        await ask(ai(name, "sk-Qx7\nZv9"))
+    finally:
+        root.handlers[:], root.level = handlers, level
+    said = " ".join(records)
+    assert "failed" in said
+    assert "sk-Qx7" not in said and "Zv9" not in said
+
+
+@pytest.mark.parametrize("character", ["\n", "\r", "\0", "\t", "\x7f"])
+async def test_a_key_with_a_control_character_is_not_sealed(seal_keys, token, character):
+    seal_keys(MASTER)
+    reply = await seal(token(), f"sk-hid{character}den", status=422)
+    assert [e["msg"] for e in reply["detail"]] == ["Value error, The key holds a character that can’t be used."]
+    assert "sk-hid" not in json.dumps(reply)
+
+
+async def test_space_around_a_key_is_stripped_before_sealing(seal_keys, token):
+    seal_keys(MASTER)
+    saved = await seal(token(), " \r\n\tsk-mine\t\r\n ")
+    assert get_sealer().open("writer-a", "mistral", "key-1", saved["sealed"]) == "sk-mine"
 
 
 async def test_an_ai_on_this_computer(provider, monkeypatch):

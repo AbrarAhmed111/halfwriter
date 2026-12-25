@@ -14,10 +14,13 @@ Provider = Literal[tuple(PROVIDERS)]
 OnlineProvider = Literal[tuple(name for name, spec in PROVIDERS.items() if not spec.local)]
 
 
+BAD_CHARACTER = "The key holds a character that can’t be used."
+
+
 def _encodable(value: Optional[SecretStr]) -> Optional[SecretStr]:
     """Refuses a lone surrogate. Encoding one later raises an error that quotes the whole key."""
     if value is not None and any("\ud800" <= c <= "\udfff" for c in value.get_secret_value()):
-        raise ValueError("The key holds a character that can’t be used.")
+        raise ValueError(BAD_CHARACTER)
     return value
 
 
@@ -52,6 +55,9 @@ class SealRequest(BaseModel):
         stripped = value.get_secret_value().strip()
         if not stripped:
             raise ValueError("The key is blank.")
+        # It could never be sent to the AI, and once saved it would fail ahead of the writer's good keys.
+        if any(c < " " or c == "\x7f" for c in stripped):
+            raise ValueError(BAD_CHARACTER)
         return SecretStr(stripped)
 
 

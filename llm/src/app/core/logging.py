@@ -23,8 +23,7 @@ def setup_logging(log_level: str = "INFO") -> None:
         force=True,
     )
 
-    # Silence overly verbose external libraries. The AI SDKs would print whole requests.
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("openai").setLevel(logging.WARNING)
-    logging.getLogger("anthropic").setLevel(logging.WARNING)
+    # Silence overly verbose external libraries. The AI SDKs would print whole requests, and the HTTP
+    # libraries under them a header they can't send, key and all. The SDKs may use either generation.
+    for name in ("openai", "anthropic", "httpx", "httpcore", "httpx2", "httpcore2"):
+        logging.getLogger(name).setLevel(logging.WARNING)

@@ -24,6 +24,7 @@ def test_symbols_survive_a_console_that_cannot_show_them(monkeypatch, capsys):
 def test_sdks_never_print_requests():
     setup_logging("DEBUG")
     try:
-        assert all(not logging.getLogger(name).isEnabledFor(logging.INFO) for name in ("openai", "anthropic", "httpx"))
+        assert all(not logging.getLogger(name).isEnabledFor(logging.INFO) for name in 
+                   ("openai", "anthropic", "httpx", "httpcore", "httpx2", "httpcore2"))
     finally:
         logging.getLogger().setLevel(logging.INFO)
