@@ -4,6 +4,7 @@ import { accountKey, readSaved, STORAGE_KEY, writeSaved } from '@/utils/storage'
 import type { Project } from '@/utils/types'
 import { ais } from './aisSlice'
 import { desk, type Prefs } from './deskSlice'
+import { keys } from './keys'
 import { library, type LibraryState } from './librarySlice'
 import type created from './store'
 import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
@@ -133,6 +134,9 @@ export function keepStories(from: Store) {
   let queue = Promise.resolve()
   const turn = (next: string | null) => {
     queue = queue.then(() => show(next)).catch(lost)
+    // A step later, because on the first page this runs before Providers has put the
+    // stored keys back, and another writer's must not slip in after the check.
+    void Promise.resolve().then(() => keys.open(next))
   }
   if (!maybeSignedIn()) turn(null)
 
@@ -159,6 +163,7 @@ export function keepStories(from: Store) {
   check = () => {
     void listen()
     void sync?.now()
+    void keys.refresh()
   }
   void listen()
 
