@@ -52,10 +52,11 @@ nextjs_llm_monorepo/
                   knowledge base chat (/api/chat) with its own keys
 ```
 
-`web` never talks to an LLM provider directly. A writer's API keys are kept in
-their browser and travel with each request; `llm` uses them for that request and
-never saves or logs them. The keys in `llm/.env` serve only `/api/chat`, never a
-writer. Each app is independently runnable, independently deployable, and has its own
+`web` never talks to an LLM provider directly. A signed-in writer's API keys are
+encrypted by `llm` and saved to their account in Supabase, so they work on every
+device. Signed out, keys stay in the browser. Either way they travel with each
+request; `llm` uses them for that request and never saves or logs them. The keys
+in `llm/.env` serve only `/api/chat`, never a writer. Each app is independently runnable, independently deployable, and has its own
 dependencies, `.env`, and test suite — see [`web/README.md`](web/README.md)
 and [`llm/README.md`](llm/README.md) for the full detail behind everything
 summarized below.
@@ -110,7 +111,9 @@ On PowerShell, use `Copy-Item` instead of `cp`.
 - `llm/.env` — provider keys are only needed for `/api/chat`; the co-writer uses
   the keys writers add in Settings. `ALLOWED_ORIGINS` must include the web app's
   origin
-  (`http://localhost:3000` by default).
+  (`http://localhost:3000` by default). Set `SUPABASE_URL` and `SEAL_KEYS` to let
+  signed-in writers save keys to their account; without them, saving fails with a
+  message and the key stays in the form. See [`llm/README.md`](llm/README.md#saved-keys).
 
 ## Running locally
 
@@ -156,6 +159,7 @@ Available endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/writer/stream` | Chat, next lines and rewrites with the writer's keys |
+| `POST` | `/api/writer/seal` | Encrypts a signed-in writer's key, for the browser to save |
 | `POST` | `/api/chat` | Chat completion with intent detection and RAG |
 | `GET` | `/api/chat/fast-prompts` | Suggested prompts |
 | `GET` | `/health` | Health, active deployments, RAG index stats |
@@ -193,9 +197,20 @@ relevant app directory — see [`web/README.md`](web/README.md) and
 
 ## Security notes
 
-- Writers' API keys are kept in their browser's local storage, apart from their
-  stories, and removed when they sign out. A script injected into the page could
-  read them, so be careful with what the web app loads.
+- A signed-in writer's API keys are saved encrypted in Supabase, where each writer
+  can reach only their own. The master key that opens them, `SEAL_KEYS`, belongs
+  only in `llm`'s environment: never in `web`, Supabase or git. A leaked database
+  alone, or a leaked master key alone, exposes no saved key. A compromised `llm`
+  server does.
+- Back `SEAL_KEYS` up apart from the database. If it is lost, every writer has to
+  add their keys again.
+- Keys added while signed out, or kept there by choice, sit unencrypted in the
+  browser's local storage, apart from the stories, until the writer signs out.
+- A script injected into the page could read those browser keys, catch any key as
+  it is typed, and spend saved keys while the writer is signed in. It can't read
+  saved keys. Be careful with what the web app loads.
+- Removing a key deletes the saved copy. Only revoking it at the provider stops a
+  leaked key.
 - Those keys and the story text pass through `llm`. Serve it over HTTPS, and don't
   log request bodies in front of it.
 - `/api/chat` spends the keys in `llm/.env` and has no sign-in. Leave them blank

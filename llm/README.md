@@ -31,7 +31,7 @@ By default, the API listens on [http://localhost:8000](http://localhost:8000). I
 
 ### Co-writer
 
-`POST /api/writer/stream` writes with the AIs and keys in the request. They are used for that request only, and never saved or logged.
+`POST /api/writer/stream` writes with the AIs and keys in the request. They are used for that request only, and never saved or logged. A key comes as `secret`, or as `sealed` if it is saved to the writer's account.
 
 ```json
 {
@@ -44,7 +44,7 @@ By default, the API listens on [http://localhost:8000](http://localhost:8000). I
       "backup": "gemini-3.5-flash-lite",
       "keys": [
         { "id": "a", "secret": "...", "resting": { "*": 1800 } },
-        { "id": "b", "secret": "..." }
+        { "id": "b", "sealed": "v1.1...." }
       ]
     }
   ]
@@ -64,7 +64,39 @@ The answer is one JSON event per line:
 | `{"type":"done","cut"}` | Finished. `cut` means the length limit ended it |
 | `{"type":"error"}` | Nothing could answer |
 
+A request with a `sealed` key also needs the writer's Supabase token, as `Authorization: Bearer <token>`. A missing, bad or expired token gets 401. If this server can't check tokens or open keys, it answers 503. A sealed key that can't be opened counts as a wrong key, with the reason `unreadable_key`, and the next key takes over.
+
 Ollama and LM Studio are reached from this server, so they only work when it runs on the writer's own computer. That is allowed while `ENVIRONMENT=development`, or with `ALLOW_LOCAL_AI=true`, and only for addresses on this computer.
+
+### Saved keys
+
+`POST /api/writer/seal` encrypts a key for the signed-in writer. The browser saves the result to Supabase; this server keeps nothing, and no endpoint returns a decrypted key.
+
+```json
+{ "id": "a", "provider": "gemini", "secret": "..." }
+```
+
+It needs the same `Authorization` header and answers with `sealed` and `fingerprint`. A sealed key only opens for the same writer, provider and `id`. The fingerprint shows when a key was already added, without showing the key.
+
+Two settings turn this on. Without both, sealing and requests with sealed keys get 503, and everything else works as usual.
+
+| Setting | Value |
+| --- | --- |
+| `SUPABASE_URL` | The project the web app signs writers in with |
+| `SEAL_KEYS` | The master key, as `name:base64` of 32 random bytes |
+
+Make a master key with:
+
+```bash
+python -c "import base64, os; print('1:' + base64.b64encode(os.urandom(32)).decode())"
+```
+
+- **Keep it here only.** Never put it in the web app, Supabase or git.
+- **Back it up, apart from the database.** If it is lost, saved keys can't be opened and every writer has to add theirs again.
+- **To change it,** put a new one with a new name first and keep the old one after a comma: `2:...,1:...`. The first encrypts new keys, and all of them open old ones. Existing rows are not encrypted again, so taking an old master key out means the keys saved with it have to be added again.
+- **After a change,** a writer can add a key they already saved a second time, because fingerprints depend on the master key. This does no harm.
+
+Tokens are checked against the project's public keys, which are fetched from Supabase and kept for 5 minutes. The project must sign tokens with an ES256 key. Tokens signed with Supabase's older shared secret (HS256) are refused with 401; switch under JWT signing keys in the Supabase dashboard.
 
 ### Chat
 
@@ -113,7 +145,7 @@ uv run pytest
 ```text
 src/app/
 ├── api/          # FastAPI routes
-├── core/         # Settings and logging
+├── core/         # Settings, logging, sign-in tokens, and key encryption
 ├── gateway/      # Providers, key switching, failover, and status
 ├── intent/       # Rule-based intent detection
 ├── rag/          # Ingestion, chunking, retrieval, and context building

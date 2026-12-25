@@ -21,7 +21,9 @@ Settings kept only the last four characters of a key, so nothing could switch.
 ## Non-goals
 
 - Story checking and search stay as they are.
-- No syncing of keys between devices. No accounts needed.
+- No syncing of keys between devices. No accounts needed. *Replaced for signed-in
+  writers by `2026-12-25-account-keys-design.md`: their keys are encrypted and follow
+  their account. Signed-out writers still work as described here.*
 - No key check when a key is added. Its first use shows whether it works.
 
 ## Anti-goals

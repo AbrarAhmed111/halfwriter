@@ -27,9 +27,11 @@ Sign in uses Supabase. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_
 
 For “Continue with Google”, create a Web application OAuth client in Google Cloud and add `https://<project-ref>.supabase.co/auth/v1/callback` as an authorized redirect URI. In Supabase, turn on Google under Authentication, then Sign In / Providers, with that client’s ID and secret. Under URL Configuration, also allow `<your site>/signin`, where Google sends writers back. If it isn’t allowed, they land on the Site URL instead.
 
-Signed-in writers keep their stories in the `stories` table. Create it by running the files in [`../supabase/migrations`](../supabase/migrations) in the Supabase SQL Editor, or with `supabase db push`. Signed out, stories stay in the browser. `src/store/sync.ts` explains how devices are kept level.
+Signed-in writers keep their stories in the `stories` table and their AI keys, encrypted, in `ai_keys`. Create both by running the files in [`../supabase/migrations`](../supabase/migrations) in the Supabase SQL Editor, or with `supabase db push`. Signed out, stories stay in the browser. `src/store/sync.ts` explains how devices are kept level.
 
-Writers connect their own AIs in Settings. Each AI takes up to 20 keys, and when one runs out the next takes over. Keys stay in the browser under `halfwriter-ais-v1`, apart from the stories, and go to the backend with each request. `src/utils/ais.ts` holds the list of AIs and the order they are tried in, `src/store/aisSlice.ts` the keys, and `src/utils/writer.ts` the requests.
+Writers connect their own AIs in Settings. Each AI takes up to 20 keys, and when one runs out the next takes over. `src/utils/ais.ts` holds the list of AIs and the order they are tried in, `src/store/aisSlice.ts` the keys, and `src/utils/writer.ts` the requests.
+
+Signed in, a new key is encrypted by the backend and saved to the account, so it works on every device. That needs `SUPABASE_URL` and `SEAL_KEYS` in `llm`; see [its guide](../llm/README.md#saved-keys). Signed out, keys stay unencrypted in the browser under `halfwriter-ais-v1`, apart from the stories. A writer who signs in with keys in the browser is asked whether to move them, and none is uploaded without a yes. Signing out clears every key from the browser. `src/store/keys.ts` adds, removes and moves keys, and `src/lib/keyCloud.ts` makes the calls.
 
 Start the development server:
 
