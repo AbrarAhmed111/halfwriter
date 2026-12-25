@@ -56,6 +56,25 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
     router.replace('/projects')
   }, [user, router])
 
+  // Google puts the session, or what went wrong, in the address it returns to.
+  useEffect(() => {
+    if (!/[#&](access_token|error)=/.test(window.location.hash)) return
+    let left = false
+    setStep('busy')
+    supabase.auth.initialize().then(({ error }) => {
+      // With a session, the effect above opens the next page.
+      if (left || !error) return
+      setStep('action')
+      setErrors({ form: authMessage(error) })
+      setTries(n => n + 1)
+      // Reloading should not bring the same error back.
+      window.history.replaceState(null, '', window.location.pathname)
+    })
+    return () => {
+      left = true
+    }
+  }, [])
+
   // Going back from Google can restore this page as it was left, still busy.
   useEffect(() => {
     const wake = (e: PageTransitionEvent) => {

@@ -1,8 +1,29 @@
-# Next.js + LLM/RAG Monorepo Starter
+# HalfWriter
 
-Monorepo starter for AI-powered web apps: a Next.js frontend and a private
-FastAPI backend that handles LLM provider routing, intent detection, and RAG
-retrieval.
+**An AI co-writer that writes with you.**
+
+HalfWriter doesn't write your novel for you. It helps you write your novel.
+
+It is a free, open-source writing workspace for fiction writers, built around
+a manuscript editor and a story bible that tracks characters, places, lore,
+timeline and plot threads. The co-writer suggests, the continuity check flags
+contradictions, and the author decides what stays.
+
+- **Write:** chapters and scenes in a rich text editor, with co-writer
+  actions on selected text
+- **Remember:** story bible, timeline, plot threads and author's voice
+- **Check:** continuity issues shown for review
+- **Keep:** version history, optional account sync, and export to Markdown,
+  plain text, JSON, DOCX and EPUB
+
+**Stack:** Next.js 15, React, Tiptap, Redux Toolkit and Tailwind (`web/`),
+FastAPI with RAG and multi-provider LLM routing (`llm/`), Supabase for auth
+and story sync.
+
+> **Status:** in development. Chat, next lines and rewrites use the AIs a writer
+> connects in Settings, with their own API keys. Story checking and search still
+> run on simple logic in the browser. Without an AI, only the sample story "The
+> Ashen Crown" has a co-writer, with ready-made replies.
 
 ```text
 nextjs_llm_monorepo/
@@ -18,28 +39,26 @@ nextjs_llm_monorepo/
   │                             web                               │
   │   Next.js 15 App Router · React · Tailwind · Redux · Axios    │
   └───────────────────────────────┬───────────────────────────────┘
-                                  │ POST /api/chat
+                                  │ POST /api/writer/stream
                                   │ (NEXT_PUBLIC_BASE_URL → llm)
                                   ▼
   ┌──────────────────────────────────────────────────────────────┐
   │                             llm                               │
-  │  intent detection → RAG retrieval → provider gateway          │
-  │  Routes across Gemini/Groq/OpenAI/Mistral/Cerebras,           │
-  │  falls back on failure, returns reply + sources + usage       │
+  │  prompts → provider gateway → streamed answer                 │
+  │  Tries the writer's keys in turn: next key, backup model,     │
+  │  next AI. Keeps none of them.                                 │
   └──────────────────────────────────────────────────────────────┘
-                  owns LLM provider credentials, routing, fallback,
-                  prompting, and the knowledge base
+                  owns prompting, routing and fallback, plus a
+                  knowledge base chat (/api/chat) with its own keys
 ```
 
-`web` never talks to an LLM provider directly and never holds a provider API
-key. `llm` owns all provider credentials and the knowledge base. Each app is
-independently runnable, independently deployable, and has its own
+`web` never talks to an LLM provider directly. A writer's API keys are kept in
+their browser and travel with each request; `llm` uses them for that request and
+never saves or logs them. The keys in `llm/.env` serve only `/api/chat`, never a
+writer. Each app is independently runnable, independently deployable, and has its own
 dependencies, `.env`, and test suite — see [`web/README.md`](web/README.md)
 and [`llm/README.md`](llm/README.md) for the full detail behind everything
 summarized below.
-
-The frontend is a minimal shell; it is not yet a finished chat application.
-Connect the UI to the API as your product takes shape.
 
 ## Repo layout
 
@@ -52,8 +71,8 @@ nextjs_llm_monorepo/
     src/store             Redux store, providers, sample slice
     src/utils             Shared utilities, including the Axios client
   llm/
-    src/app/api/routes    chat, health endpoints
-    src/app/gateway       Multi-provider routing, cooldown, fallback
+    src/app/api/routes    writer, chat, health endpoints
+    src/app/gateway       Multi-provider routing, key switching, fallback
     src/app/intent        Rule-based intent detection
     src/app/rag           Ingestion, chunking, retrieval, context building
     src/app/services      Chat orchestration
@@ -65,9 +84,8 @@ nextjs_llm_monorepo/
 
 - Node.js 20.9+ and npm — for `web` and the root tooling
 - Python 3.10+ and [`uv`](https://docs.astral.sh/uv/) — for `llm`
-- At least one LLM provider API key (Gemini, Groq, OpenAI, Mistral, or
-  Cerebras) — for real chat responses from `llm`; not required for health
-  checks or tests
+- An API key for any supported AI, or Ollama or LM Studio on your computer —
+  added in the app under Settings, for the co-writer. Not required for tests
 
 ## Setup
 
@@ -89,8 +107,9 @@ On PowerShell, use `Copy-Item` instead of `cp`.
 - `web/.env.local` — set `NEXT_PUBLIC_BASE_URL=http://localhost:8000`, and
   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for
   sign in.
-- `llm/.env` — set at least one provider key and leave unused ones blank.
-  `ALLOWED_ORIGINS` must include the web app's origin
+- `llm/.env` — provider keys are only needed for `/api/chat`; the co-writer uses
+  the keys writers add in Settings. `ALLOWED_ORIGINS` must include the web app's
+  origin
   (`http://localhost:3000` by default).
 
 ## Running locally
@@ -112,25 +131,31 @@ npm run dev:llm   # FastAPI backend    → http://localhost:8000
 health check at `http://localhost:8000/health`. It reloads on change while
 `ENVIRONMENT=development`.
 
-Without any provider key set, `llm` still starts and serves health checks,
-but chat requests cannot be completed.
+Without any provider key set, `llm` still starts and the co-writer still works.
+Only `/api/chat` needs one.
 
 ## The request flow
 
-1. The browser calls `llm` through the Axios client in `web/src/utils/axios.ts`
-   (`NEXT_PUBLIC_BASE_URL` + route path, e.g. `/api/chat`).
-2. `llm` classifies the message's intent with rule-based detection.
-3. Relevant chunks are retrieved from `llm/knowledge/documents/`, which is
-   indexed at startup.
-4. The gateway sends the grounded prompt to the first available provider and
-   falls back to the next one on failure, with per-provider cooldowns.
-5. The response returns the reply, provider/model, token usage, detected
-   intent, retrieved sources, and provider status events.
+1. The writer asks something. `web/src/utils/writer.ts` posts the job, the parts
+   of the story the co-writer may read, and the writer's AIs and keys to
+   `NEXT_PUBLIC_BASE_URL` + `/api/writer/stream`.
+2. `llm` writes the prompt and tries the chosen AI: every key on its model, then
+   every key on its backup model, then the writer's other AIs.
+3. An empty key is skipped for an hour, a busy one for a minute, and a wrong one
+   until it is replaced. The browser remembers this and sends it along, so `llm`
+   keeps nothing between requests.
+4. Words stream back as they are written, one JSON event per line. If an AI fails
+   halfway, its text is dropped and the next one starts over.
+
+`/api/chat` is separate and not used by the web app: it detects the intent, finds
+matching chunks in `llm/knowledge/documents/` and answers with the keys in
+`llm/.env`.
 
 Available endpoints:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `POST` | `/api/writer/stream` | Chat, next lines and rewrites with the writer's keys |
 | `POST` | `/api/chat` | Chat completion with intent detection and RAG |
 | `GET` | `/api/chat/fast-prompts` | Suggested prompts |
 | `GET` | `/health` | Health, active deployments, RAG index stats |
@@ -168,7 +193,13 @@ relevant app directory — see [`web/README.md`](web/README.md) and
 
 ## Security notes
 
-- Provider API keys live only in `llm/.env`, never in `web`.
+- Writers' API keys are kept in their browser's local storage, apart from their
+  stories, and removed when they sign out. A script injected into the page could
+  read them, so be careful with what the web app loads.
+- Those keys and the story text pass through `llm`. Serve it over HTTPS, and don't
+  log request bodies in front of it.
+- `/api/chat` spends the keys in `llm/.env` and has no sign-in. Leave them blank
+  or protect that route on a public server.
 - Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser and must
   never contain secrets.
 - `.env` files are gitignored in both apps and at the repo root; never commit
@@ -188,8 +219,9 @@ For generic hosts:
 
 - `web`: `npm ci` + `npm run build` + `npm start`.
 - `llm`: `uv sync --frozen --no-dev` + `uv run uvicorn src.app.main:app
-  --host 0.0.0.0 --port 8000` (no `--reload`), set `ENVIRONMENT=production`,
-  provider keys, and `ALLOWED_ORIGINS`.
+  --host 0.0.0.0 --port 8000` (no `--reload`), set `ENVIRONMENT=production` and
+  `ALLOWED_ORIGINS`. In production, Ollama and LM Studio are off unless
+  `ALLOW_LOCAL_AI=true`; only set it when `llm` runs on the writer's own computer.
 
 ## Related docs
 

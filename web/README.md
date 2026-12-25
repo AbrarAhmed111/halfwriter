@@ -21,11 +21,15 @@ Create a local environment file and set the backend URL:
 cp .env.example .env.local
 ```
 
-On PowerShell, use `Copy-Item .env.example .env.local`. The Axios client in `src/utils/axios.ts` reads `NEXT_PUBLIC_BASE_URL`; for local development set it to `http://localhost:8000`.
+On PowerShell, use `Copy-Item .env.example .env.local`. `NEXT_PUBLIC_BASE_URL` is the address of the `llm` backend, not of this app; for local development set it to `http://localhost:8000`. The co-writer needs it.
 
 Sign in uses Supabase. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from your project’s API keys page. In Supabase, open Authentication, then URL Configuration, and allow `<your site>/auth/confirm`, where the link in the confirmation email lands.
 
+For “Continue with Google”, create a Web application OAuth client in Google Cloud and add `https://<project-ref>.supabase.co/auth/v1/callback` as an authorized redirect URI. In Supabase, turn on Google under Authentication, then Sign In / Providers, with that client’s ID and secret. Under URL Configuration, also allow `<your site>/signin`, where Google sends writers back. If it isn’t allowed, they land on the Site URL instead.
+
 Signed-in writers keep their stories in the `stories` table. Create it by running the files in [`../supabase/migrations`](../supabase/migrations) in the Supabase SQL Editor, or with `supabase db push`. Signed out, stories stay in the browser. `src/store/sync.ts` explains how devices are kept level.
+
+Writers connect their own AIs in Settings. Each AI takes up to 20 keys, and when one runs out the next takes over. Keys stay in the browser under `halfwriter-ais-v1`, apart from the stories, and go to the backend with each request. `src/utils/ais.ts` holds the list of AIs and the order they are tried in, `src/store/aisSlice.ts` the keys, and `src/utils/writer.ts` the requests.
 
 Start the development server:
 

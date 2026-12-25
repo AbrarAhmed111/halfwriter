@@ -11,6 +11,10 @@ def setup_logging(log_level: str = "INFO") -> None:
     """Configures structured console logging."""
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
 
+    # A console that can't show a symbol gets its code instead of an error for every line.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
     logging.basicConfig(
         level=numeric_level,
         format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
@@ -19,7 +23,8 @@ def setup_logging(log_level: str = "INFO") -> None:
         force=True,
     )
 
-    # Silence overly verbose external libraries
+    # Silence overly verbose external libraries. The AI SDKs would print whole requests.
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("openai").setLevel(logging.WARNING)
+    logging.getLogger("anthropic").setLevel(logging.WARNING)

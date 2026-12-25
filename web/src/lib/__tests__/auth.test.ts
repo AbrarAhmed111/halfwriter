@@ -15,6 +15,18 @@ describe('sign-in messages', () => {
     expect(authMessage({ name: 'AuthRetryableFetchError', code: undefined })).toMatch(/connection/)
   })
 
+  it('explains why Google sent the writer back', () => {
+    const back = (error: string, code: string) =>
+      authMessage({
+        name: 'AuthImplicitGrantRedirectError',
+        code: undefined,
+        details: { error, code },
+      })
+    expect(back('access_denied', 'unspecified_code')).toMatch(/cancelled/)
+    expect(back('access_denied', 'signup_disabled')).toMatch(/closed/)
+    expect(back('server_error', 'unexpected_failure')).toBe('Something went wrong. Try again.')
+  })
+
   it('has something to say about codes it does not know', () => {
     expect(authMessage({ name: 'AuthApiError', code: 'brand_new_code' })).toBe(
       'Something went wrong. Try again.',

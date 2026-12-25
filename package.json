@@ -2,7 +2,7 @@
   "name": "nextjs-llm-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Next.js frontend (web) + FastAPI LLM/RAG backend (llm) monorepo starter",
+  "description": "Open-source writing workspace for fiction writers, with an AI co-writer designed to remember your story: characters, timeline, plot threads and canon. Next.js, FastAPI, Supabase.",
   "scripts": {
     "dev": "concurrently -k -n web,llm -c cyan,magenta \"npm:dev:web\" \"npm:dev:llm\"",
     "dev:web": "npm run dev --prefix web",

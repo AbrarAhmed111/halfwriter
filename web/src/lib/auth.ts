@@ -15,11 +15,21 @@ const messages: Record<string, string> = {
   signup_disabled: 'New accounts are closed right now.',
 }
 
+type Failure = Pick<AuthError, 'name' | 'code'> & {
+  /** Set when the failure came back in the address, as it does from Google. */
+  details?: { error: string; code: string } | null
+}
+
 /** What went wrong, in words the writer can act on. */
-export function authMessage(error: Pick<AuthError, 'name' | 'code'>) {
+export function authMessage(error: Failure) {
   if (error.name === 'AuthRetryableFetchError')
     return 'We couldn’t reach the server. Check your connection and try again.'
-  return messages[error.code ?? ''] ?? 'Something went wrong. Try again.'
+  const known = messages[error.code ?? error.details?.code ?? '']
+  if (known) return known
+  // Refusals by our own server also say access_denied, but always with a code.
+  if (error.details?.error === 'access_denied' && error.details.code === 'unspecified_code')
+    return 'Google sign-in was cancelled. Try again, or use your email.'
+  return 'Something went wrong. Try again.'
 }
 
 /** How a signed-in writer is shown. Accounts without a name go by their email. */

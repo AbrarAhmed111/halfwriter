@@ -339,7 +339,6 @@
 
 
 .manuscript .ghost {
-  white-space: pre-line;
   color: rgb(var(--pencil));
   pointer-events: none;
 }

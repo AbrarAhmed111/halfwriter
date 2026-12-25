@@ -6,7 +6,7 @@ The Python backend for the Next.js + LLM/RAG monorepo starter. It provides a Fas
 
 - Python 3.10 or newer
 - [uv](https://docs.astral.sh/uv/)
-- An API key for at least one configured LLM provider
+- For `/api/chat` only: an API key for at least one LLM provider
 
 ## Setup
 
@@ -17,7 +17,7 @@ uv sync
 cp .env.example .env
 ```
 
-On PowerShell, use `Copy-Item .env.example .env`. Edit `.env` and set at least one provider key. Available provider settings are for Google Gemini, Groq, OpenAI, Mistral, and Cerebras. Keep unused provider keys blank and never commit `.env`.
+On PowerShell, use `Copy-Item .env.example .env`. The keys in `.env` serve `/api/chat`: Google Gemini, Groq, OpenAI, Anthropic, Mistral, Cerebras, Cohere and OpenRouter. Add more keys for one provider by numbering them, as in `GOOGLE_API_KEY1`, `GOOGLE_API_KEY2`. The co-writer never uses them; it works with the keys writers send. Keep unused keys blank and never commit `.env`.
 
 Start the API:
 
@@ -28,6 +28,43 @@ uv run python run.py
 By default, the API listens on [http://localhost:8000](http://localhost:8000). Interactive documentation is at `/docs`, ReDoc is at `/redoc`, and the health endpoint is `/health`.
 
 ## API
+
+### Co-writer
+
+`POST /api/writer/stream` writes with the AIs and keys in the request. They are used for that request only, and never saved or logged.
+
+```json
+{
+  "task": "lines",
+  "context": "The parts of the story the co-writer may read",
+  "ais": [
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-lite",
+      "backup": "gemini-3.5-flash-lite",
+      "keys": [
+        { "id": "a", "secret": "...", "resting": { "*": 1800 } },
+        { "id": "b", "secret": "..." }
+      ]
+    }
+  ]
+}
+```
+
+`task` is `chat`, `lines` or `rewrite`. `resting` says for how many seconds a key should be left alone, by model, with `*` for all of them. `src/app/schemas/writer.py` lists every field.
+
+The answer is one JSON event per line:
+
+| Event | Meaning |
+| --- | --- |
+| `{"type":"failed","provider","key","model","reason","state","rest"}` | A key or model didn't work, and how long to rest it |
+| `{"type":"using","provider","key","model"}` | Who is answering |
+| `{"type":"text","text"}` | The next words |
+| `{"type":"restart"}` | Drop the words so far; another AI starts over |
+| `{"type":"done","cut"}` | Finished. `cut` means the length limit ended it |
+| `{"type":"error"}` | Nothing could answer |
+
+Ollama and LM Studio are reached from this server, so they only work when it runs on the writer's own computer. That is allowed while `ENVIRONMENT=development`, or with `ALLOW_LOCAL_AI=true`, and only for addresses on this computer.
 
 ### Chat
 
@@ -57,7 +94,7 @@ The response includes the assistant reply, provider and model, token usage, dete
 - `GET /api/chat/fast-prompts` returns suggested prompts.
 - `GET /health` returns service health.
 
-There is no streaming chat endpoint in the current starter.
+`/api/chat` does not stream.
 
 ## Knowledge Base and Configuration
 
@@ -77,11 +114,11 @@ uv run pytest
 src/app/
 ├── api/          # FastAPI routes
 ├── core/         # Settings and logging
-├── gateway/      # Provider selection, failover, and status
+├── gateway/      # Providers, key switching, failover, and status
 ├── intent/       # Rule-based intent detection
 ├── rag/          # Ingestion, chunking, retrieval, and context building
 ├── schemas/      # API request and response models
-└── services/     # Chat orchestration
+└── services/     # Chat orchestration and co-writer prompts
 knowledge/        # Documents indexed by the RAG pipeline
 tests/            # Backend tests
 ```

@@ -124,6 +124,8 @@ const ghostNode = (ghost: Ghost) => () => {
   const wrap = document.createElement('span')
   wrap.className = `ghost${ghost.done ? '' : ' pencil-caret'}`
   wrap.contentEditable = 'false'
+  // Set here because Tiptap’s own rule for uneditable parts beats the stylesheet.
+  wrap.style.whiteSpace = 'pre-line'
   wrap.textContent = ghost.text
   return wrap
 }

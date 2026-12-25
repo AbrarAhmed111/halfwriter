@@ -2,8 +2,10 @@ import { notify } from '@/components/ui/toast'
 import { ais, anyConnected } from '@/store/aisSlice'
 import store from '@/store/store'
 import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Used } from './ais'
-import { baseDomain } from './axios'
 import { stream, type ActionId } from './cowriter'
+
+// Not taken from axios.ts, which would add all of axios to the writing page.
+const server = process.env.NEXT_PUBLIC_BASE_URL
 
 /** The one story with ready-made replies, for trying the app before connecting an AI. */
 const SAMPLE = 'the-ashen-crown'
@@ -85,7 +87,7 @@ export async function compose(
   let text = ''
   const failures: Failure[] = []
   try {
-    const response = await fetch(`${baseDomain}/api/writer/stream`, {
+    const response = await fetch(`${server}/api/writer/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...job, ais: route }),
