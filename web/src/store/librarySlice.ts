@@ -1,0 +1,269 @@
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import { emptyProject, seedProjects } from '@/data'
+import { countWords, toPlain, uid } from '@/utils/text'
+import type {
+  Chapter,
+  Decision,
+  Entity,
+  Fact,
+  FactStatus,
+  Intent,
+  IssueStatus,
+  Project,
+  Scene,
+  Snapshot,
+  StyleBible,
+  ThreadStatus,
+} from '@/utils/types'
+
+export interface LibraryState {
+  projects: Record<string, Project>
+}
+
+const initialState: LibraryState = { projects: seedProjects() }
+
+type In<T = object> = PayloadAction<{ project: string } & T>
+
+const findScene = (project: Project, id: string) => {
+  for (const part of project.parts)
+    for (const chapter of part.chapters) {
+      const index = chapter.scenes.findIndex(s => s.id === id)
+      if (index >= 0) return { part, chapter, index, scene: chapter.scenes[index] }
+    }
+  return null
+}
+
+const findChapter = (project: Project, id: string) => {
+  for (const part of project.parts) {
+    const index = part.chapters.findIndex(c => c.id === id)
+    if (index >= 0) return { part, index, chapter: part.chapters[index] }
+  }
+  return null
+}
+
+const blankScene = (title: string): Scene => ({
+  id: uid('scene'),
+  title,
+  html: '',
+  words: 0,
+  place: '',
+  who: [],
+  when: '',
+  status: 'outline',
+})
+
+const writeScene = (project: Project, id: string, html: string) => {
+  const found = findScene(project, id)
+  if (!found || found.scene.html === html) return
+  const { scene } = found
+  const delta = countWords(toPlain(html)) - countWords(toPlain(scene.html))
+  scene.html = html
+  scene.words = Math.max(0, scene.words + delta)
+  if (scene.status === 'outline' && scene.words > 0) scene.status = 'drafting'
+  project.today = Math.max(0, project.today + delta)
+  project.editedAt = Date.now()
+}
+
+const librarySlice = createSlice({
+  name: 'library',
+  initialState,
+  reducers: {
+    restored(state, action: PayloadAction<LibraryState>) {
+      state.projects = action.payload.projects
+    },
+    /** Stories that arrived from the writer's account, and ones deleted from it. */
+    received(state, { payload }: PayloadAction<{ put: Project[]; drop: string[] }>) {
+      payload.put.forEach(p => (state.projects[p.id] = p))
+      payload.drop.forEach(id => delete state.projects[id])
+    },
+    demoReset(state) {
+      state.projects = seedProjects()
+    },
+    projectAdded(
+      state,
+      action: PayloadAction<{ id: string; title: string; genre: string; target: number }>,
+    ) {
+      const { id, title, genre, target } = action.payload
+      state.projects[id] = { ...emptyProject(id, title, genre), target }
+    },
+    projectPut(state, action: PayloadAction<Project>) {
+      state.projects[action.payload.id] = action.payload
+    },
+    projectRemoved(state, action: PayloadAction<string>) {
+      delete state.projects[action.payload]
+    },
+    projectEdited(
+      state,
+      { payload }: In<{ change: Partial<Pick<Project, 'title' | 'target' | 'dailyGoal' | 'current'>> }>,
+    ) {
+      Object.assign(state.projects[payload.project], payload.change)
+    },
+
+    sceneWritten(state, { payload }: In<{ scene: string; html: string }>) {
+      writeScene(state.projects[payload.project], payload.scene, payload.html)
+    },
+    sceneEdited(
+      state,
+      { payload }: In<{ scene: string; change: Partial<Omit<Scene, 'id' | 'html' | 'words'>> }>,
+    ) {
+      const found = findScene(state.projects[payload.project], payload.scene)
+      if (found) Object.assign(found.scene, payload.change)
+    },
+    sceneAdded(state, { payload }: In<{ chapter: string; id?: string }>) {
+      const project = state.projects[payload.project]
+      const found = findChapter(project, payload.chapter)
+      if (!found) return
+      const scene = blankScene(`Scene ${found.chapter.scenes.length + 1}`)
+      if (payload.id) scene.id = payload.id
+      found.chapter.scenes.push(scene)
+      project.current = scene.id
+    },
+    sceneRemoved(state, { payload }: In<{ scene: string }>) {
+      const project = state.projects[payload.project]
+      const found = findScene(project, payload.scene)
+      if (!found || found.chapter.scenes.length < 2) return
+      found.chapter.scenes.splice(found.index, 1)
+      if (project.current === payload.scene)
+        project.current = found.chapter.scenes[Math.max(0, found.index - 1)].id
+    },
+    scenePut(state, { payload }: In<{ chapter: string; index: number; scene: Scene }>) {
+      findChapter(state.projects[payload.project], payload.chapter)?.chapter.scenes.splice(
+        payload.index,
+        0,
+        payload.scene,
+      )
+    },
+    sceneMoved(state, { payload }: In<{ scene: string; chapter: string; index: number }>) {
+      const project = state.projects[payload.project]
+      const from = findScene(project, payload.scene)
+      const to = findChapter(project, payload.chapter)
+      if (!from || !to) return
+      if (from.chapter.id !== to.chapter.id && from.chapter.scenes.length < 2) return
+      const [scene] = from.chapter.scenes.splice(from.index, 1)
+      const shift = from.chapter.id === to.chapter.id && from.index < payload.index ? 1 : 0
+      to.chapter.scenes.splice(payload.index - shift, 0, scene)
+    },
+
+    chapterAdded(state, { payload }: In<{ part: string }>) {
+      const project = state.projects[payload.project]
+      const part = project.parts.find(p => p.id === payload.part)
+      if (!part) return
+      const scene = blankScene('Scene 1')
+      part.chapters.push({
+        id: uid('chapter'),
+        title: 'Untitled chapter',
+        summary: '',
+        goal: 2400,
+        scenes: [scene],
+      })
+      project.current = scene.id
+    },
+    chapterEdited(
+      state,
+      { payload }: In<{ chapter: string; change: Partial<Pick<Chapter, 'title' | 'archived' | 'goal'>> }>,
+    ) {
+      const project = state.projects[payload.project]
+      const found = findChapter(project, payload.chapter)
+      if (!found) return
+      Object.assign(found.chapter, payload.change)
+      if (payload.change.archived && found.chapter.scenes.some(s => s.id === project.current)) {
+        const next = project.parts
+          .flatMap(p => p.chapters)
+          .find(c => !c.archived && c.scenes.length)
+        if (next) project.current = next.scenes[0].id
+      }
+    },
+    chapterMoved(state, { payload }: In<{ chapter: string; part: string; index: number }>) {
+      const project = state.projects[payload.project]
+      const from = findChapter(project, payload.chapter)
+      const to = project.parts.find(p => p.id === payload.part)
+      if (!from || !to) return
+      const [chapter] = from.part.chapters.splice(from.index, 1)
+      const shift = from.part.id === to.id && from.index < payload.index ? 1 : 0
+      to.chapters.splice(payload.index - shift, 0, chapter)
+    },
+
+    factPut(state, { payload }: In<{ fact: Fact }>) {
+      const { facts } = state.projects[payload.project]
+      const index = facts.findIndex(f => f.id === payload.fact.id)
+      if (index >= 0) facts[index] = payload.fact
+      else facts.push(payload.fact)
+    },
+    factsSet(state, { payload }: In<{ ids: string[]; status: FactStatus }>) {
+      state.projects[payload.project].facts.forEach(f => {
+        if (payload.ids.includes(f.id)) f.status = payload.status
+      })
+    },
+    factRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.facts = project.facts.filter(f => f.id !== payload.id)
+    },
+    entityPut(state, { payload }: In<{ entity: Entity }>) {
+      const { entities } = state.projects[payload.project]
+      const index = entities.findIndex(e => e.id === payload.entity.id)
+      if (index >= 0) entities[index] = payload.entity
+      else entities.push(payload.entity)
+    },
+
+    entityRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.entities = project.entities.filter(e => e.id !== payload.id)
+    },
+
+    issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
+      const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)
+      if (issue) issue.status = payload.status
+    },
+
+    threadSet(state, { payload }: In<{ id: string; status: ThreadStatus }>) {
+      const thread = state.projects[payload.project].threads.find(t => t.id === payload.id)
+      if (thread) thread.status = payload.status
+    },
+
+    snapshotTaken(
+      state,
+      { payload }: In<{ scene: string; label: string; by: Snapshot['by']; html: string }>,
+    ) {
+      state.projects[payload.project].snapshots.unshift({
+        id: uid('snap'),
+        scene: payload.scene,
+        label: payload.label,
+        by: payload.by,
+        html: payload.html,
+        at: Date.now(),
+      })
+    },
+
+    styleEdited(state, { payload }: In<{ change: Partial<StyleBible> }>) {
+      Object.assign(state.projects[payload.project].style, payload.change)
+    },
+    ruleAdded(state, { payload }: In<{ text: string }>) {
+      state.projects[payload.project].rules.push({ id: uid('rule'), text: payload.text, on: true })
+    },
+    ruleToggled(state, { payload }: In<{ id: string }>) {
+      const rule = state.projects[payload.project].rules.find(r => r.id === payload.id)
+      if (rule) rule.on = !rule.on
+    },
+    ruleRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.rules = project.rules.filter(r => r.id !== payload.id)
+    },
+    intentPut(state, { payload }: In<{ intent: Intent }>) {
+      state.projects[payload.project].intents.push(payload.intent)
+    },
+    intentRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.intents = project.intents.filter(i => i.id !== payload.id)
+    },
+    decisionPut(state, { payload }: In<{ decision: Decision }>) {
+      state.projects[payload.project].decisions.unshift(payload.decision)
+    },
+    decisionRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.decisions = project.decisions.filter(d => d.id !== payload.id)
+    },
+  },
+})
+
+export const library = librarySlice.actions
+export default librarySlice.reducer

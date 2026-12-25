@@ -1,0 +1,222 @@
+'use client'
+
+import { ChevronDown } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { useEffect, useRef, useState } from 'react'
+import { Source } from '@/components/story/source'
+import { StoryPage } from '@/components/story/story-page'
+import { Empty } from '@/components/ui/bits'
+import { burst } from '@/components/ui/burst'
+import { Button, LinkButton } from '@/components/ui/button'
+import { Tick } from '@/components/ui/done'
+import { notify, notifyDone } from '@/components/ui/toast'
+import { Caret } from '@/components/write/cowriter-bar'
+import { useApp, useProject } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
+import { chaptersOf, cn, writtenChapters } from '@/utils/text'
+import type { Project, Thread } from '@/utils/types'
+
+/** Chapters without a mention before a question counts as forgotten. */
+const QUIET = 8
+
+export default function PlotPage() {
+  const project = useProject()!
+  const picked = useSearchParams().get('thread')
+  const { threads } = project
+  const now = writtenChapters(project)
+  // The question that has just moved to another group, so the eye can find it.
+  const [moved, setMoved] = useState('')
+
+  if (!threads.length)
+    return (
+      <StoryPage project={project} tab="plot">
+        <Empty
+          title="No open questions yet"
+          action={
+            <LinkButton look="primary" href={`/projects/${project.id}/write`}>
+              Start writing
+            </LinkButton>
+          }
+        >
+          Good stories make readers wonder. The questions yours raises will
+          collect here, so you never forget to answer one.
+        </Empty>
+      </StoryPage>
+    )
+
+  const gap = (t: Thread) => now - t.beats[t.beats.length - 1].chapter
+  const open = threads.filter(t => t.status !== 'resolved')
+  const groups = [
+    {
+      title: 'You may have forgotten',
+      list: open.filter(t => gap(t) >= QUIET),
+    },
+    { title: 'Readers are wondering', list: open.filter(t => gap(t) < QUIET) },
+    { title: 'Answered', list: threads.filter(t => t.status === 'resolved') },
+  ]
+
+  return (
+    <StoryPage project={project} tab="plot">
+      {groups.map(
+        g =>
+          g.list.length > 0 && (
+            <section key={g.title} className="mb-11">
+              <h2 className="mb-3 text-lg font-bold tracking-tight">
+                {g.title}
+              </h2>
+              <ul className="space-y-2">
+                {g.list.map(t => (
+                  <Question
+                    key={t.id}
+                    project={project}
+                    thread={t}
+                    now={now}
+                    quiet={
+                      t.status !== 'resolved' && gap(t) >= QUIET ? gap(t) : 0
+                    }
+                    start={t.id === picked}
+                    moved={t.id === moved}
+                    onMove={() => setMoved(t.id)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ),
+      )}
+    </StoryPage>
+  )
+}
+
+function Question({
+  project,
+  thread,
+  now,
+  quiet,
+  start,
+  moved,
+  onMove,
+}: {
+  project: Project
+  thread: Thread
+  now: number
+  quiet: number
+  start: boolean
+  moved: boolean
+  onMove: () => void
+}) {
+  const app = useApp()
+  const [open, setOpen] = useState(start)
+  const row = useRef<HTMLLIElement>(null)
+  const chapters = chaptersOf(project)
+  const done = thread.status === 'resolved'
+  const touched = new Set(thread.beats.map(b => b.chapter))
+
+  useEffect(() => {
+    if (start) row.current?.scrollIntoView({ block: 'center' })
+  }, [start])
+
+  return (
+    <li
+      ref={row}
+      className={cn(
+        'rounded-lg bg-desk-soft',
+        open && 'bg-raised shadow-pop',
+        moved && 'rise',
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(o => !o)}
+        className={cn(
+          'flex w-full items-center gap-4 rounded-lg px-5 py-4 text-left',
+          moved && done && 'settle',
+        )}
+      >
+        {done && <Tick className="h-5 w-5 text-good" />}
+        <span className="min-w-0 flex-1">
+          <span className={cn('block text-md font-semibold', done && 'text-ink-2')}>
+            {thread.name}
+          </span>
+          <span className="mt-0.5 block text-ink-2">{thread.question}</span>
+          {quiet > 0 && (
+            <span className="tnum mt-1 block text-sm font-semibold text-draft">
+              Not mentioned for {quiet} chapters
+            </span>
+          )}
+        </span>
+        <span aria-hidden className="flex h-5 w-40 items-center gap-[2px] max-sm:hidden">
+          {Array.from({ length: now }, (_, i) => (
+            <span
+              key={i}
+              className={cn(
+                'flex-1 rounded-full',
+                touched.has(i + 1)
+                  ? done
+                    ? 'h-4 bg-ink-3'
+                    : 'h-4 bg-ink'
+                  : 'h-1 bg-line-strong/60',
+              )}
+            />
+          ))}
+        </span>
+        <ChevronDown
+          className={cn(
+            'h-5 w-5 shrink-0 text-ink-3 transition-transform',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
+      {open && (
+        <div className="px-5 pb-5">
+          <ol className="space-y-1">
+            {thread.beats.map(b => (
+              <li
+                key={b.chapter}
+                className="flex items-center justify-between gap-4 border-t border-line py-2"
+              >
+                <span>{b.text}</span>
+                {chapters[b.chapter - 1] && (
+                  <Source
+                    project={project}
+                    scene={chapters[b.chapter - 1].scenes[0].id}
+                  />
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-2 flex gap-3 rounded bg-pencil-wash px-4 py-3">
+            <Caret className="mt-[3px]" />
+            <p>
+              {thread.note}
+              {thread.payoff &&
+                !done &&
+                ` You plan to answer it in chapter ${thread.payoff}.`}
+            </p>
+          </div>
+          <Button
+            className="mt-4"
+            onClick={e => {
+              const set = (status: Thread['status']) =>
+                app(
+                  library.threadSet({
+                    project: project.id,
+                    id: thread.id,
+                    status,
+                  }),
+                )
+              const back = () => set(thread.status)
+              if (!done) burst(e.currentTarget, 'small')
+              onMove()
+              set(done ? 'active' : 'resolved')
+              if (done) notify('Opened again', back)
+              else notifyDone('Marked as answered', back)
+            }}
+          >
+            {done ? 'Open it again' : 'Mark as answered'}
+          </Button>
+        </div>
+      )}
+    </li>
+  )
+}

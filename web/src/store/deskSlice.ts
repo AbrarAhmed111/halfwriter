@@ -1,0 +1,147 @@
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import type { Message } from '@/utils/types'
+
+export type Theme = 'light' | 'dark'
+export type Font = 'modern' | 'classic' | 'typewriter'
+export type Panel = 'chat' | 'notes'
+
+/** How the writer has arranged their desk. Saved in this browser. */
+export interface Prefs {
+  theme: Theme
+  sidebar: boolean
+  panel: Panel | null
+  typewriter: boolean
+  dim: boolean
+  entities: boolean
+  font: Font
+  size: number
+  measure: number
+  /** Words of prose sent around the cursor. */
+  reach: number
+  contextOff: string[]
+  models: Record<'writing' | 'analysis' | 'continuity' | 'embedding', string>
+  localOnly: boolean
+  autoRead: boolean
+}
+
+export interface DeskState {
+  /** True once the stories on the desk belong to whoever is here. */
+  ready: boolean
+  /** True while the writer's account can't be reached. */
+  offline: boolean
+  prefs: Prefs
+  focus: boolean
+  palette: boolean
+  saving: 'saved' | 'saving'
+  engine: 'ready' | 'reading' | 'writing'
+  chats: Record<string, Message[]>
+  /** Passage to scroll to once its scene is open. */
+  jump: { scene: string; text: string } | null
+  /** Text quoted into the next question to the co-writer. */
+  quoted: string
+  /** A question typed under the page, waiting for the chat to open and answer it. */
+  asked: string
+  /** The sidebar on small screens, where it slides over the page. */
+  drawer: boolean
+}
+
+export const defaultPrefs: Prefs = {
+  theme: 'light',
+  sidebar: true,
+  panel: null,
+  typewriter: false,
+  dim: false,
+  entities: false,
+  font: 'modern',
+  size: 18,
+  measure: 66,
+  reach: 2000,
+  contextOff: [],
+  models: {
+    writing: 'anthropic',
+    analysis: 'openai',
+    continuity: 'gemini',
+    embedding: 'ollama',
+  },
+  localOnly: false,
+  autoRead: true,
+}
+
+const initialState: DeskState = {
+  ready: false,
+  offline: false,
+  prefs: defaultPrefs,
+  focus: false,
+  palette: false,
+  saving: 'saved',
+  engine: 'ready',
+  chats: {},
+  jump: null,
+  quoted: '',
+  asked: '',
+  drawer: false,
+}
+
+const deskSlice = createSlice({
+  name: 'desk',
+  initialState,
+  reducers: {
+    prefsRestored(state, action: PayloadAction<Partial<Prefs> | undefined>) {
+      // Settings saved by an older version may hold names this one dropped.
+      const saved = Object.entries(action.payload ?? {}).filter(([key]) => key in defaultPrefs)
+      state.prefs = { ...state.prefs, ...Object.fromEntries(saved) }
+    },
+    readySet(state, action: PayloadAction<boolean>) {
+      state.ready = action.payload
+    },
+    offlineSet(state, action: PayloadAction<boolean>) {
+      state.offline = action.payload
+    },
+    prefsSet(state, action: PayloadAction<Partial<Prefs>>) {
+      Object.assign(state.prefs, action.payload)
+    },
+    focusSet(state, action: PayloadAction<boolean>) {
+      state.focus = action.payload
+    },
+    paletteSet(state, action: PayloadAction<boolean>) {
+      state.palette = action.payload
+    },
+    savingSet(state, action: PayloadAction<DeskState['saving']>) {
+      state.saving = action.payload
+    },
+    engineSet(state, action: PayloadAction<DeskState['engine']>) {
+      state.engine = action.payload
+    },
+    jumpSet(state, action: PayloadAction<DeskState['jump']>) {
+      state.jump = action.payload
+    },
+    quotedSet(state, action: PayloadAction<string>) {
+      state.quoted = action.payload
+    },
+    askedSet(state, action: PayloadAction<string>) {
+      state.asked = action.payload
+    },
+    drawerSet(state, action: PayloadAction<boolean>) {
+      state.drawer = action.payload
+    },
+    contextToggled(state, action: PayloadAction<string>) {
+      const off = state.prefs.contextOff
+      state.prefs.contextOff = off.includes(action.payload)
+        ? off.filter(id => id !== action.payload)
+        : [...off, action.payload]
+    },
+    said(state, action: PayloadAction<{ project: string; message: Message }>) {
+      const { project, message } = action.payload
+      const chat = (state.chats[project] ??= [])
+      const index = chat.findIndex(m => m.id === message.id)
+      if (index >= 0) chat[index] = message
+      else chat.push(message)
+    },
+    chatCleared(state, action: PayloadAction<string>) {
+      state.chats[action.payload] = []
+    },
+  },
+})
+
+export const desk = deskSlice.actions
+export default deskSlice.reducer

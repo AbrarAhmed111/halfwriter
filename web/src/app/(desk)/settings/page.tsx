@@ -1,0 +1,277 @@
+'use client'
+
+import { ChevronDown } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { AiRow } from '@/components/settings/ai-row'
+import { DeskBar } from '@/components/shell/desk-bar'
+import { Segmented, Switch } from '@/components/ui/bits'
+import { Button } from '@/components/ui/button'
+import { Dialog } from '@/components/ui/overlay'
+import { notifyDone } from '@/components/ui/toast'
+import { desk, type Prefs } from '@/store/deskSlice'
+import { useApp, usePrefs, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
+import { useUser } from '@/lib/useUser'
+import { aiList, isConnected } from '@/utils/ais'
+import { cn, num } from '@/utils/text'
+
+const jobs: { id: keyof Prefs['models']; name: string }[] = [
+  { id: 'writing', name: 'Writing and rewriting' },
+  { id: 'analysis', name: 'Answering questions' },
+]
+
+export default function SettingsPage() {
+  const app = useApp()
+  const prefs = usePrefs()
+  const user = useUser()
+  const mine = useStore(s => s.ais)
+  const projects = useStore(s => s.library.projects)
+  const [resetting, setResetting] = useState(false)
+  const [more, setMore] = useState(false)
+  const set = (change: Partial<Prefs>) => app(desk.prefsSet(change))
+  const usable = aiList.filter(a => isConnected(a.id, mine[a.id]) && (!prefs.localOnly || a.start))
+  // When the chosen AI isn’t there, the first one that is does the job.
+  const doing = (job: keyof Prefs['models']) =>
+    (usable.find(a => a.id === prefs.models[job]) ?? usable[0])?.id
+
+  useEffect(() => {
+    document.title = 'Settings | HalfWriter'
+  }, [])
+
+  return (
+    <div className="min-h-dvh bg-desk">
+      <DeskBar />
+      <main className="mx-auto max-w-2xl px-5 pb-28 pt-6 sm:pt-10">
+        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+
+        <Section
+          title="Your co-writer"
+          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer."
+        >
+          <ul className="-mx-3">
+            {aiList.map(a => (
+              <AiRow
+                key={a.id}
+                ai={a}
+                blocked={prefs.localOnly && !a.start}
+                inUse={doing('writing') === a.id}
+                onUse={() => {
+                  const before = prefs.models
+                  set({
+                    models: { writing: a.id, analysis: a.id, continuity: a.id, embedding: a.id },
+                  })
+                  notifyDone(`${a.name} is your co-writer now`, () => set({ models: before }))
+                }}
+              />
+            ))}
+          </ul>
+          <p className="mt-4 text-sm text-ink-3">
+            Your keys are kept in this browser and never saved on our server. They go along only when
+            you ask your co-writer for something. Signing out removes them.
+          </p>
+          <div className="mt-6 space-y-5 border-t border-line pt-6">
+            <Switch
+              label="Read along while I write"
+              hint="Notices new people and mistakes each time you pause."
+              on={prefs.autoRead}
+              onChange={autoRead => set({ autoRead })}
+            />
+            <Switch
+              label="Keep my writing away from online AIs"
+              hint="Only uses an AI that runs on your own computer."
+              on={prefs.localOnly}
+              onChange={localOnly => set({ localOnly })}
+            />
+          </div>
+          <button
+            type="button"
+            aria-expanded={more}
+            onClick={() => setMore(m => !m)}
+            className="mt-6 flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
+          >
+            Use different AIs for different jobs
+            <ChevronDown className={cn('h-4 w-4 transition-transform', more && 'rotate-180')} />
+          </button>
+          {more && (
+            <div className="pop-in mt-4 space-y-3">
+              {jobs.map(j => (
+                <label
+                  key={j.id}
+                  className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2"
+                >
+                  <span className="font-medium">{j.name}</span>
+                  <select
+                    className="field w-52"
+                    disabled={!usable.length}
+                    value={doing(j.id) ?? ''}
+                    onChange={e => set({ models: { ...prefs.models, [j.id]: e.target.value } })}
+                  >
+                    {!usable.length && <option value="">Connect an AI first</option>}
+                    {usable.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
+        </Section>
+
+        <Section title="How the page looks">
+          <div className="space-y-6">
+            <Segmented
+              label="Font"
+              value={prefs.font}
+              onChange={font => set({ font })}
+              options={[
+                { id: 'modern', label: 'Modern' },
+                { id: 'classic', label: <span className="font-serif">Classic</span> },
+                { id: 'typewriter', label: <span className="font-typewriter">Typewriter</span> },
+              ]}
+            />
+            <p
+              className="rounded-lg bg-desk-soft p-6"
+              style={{ fontSize: prefs.size, lineHeight: 1.7, fontFamily: families[prefs.font] }}
+            >
+              Emily counted the steps going down, the way she had counted them in spring, and came
+              to forty-two.
+            </p>
+            <label className="block">
+              <span className="mb-1 flex justify-between font-medium">
+                Text size
+                <span className="tnum font-normal text-ink-3">{prefs.size}</span>
+              </span>
+              <input
+                type="range"
+                className="range"
+                min={15}
+                max={26}
+                value={prefs.size}
+                onChange={e => set({ size: Number(e.target.value) })}
+              />
+            </label>
+            <Segmented
+              label="Light or dark"
+              value={prefs.theme}
+              onChange={theme => set({ theme })}
+              options={[
+                { id: 'light', label: 'Light' },
+                { id: 'dark', label: 'Dark' },
+              ]}
+            />
+            <div className="space-y-5 border-t border-line pt-6">
+              <Switch
+                label="Fade other paragraphs"
+                on={prefs.dim}
+                onChange={dim => set({ dim })}
+              />
+              <Switch
+                label="Keep my line in the middle"
+                on={prefs.typewriter}
+                onChange={typewriter => set({ typewriter })}
+              />
+              <Switch
+                label="Underline names"
+                hint="Point at a name in your story to see who it is."
+                on={prefs.entities}
+                onChange={entities => set({ entities })}
+              />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Words a day" lead="A small goal you can keep beats a big one you can’t.">
+          <div className="space-y-3">
+            {Object.values(projects).map(p => (
+              <label key={p.id} className="flex items-center justify-between gap-4">
+                <span className="min-w-0 truncate font-medium">{p.title}</span>
+                <input
+                  type="number"
+                  min={50}
+                  step={50}
+                  value={p.dailyGoal}
+                  onChange={e =>
+                    app(
+                      library.projectEdited({
+                        project: p.id,
+                        change: { dailyGoal: Math.max(1, Number(e.target.value)) },
+                      }),
+                    )
+                  }
+                  className="field tnum w-28 text-right"
+                />
+              </label>
+            ))}
+          </div>
+        </Section>
+
+        <Section
+          title="Your writing"
+          lead={
+            user
+              ? 'Everything you write is saved to your account. Sign in on any device to keep going.'
+              : 'Everything you write is kept in this browser. Sign in to save it to an account.'
+          }
+        >
+          {user === null && (
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="font-medium">Start over with the example stories</p>
+                <p className="text-sm text-ink-3">Deletes everything you wrote here.</p>
+              </div>
+              <Button look="danger" onClick={() => setResetting(true)}>
+                Start over
+              </Button>
+            </div>
+          )}
+        </Section>
+      </main>
+
+      <Dialog open={resetting} onClose={() => setResetting(false)} title="Delete everything?">
+        <p className="text-md text-ink-2">
+          This deletes all {num(Object.keys(projects).length)} stories in this browser and brings
+          back the examples. You can’t undo it.
+        </p>
+        <div className="mt-7 flex justify-end gap-2">
+          <Button look="quiet" onClick={() => setResetting(false)}>
+            Keep my work
+          </Button>
+          <Button
+            look="danger"
+            onClick={() => {
+              app(library.demoReset())
+              setResetting(false)
+              notifyDone('The example stories are back')
+            }}
+          >
+            Delete everything
+          </Button>
+        </div>
+      </Dialog>
+    </div>
+  )
+}
+
+const families = {
+  modern: 'var(--font-ui)',
+  classic: 'var(--font-story)',
+  typewriter: 'var(--font-typewriter)',
+}
+
+const Section = ({
+  title,
+  lead,
+  children,
+}: {
+  title: string
+  lead?: string
+  children: ReactNode
+}) => (
+  <section className="mt-6 rounded-2xl bg-paper p-6 shadow-sheet sm:p-8">
+    <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+    {lead && <p className="mt-1.5 max-w-[56ch] text-ink-2">{lead}</p>}
+    <div className="mt-6">{children}</div>
+  </section>
+)

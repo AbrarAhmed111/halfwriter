@@ -1,0 +1,608 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --shade: 18 18 30;
+
+    --desk: 243 243 246;
+    --desk-soft: 246 246 249;
+    --line: 231 231 236;
+    --line-strong: 202 202 211;
+
+    --paper: 255 255 255;
+    --raised: 255 255 255;
+    --ink: 22 22 28;
+    --ink-2: 78 78 90;
+    --ink-3: 104 104 117;
+
+    --key: 22 22 28;
+    --key-ink: 255 255 255;
+    --key-wash: 234 234 240;
+
+    --pencil: 33 84 240;
+    --pencil-wash: 235 241 255;
+    --pencil-line: 186 206 255;
+    --pencil-ink: 255 255 255;
+
+    --proof: 200 36 48;
+    --proof-wash: 255 238 238;
+    --proof-line: 247 196 198;
+
+    --draft: 143 80 0;
+    --draft-wash: 255 243 219;
+    --flag: 224 134 0;
+
+    --good: 12 115 72;
+    --good-wash: 225 246 235;
+
+    --tint-bg: 90%;
+    --tint-ink: 27%;
+  }
+
+  [data-theme='dark'] {
+    color-scheme: dark;
+    --shade: 0 0 0;
+
+    --desk: 15 15 18;
+    --desk-soft: 35 35 41;
+    --line: 45 45 52;
+    --line-strong: 78 78 90;
+
+    --paper: 24 24 28;
+    --raised: 34 34 40;
+    --ink: 240 240 244;
+    --ink-2: 184 184 195;
+    --ink-3: 150 150 163;
+
+    --key: 244 244 248;
+    --key-ink: 20 20 25;
+    --key-wash: 52 52 60;
+
+    --pencil: 134 168 255;
+    --pencil-wash: 31 41 74;
+    --pencil-line: 64 86 148;
+    --pencil-ink: 16 24 52;
+
+    --proof: 255 138 138;
+    --proof-wash: 66 29 32;
+    --proof-line: 122 58 62;
+
+    --draft: 246 188 96;
+    --draft-wash: 60 45 18;
+    --flag: 240 160 48;
+
+    --good: 112 212 163;
+    --good-wash: 23 55 41;
+
+    --tint-bg: 25%;
+    --tint-ink: 82%;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-paper font-sans text-base text-ink;
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgb(var(--pencil) / 0.2);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--pencil));
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+
+  /* Every press shows at once. Letting go fades back at the control’s own pace. */
+  a[href]:active,
+  button:not(:disabled):active {
+    opacity: 0.6;
+    transition-duration: 0s;
+  }
+
+  .swapping * {
+    transition: none !important;
+  }
+
+  /* Chromium on Windows adds arrow buttons to standard scrollbars, so it gets a
+     plain thumb. Everything else uses the standard properties. Phones keep their
+     own, which float over the page and take no room from it. */
+  @media (hover: hover) {
+    ::-webkit-scrollbar {
+      width: 11px;
+      height: 11px;
+    }
+    ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 99px;
+      background: rgb(var(--line-strong) / 0.55) content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgb(var(--ink-3) / 0.7) content-box;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(var(--line-strong) / 0.6) transparent;
+    }
+  }
+
+  input[type='number'] {
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    ::backdrop {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .no-scroll {
+    scrollbar-width: none;
+  }
+  .no-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tnum {
+    font-variant-numeric: lining-nums proportional-nums;
+  }
+
+  /* Text the AI proposed. It turns to ink when the author keeps it. */
+  .in-pencil {
+    color: rgb(var(--pencil));
+  }
+
+  .field {
+    @apply h-11 w-full rounded border border-line bg-raised px-3.5 text-base text-ink transition-colors placeholder:text-ink-3 placeholder-shown:text-ellipsis hover:border-line-strong focus:border-pencil focus:outline-none focus:ring-4 focus:ring-pencil/10 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  textarea.field {
+    @apply h-auto py-2.5;
+  }
+
+  /* Phones zoom the whole page into any field set smaller than 16px. */
+  @media (pointer: coarse) {
+    .field,
+    .no-zoom {
+      font-size: 1rem;
+    }
+  }
+
+  select.field {
+    @apply cursor-pointer appearance-none pr-8;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23777784' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-repeat: no-repeat;
+  }
+
+  .range {
+    @apply h-5 w-full cursor-pointer appearance-none bg-transparent;
+  }
+  .range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: rgb(var(--line));
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    height: 20px;
+    width: 20px;
+    margin-top: -8px;
+    border-radius: 50%;
+    background: rgb(var(--key));
+    border: 2px solid rgb(var(--raised));
+    box-shadow: 0 1px 3px rgb(var(--shade) / 0.35);
+  }
+  .range::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: rgb(var(--line));
+  }
+  .range::-moz-range-thumb {
+    height: 12px;
+    width: 12px;
+    border-radius: 50%;
+    background: rgb(var(--key));
+    border: 2px solid rgb(var(--raised));
+  }
+}
+
+/* Shown only when the next page takes long enough to notice. */
+.nav-wait {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  height: 3px;
+  background: rgb(var(--key));
+  transform-origin: left;
+  pointer-events: none;
+  animation: nav-wait 10s 120ms cubic-bezier(0.05, 0.8, 0.2, 1) both;
+}
+@keyframes nav-wait {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.95);
+  }
+}
+
+/* ---------- Manuscript ---------- */
+
+.manuscript .ProseMirror {
+  outline: none;
+  min-height: 9rem;
+  caret-color: rgb(var(--ink));
+  font-size: var(--prose-size, 19px);
+  line-height: 1.75;
+  font-family: var(--prose-family, var(--font-ui)), system-ui, sans-serif;
+  font-variant-ligatures: common-ligatures;
+  hanging-punctuation: first last;
+}
+
+.manuscript .ProseMirror p {
+  text-wrap: pretty;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.manuscript .ProseMirror p + p {
+  margin-top: 0.85em;
+}
+/* The classic faces set paragraphs the way a printed novel does. */
+.manuscript[data-book='true'] .ProseMirror p + p {
+  margin-top: 0;
+  text-indent: 1.6em;
+}
+
+.manuscript .ProseMirror p.is-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: rgb(var(--ink-3));
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.manuscript[data-dim='true'] .ProseMirror p {
+  opacity: 0.32;
+}
+.manuscript[data-dim='true'] .ProseMirror p.is-current {
+  opacity: 1;
+}
+
+.manuscript .entity {
+  cursor: help;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 160ms;
+}
+.manuscript[data-entities='true'] .entity {
+  text-decoration-color: rgb(var(--line-strong));
+}
+.manuscript .entity:hover {
+  text-decoration-color: rgb(var(--key));
+}
+
+.manuscript .conflict {
+  cursor: pointer;
+  text-decoration: underline wavy;
+  text-decoration-color: rgb(var(--flag));
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+.manuscript .conflict:hover {
+  background: rgb(var(--draft-wash));
+}
+
+
+.manuscript .ghost {
+  white-space: pre-line;
+  color: rgb(var(--pencil));
+  pointer-events: none;
+}
+.manuscript .struck {
+  color: rgb(var(--ink-3));
+  text-decoration: line-through;
+  text-decoration-color: rgb(var(--pencil));
+  text-decoration-thickness: 1.5px;
+}
+.manuscript .candidate {
+  color: rgb(var(--pencil));
+}
+.manuscript .held {
+  background: rgb(var(--draft-wash));
+}
+
+/* Each word waits its turn, so the ink dries in the order it is read. */
+.manuscript .drying {
+  animation: dry 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes dry {
+  from {
+    color: rgb(var(--pencil));
+  }
+  to {
+    color: rgb(var(--ink));
+  }
+}
+
+.pencil-caret::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: rgb(var(--pencil));
+  animation: blink 900ms steps(2, start) infinite;
+}
+.caret-busy {
+  animation: blink 900ms steps(2, start) infinite;
+}
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+.pop-in {
+  animation: pop-in 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.fade-in,
+dialog::backdrop {
+  animation: fade-in 200ms ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.slide-in {
+  animation: slide-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.panel-in {
+  animation: panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A list that runs past its box fades out at whichever end has more to show. */
+.fade-ends {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+@supports (animation-timeline: scroll()) {
+  @property --fade-top {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+  @property --fade-end {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+  @keyframes fade-ends {
+    from {
+      --fade-top: 0px;
+      --fade-end: 1.75rem;
+    }
+    12%,
+    88% {
+      --fade-top: 1.75rem;
+      --fade-end: 1.75rem;
+    }
+    to {
+      --fade-top: 1.75rem;
+      --fade-end: 0px;
+    }
+  }
+  .fade-ends {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: fade-ends linear both !important;
+    animation-timeline: scroll(self) !important;
+  }
+}
+
+/* ---------- Something went right, or didn't ---------- */
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+}
+.draw {
+  stroke-dasharray: 1;
+  animation: draw 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.seal-bloom {
+  animation: bloom 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes ripple {
+  from {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+.seal-ripple {
+  animation: ripple 900ms 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes hop {
+  40% {
+    transform: scale(1.22);
+  }
+}
+.hop {
+  animation: hop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes nudge {
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+.nudge {
+  animation: nudge 340ms ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+.toast-in {
+  animation: toast-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Clear of the co-writer bar, so confirming one thing never covers the next. */
+body:has(.cowriter-bar) .toast {
+  margin-bottom: 5rem;
+}
+@keyframes run-down {
+  to {
+    transform: scaleX(0);
+  }
+}
+.undo-time {
+  animation: run-down 6000ms linear forwards;
+}
+.toast-in:hover .undo-time {
+  animation-play-state: paused;
+}
+
+/* A bar that has just filled up catches the light once. */
+@keyframes glint {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.glint {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.75), transparent);
+  animation: glint 900ms 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* The wash that marks something just moved here, fading into the page. */
+@keyframes settle {
+  from {
+    background-color: rgb(var(--good-wash));
+  }
+}
+.settle {
+  animation: settle 1200ms 400ms ease-in-out backwards;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.rise {
+  animation: rise 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* A page leaves the pile and the next one takes its place. */
+@keyframes hand-over {
+  45% {
+    opacity: 1;
+    transform: translateY(100%);
+  }
+  46% {
+    opacity: 0;
+    transform: translateY(-5%);
+  }
+}
+.hand-over {
+  animation: hand-over 900ms cubic-bezier(0.65, 0, 0.35, 1);
+}

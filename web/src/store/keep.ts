@@ -1,0 +1,220 @@
+import { seedProjects } from '@/data'
+import { notify } from '@/components/ui/toast'
+import { accountKey, readSaved, STORAGE_KEY, writeSaved } from '@/utils/storage'
+import type { Project } from '@/utils/types'
+import { ais } from './aisSlice'
+import { desk, type Prefs } from './deskSlice'
+import { library, type LibraryState } from './librarySlice'
+import type created from './store'
+import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
+
+type Store = typeof created
+/** What this browser keeps for writing done signed out, and how the desk is arranged. */
+export type Saved = { library: LibraryState; prefs: Prefs }
+
+// Signed out, stories live in this browser. Signed in, they live in the account, and
+// this browser holds a copy so nothing is lost while the account can't be reached.
+let store: Store | undefined
+/** Whose stories are open: null when signed out, undefined until that is known. */
+let user: string | null | undefined
+let sync: Sync | undefined
+let open = false
+let timer: ReturnType<typeof setTimeout> | undefined
+
+// Bigger than most pages, so both load once the page is on screen.
+const client = () => import('@/lib/supabaseClient').then(m => m.supabase)
+let cloudFor: typeof import('@/lib/cloud').cloudFor
+
+/** False means surely signed out, which saves waiting for the client to say so. */
+const maybeSignedIn = () => Object.keys(localStorage).some(key => /^sb-.+-auth-token/.test(key))
+
+const readBrowser = () => readSaved<Partial<Saved>>(STORAGE_KEY) ?? {}
+const stories = () => store!.getState().library.projects
+const wait = (ms: number) => new Promise(done => setTimeout(done, ms))
+
+function save() {
+  clearTimeout(timer)
+  timer = undefined
+  if (!open) return
+  const { library, desk } = store!.getState()
+  if (user && sync) {
+    writeSaved(accountKey(user), sync.shelf())
+    writeSaved(STORAGE_KEY, { ...readBrowser(), prefs: desk.prefs })
+  } else writeSaved(STORAGE_KEY, { library, prefs: desk.prefs })
+}
+
+function begin() {
+  open = true
+  store!.dispatch(desk.readySet(true))
+}
+
+/** Puts one writer's stories away and gets the next one's out. */
+async function show(next: string | null) {
+  if (next === user) return
+  if (open) {
+    store!.dispatch(desk.readySet(false))
+    // An open page hands over its last words as it closes.
+    await wait(50)
+    save()
+    // Unsent writing waits here for the next sign-in. Otherwise nothing stays behind.
+    if (user && !sync?.unsaved()) localStorage.removeItem(accountKey(user))
+  }
+  sync?.stop()
+  sync = undefined
+  open = false
+  user = next
+  store!.dispatch(desk.offlineSet(false))
+
+  if (!next) {
+    const saved = readBrowser().library
+    store!.dispatch(saved ? library.restored(saved) : library.demoReset())
+    begin()
+    return
+  }
+
+  const shelf = readSaved<Shelf>(accountKey(next))
+  store!.dispatch(library.restored({ projects: shelf?.projects ?? {} }))
+  const mine = createSync({
+    cloud: cloudFor(next),
+    shelf,
+    stories,
+    receive: change => store!.dispatch(library.received(change)),
+    busy: () => store!.getState().desk.saving === 'saving',
+    keep: save,
+    done: error => {
+      if (sync !== mine) return
+      if (error) console.error('Stories did not sync:', error)
+      store!.dispatch(desk.offlineSet(Boolean(error)))
+      if (error) return
+      // A browser that has never seen this account waits for its stories to arrive.
+      if (!open) begin()
+      save()
+    },
+    clashed: titles =>
+      notify(
+        titles.length > 1
+          ? 'Some stories were also changed on another device. We kept both.'
+          : `“${titles[0]}” was also changed on another device. We kept both.`,
+      ),
+  })
+  sync = mine
+  if (shelf) begin()
+  void mine.now()
+}
+
+let check = () => {}
+
+function lost(error: unknown) {
+  console.error('The account could not be opened:', error)
+  store!.dispatch(desk.offlineSet(true))
+}
+
+const held = globalThis as { stopKeeping?: () => void }
+
+/** Opens the right stories and saves them as they change, for as long as the app is open. */
+export function keepStories(from: Store) {
+  if (store) return
+  // Hot reload runs this file again. Two of these would each see the other as another device.
+  held.stopKeeping?.()
+  store = from
+
+  let last = store.getState()
+  const unsubscribe = store.subscribe(() => {
+    const next = store!.getState()
+    const wrote = next.library !== last.library
+    const arranged = next.desk.prefs !== last.desk.prefs
+    last = next
+    if (!open || !(wrote || arranged)) return
+    clearTimeout(timer)
+    timer = setTimeout(save, 500)
+    if (wrote) sync?.soon()
+  })
+
+  let queue = Promise.resolve()
+  const turn = (next: string | null) => {
+    queue = queue.then(() => show(next)).catch(lost)
+  }
+  if (!maybeSignedIn()) turn(null)
+
+  let stopped = false
+  let deaf = () => {}
+  let listening = false
+  /** Follows who is signed in. Tries again on the next check if the client didn't load. */
+  const listen = async () => {
+    if (listening) return
+    listening = true
+    try {
+      const supabase = await client()
+      cloudFor = (await import('@/lib/cloud')).cloudFor
+      if (stopped) return
+      const { data } = supabase.auth.onAuthStateChange((_event, session) =>
+        turn(session?.user.id ?? null),
+      )
+      deaf = () => data.subscription.unsubscribe()
+    } catch (error) {
+      listening = false
+      lost(error)
+    }
+  }
+  check = () => {
+    void listen()
+    void sync?.now()
+  }
+  void listen()
+
+  // Only when something is waiting, or an idle tab would save over a busy one.
+  const leaving = () => timer && save()
+  const look = () => check()
+  window.addEventListener('pagehide', leaving)
+  window.addEventListener('online', look)
+  document.addEventListener('visibilitychange', look)
+
+  held.stopKeeping = () => {
+    stopped = true
+    leaving()
+    unsubscribe()
+    deaf()
+    sync?.stop()
+    window.removeEventListener('pagehide', leaving)
+    window.removeEventListener('online', look)
+    document.removeEventListener('visibilitychange', look)
+  }
+}
+
+export const retrySync = () => check()
+
+/** Signs out of this browser only. False when some writing could not be sent first. */
+export async function signOut() {
+  const sent = sync ? await Promise.race([sync.finish(), wait(8_000).then(() => false)]) : true
+  const supabase = await client()
+  await supabase.auth.signOut({ scope: 'local' })
+  // The next person at this computer must not spend this writer's AI credit.
+  store?.dispatch(ais.restored({}))
+  return sent
+}
+
+/** Stories written here while signed out. Examples nobody touched don't count. */
+export function strayStories(): Project[] {
+  const examples = seedProjects()
+  return Object.values(readBrowser().library?.projects ?? {}).filter(
+    p => !alike(p.parts, examples[p.id]?.parts),
+  )
+}
+
+/** Moves those stories into the account. They leave the browser once the account has them. */
+export async function bringStrays() {
+  const strays = strayStories()
+  const added = strays.map(story => {
+    const id = freeId(story.id, taken => Boolean(stories()[taken]))
+    store!.dispatch(library.projectPut({ ...story, id }))
+    return id
+  })
+  if (!(await sync?.finish())) {
+    added.forEach(id => store!.dispatch(library.projectRemoved(id)))
+    return false
+  }
+  const saved = readBrowser()
+  strays.forEach(({ id }) => delete saved.library?.projects[id])
+  writeSaved(STORAGE_KEY, saved)
+  return true
+}

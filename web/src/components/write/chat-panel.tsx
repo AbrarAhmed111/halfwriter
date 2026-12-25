@@ -1,0 +1,359 @@
+'use client'
+
+import { ArrowUp, Ellipsis, Eraser, Eye, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Source } from '@/components/story/source'
+import { LinkButton } from '@/components/ui/button'
+import { Dialog, Menu } from '@/components/ui/overlay'
+import { desk } from '@/store/deskSlice'
+import { useApp, useStore } from '@/store/hooks'
+import store from '@/store/store'
+import { answer, clip, suggestions } from '@/utils/cowriter'
+import { cn, locate, projectWords, type Place, uid } from '@/utils/text'
+import type { Message, Project } from '@/utils/types'
+import { compose, WriterError } from '@/utils/writer'
+import { contextText, passagesFor, takeCites } from './context'
+import { Reads } from './reads'
+import { SidePanel } from './side-panel'
+
+const none: Message[] = []
+
+/** What was asked and answered so far, for a follow-up question to build on. */
+const historyOf = (chat: Message[]) =>
+  chat
+    .flatMap((question, i) => {
+      const reply = chat[i + 1]
+      if (question.from !== 'you' || reply?.from !== 'ai' || reply.failed) return []
+      const [content, said] = [question, reply].map(m => m.text.join('\n').trim().slice(0, 20_000))
+      if (!said) return []
+      return [
+        { role: 'user' as const, content },
+        { role: 'assistant' as const, content: said },
+      ]
+    })
+    .slice(-20)
+
+/** One chip a chapter, however many of its scenes the answer drew on. */
+const chapters = (project: Project, scenes: string[]) => {
+  const seen = new Set<string | undefined>()
+  return scenes.filter(s => {
+    const id = locate(project, s)?.chapter.id
+    return seen.has(id) ? false : seen.add(id)
+  })
+}
+
+export function ChatPanel({
+  project,
+  place,
+  opened,
+}: {
+  project: Project
+  place: Place
+  /** The writer opened it just now, so they are about to type. */
+  opened?: boolean
+}) {
+  const app = useApp()
+  const chat = useStore(s => s.desk.chats[project.id] ?? none)
+  const quoted = useStore(s => s.desk.quoted)
+  const asked = useStore(s => s.desk.asked)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [reads, setReads] = useState(false)
+  const run = useRef<AbortController | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  // New words keep the end in view, unless the writer has scrolled up to read.
+  useEffect(() => {
+    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [chat])
+  useEffect(() => {
+    // On a phone this would bring up the keyboard over half of the answer.
+    if (opened && !matchMedia('(pointer: coarse)').matches) box.current?.focus()
+    // Only what was true when the panel opened matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The box grows with the question, up to about six lines.
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = '0'
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 40), 160)}px`
+  }, [text])
+  useEffect(() => {
+    if (quoted) box.current?.focus()
+  }, [quoted])
+  useEffect(() => () => run.current?.abort(), [])
+
+  const ask = useCallback(
+    async (question: string) => {
+      const q = question.trim()
+      if (!q) return
+      run.current?.abort()
+      follow.current = true
+      setText('')
+      const { quoted: quote, chats, prefs } = store.getState().desk
+      const history = historyOf(chats[project.id] ?? none)
+      const said = (message: Message) =>
+        app(desk.said({ project: project.id, message }))
+      said({
+        id: uid('msg'),
+        from: 'you',
+        text: [quote ? `About “${clip(quote, 80)}”: ${q}` : q],
+        cites: [],
+      })
+      app(desk.quotedSet(''))
+      const about = quote ? `${q} ${quote}` : q
+      const { reach, contextOff } = prefs
+      const context = [
+        contextText(project, place.scene.id, reach, contextOff),
+        passagesFor(project, about, place.scene.id, reach, contextOff),
+      ].join('\n\n')
+      const id = uid('msg')
+      const reply = (text: string, cites: string[] = [], failed?: boolean) =>
+        said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, failed })
+      const control = new AbortController()
+      run.current = control
+      setBusy(true)
+      reply('')
+      try {
+        const made = await compose(
+          {
+            task: 'chat',
+            text: quote ? `About “${quote}”: ${q}` : q,
+            context,
+            history,
+          },
+          {
+            project: project.id,
+            sample: () => answer(project, about).text.join('\n'),
+            onText: soFar => reply(takeCites(soFar, project).text),
+            signal: control.signal,
+            pace: 0.7,
+          },
+        )
+        if (made?.sample) reply(made.text, answer(project, about).cites)
+        else if (made) {
+          const { text, cites } = takeCites(made.text, project)
+          reply(text, cites)
+        }
+      } catch (error) {
+        if (control.signal.aborted) return
+        reply(
+          error instanceof WriterError ? error.message : 'Something went wrong. Try again.',
+          [],
+          true,
+        )
+        // The question goes back in the box, ready to send again.
+        setText(typed => typed || q)
+        if (quote) app(desk.quotedSet(quote))
+      }
+      if (run.current === control) setBusy(false)
+    },
+    [app, place.scene.id, project],
+  )
+
+  // A question typed under the page opens this panel and gets its answer here.
+  useEffect(() => {
+    if (!asked) return
+    const timer = setTimeout(() => {
+      app(desk.askedSet(''))
+      ask(asked)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [app, ask, asked])
+
+  const ideas = suggestions(project).filter(
+    s => !chat.some(m => m.from === 'you' && m.text[0] === s),
+  )
+
+  return (
+    <SidePanel
+      title="Chat"
+      tools={
+        <Menu
+          label="Chat options"
+          items={[
+            {
+              label: 'What your co-writer reads',
+              icon: <Eye />,
+              onSelect: () => setReads(true),
+            },
+            {
+              label: 'Clear chat',
+              icon: <Eraser />,
+              disabled: !chat.length,
+              onSelect: () => {
+                run.current?.abort()
+                setBusy(false)
+                app(desk.chatCleared(project.id))
+              },
+            },
+          ]}
+          trigger={
+            <button
+              type="button"
+              aria-label="Chat options"
+              className="grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10 coarse:w-10"
+            >
+              <Ellipsis className="h-[18px] w-[18px]" />
+            </button>
+          }
+        />
+      }
+    >
+      <div className="flex h-full flex-col">
+        <div
+          ref={list}
+          onScroll={e => {
+            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget
+            follow.current = scrollHeight - scrollTop - clientHeight < 60
+          }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 pt-2"
+          aria-live="polite"
+          aria-busy={busy}
+        >
+          {!chat.length && (
+            <p className="mb-5 text-md text-ink-2">
+              {projectWords(project)
+                ? 'Ask me anything about your story. I’ve read all of it, and I won’t change a word unless you say so.'
+                : 'Write a few lines first. Then you can ask me anything about your story.'}
+            </p>
+          )}
+          {chat.map((m, i) =>
+            m.from === 'you' ? (
+              <p
+                key={m.id}
+                className={cn(
+                  'ml-auto w-fit max-w-[88%] rounded-lg rounded-br-sm bg-key-wash px-4 py-2.5 font-medium',
+                  i > 0 && 'mt-7',
+                )}
+              >
+                {m.text[0]}
+              </p>
+            ) : (
+              <div key={m.id} className="mt-4 space-y-3">
+                {m.text.map((p, j) => (
+                  <p
+                    key={j}
+                    className={cn(
+                      'text-md',
+                      busy &&
+                        i === chat.length - 1 &&
+                        j === m.text.length - 1 &&
+                        'pencil-caret',
+                    )}
+                  >
+                    {p}
+                  </p>
+                ))}
+                {m.failed && (
+                  <LinkButton href="/settings" size="sm">
+                    Open Settings
+                  </LinkButton>
+                )}
+                {m.cites.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {chapters(project, m.cites).map(c => (
+                      <Source key={c} project={project} scene={c} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ),
+          )}
+          {!busy && ideas.length > 0 && (
+            <div
+              className={cn(
+                'flex flex-col items-start gap-2',
+                chat.length > 0 && 'mt-7',
+              )}
+            >
+              {ideas.slice(0, chat.length ? 2 : 4).map(s => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => ask(s)}
+                  className="rounded-lg bg-pencil-wash px-4 py-2.5 text-left font-medium text-pencil transition-colors hover:bg-pencil-line/60"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <form
+          className="shrink-0 p-3"
+          onSubmit={e => {
+            e.preventDefault()
+            if (!busy) ask(text)
+          }}
+        >
+          <div className="rounded-lg border border-line bg-raised p-1.5 transition-colors focus-within:border-pencil focus-within:ring-4 focus-within:ring-pencil/10">
+            {quoted && (
+              <div className="mb-1 flex items-start gap-2 rounded bg-desk-soft py-2 pl-3 pr-1.5 text-sm text-ink-2">
+                <span className="line-clamp-2 flex-1">{quoted}</span>
+                <button
+                  type="button"
+                  aria-label="Remove quoted text"
+                  onClick={() => app(desk.quotedSet(''))}
+                  className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-1.5">
+              <textarea
+                ref={box}
+                rows={1}
+                value={text}
+                onChange={e => setText(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    if (!busy) ask(text)
+                  }
+                }}
+                aria-label="Your question"
+                placeholder={quoted ? 'What about it?' : 'Ask about your story'}
+                className="no-scroll no-zoom h-10 flex-1 resize-none bg-transparent px-2.5 py-[0.55rem] placeholder:text-ink-3 focus:outline-none"
+              />
+              {busy ? (
+                <button
+                  type="button"
+                  aria-label="Stop"
+                  onClick={() => {
+                    run.current?.abort()
+                    setBusy(false)
+                  }}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-key text-key-ink"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  aria-label="Ask"
+                  disabled={!text.trim()}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-pencil text-pencil-ink transition-opacity disabled:opacity-30"
+                >
+                  <ArrowUp className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+      <Dialog
+        open={reads}
+        onClose={() => setReads(false)}
+        title="What your co-writer reads"
+      >
+        <Reads project={project} place={place} />
+      </Dialog>
+    </SidePanel>
+  )
+}

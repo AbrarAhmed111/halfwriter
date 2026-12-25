@@ -1,0 +1,161 @@
+'use client'
+
+import { Plus } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { useRouter } from '@/components/shell/nav'
+import { Entry } from '@/components/story/entry'
+import { Noticed } from '@/components/story/noticed'
+import { StoryPage } from '@/components/story/story-page'
+import { Avatar } from '@/components/ui/avatar'
+import { Empty } from '@/components/ui/bits'
+import { Button } from '@/components/ui/button'
+import { Menu } from '@/components/ui/overlay'
+import { useApp, useProject } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
+import { uid } from '@/utils/text'
+import type { Entity, EntityKind } from '@/utils/types'
+
+const world: { kind: EntityKind; many: string; one: string }[] = [
+  { kind: 'location', many: 'Places', one: 'place' },
+  { kind: 'item', many: 'Things', one: 'thing' },
+  { kind: 'faction', many: 'Groups', one: 'group' },
+  { kind: 'lore', many: 'Rules of this world', one: 'rule' },
+]
+
+export default function PeopleAndWorldPage() {
+  const project = useProject()!
+  const app = useApp()
+  const router = useRouter()
+  const params = useSearchParams()
+  const base = `/projects/${project.id}/bible`
+
+  const picked = project.entities.find(e => e.id === params.get('entry'))
+  const inWorld = params.get('view') === 'world'
+  const open = (id: string) => router.push(`${base}?entry=${id}`)
+  const add = (kind: EntityKind, name: string) => {
+    const id = uid(kind)
+    app(
+      library.entityPut({
+        project: project.id,
+        entity: {
+          id,
+          kind,
+          name,
+          aliases: [],
+          role: '',
+          summary: '',
+          traits: [],
+          appears: [],
+        },
+      }),
+    )
+    open(id)
+  }
+
+  if (picked)
+    return (
+      <Entry
+        key={picked.id}
+        project={project}
+        entity={picked}
+        onOpen={open}
+        onBack={() =>
+          router.push(picked.kind === 'character' ? base : `${base}?view=world`)
+        }
+      />
+    )
+
+  if (inWorld)
+    return (
+      <StoryPage
+        project={project}
+        tab="world"
+        actions={
+          <Menu
+            label="What do you want to add?"
+            items={world.map(w => ({
+              label: `Add a ${w.one}`,
+              onSelect: () => add(w.kind, `New ${w.one}`),
+            }))}
+            trigger={
+              <Button look="primary">
+                <Plus className="h-[18px] w-[18px]" /> Add
+              </Button>
+            }
+          />
+        }
+      >
+        {world.map(w => {
+          const list = project.entities.filter(e => e.kind === w.kind)
+          return (
+            list.length > 0 && (
+              <section key={w.kind} className="mb-10">
+                <h2 className="mb-2 text-lg font-bold tracking-tight">
+                  {w.many}
+                </h2>
+                <List list={list} onOpen={open} />
+              </section>
+            )
+          )
+        })}
+        {!project.entities.some(e => e.kind !== 'character') && (
+          <Empty title="Your world starts here">
+            Places, objects and rules show up as you write. You can add your own
+            too.
+          </Empty>
+        )}
+      </StoryPage>
+    )
+
+  const people = project.entities.filter(e => e.kind === 'character')
+  return (
+    <StoryPage
+      project={project}
+      tab="people"
+      actions={
+        <Button look="primary" onClick={() => add('character', 'New person')}>
+          <Plus className="h-[18px] w-[18px]" /> Add a person
+        </Button>
+      }
+    >
+      <Noticed project={project} />
+      <List list={people} onOpen={open} />
+      {!people.length && (
+        <Empty title="Nobody here yet">
+          Just write. When someone new turns up in your story, they’ll show up
+          here for you to approve.
+        </Empty>
+      )}
+    </StoryPage>
+  )
+}
+
+const List = ({
+  list,
+  onOpen,
+}: {
+  list: Entity[]
+  onOpen: (id: string) => void
+}) => (
+  <ul className="-mx-3 grid sm:grid-cols-2">
+    {list.map(e => (
+      <li key={e.id}>
+        <button
+          type="button"
+          onClick={() => onOpen(e.id)}
+          className="flex w-full items-center gap-4 rounded-lg p-3 text-left transition-colors hover:bg-desk-soft"
+        >
+          <Avatar entity={e} />
+          <span className="min-w-0">
+            <span className="block truncate text-md font-semibold">
+              {e.name}
+            </span>
+            <span className="block truncate text-ink-2">
+              {e.role || 'Tap to describe'}
+            </span>
+          </span>
+        </button>
+      </li>
+    ))}
+  </ul>
+)

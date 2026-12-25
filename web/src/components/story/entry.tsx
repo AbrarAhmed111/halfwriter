@@ -1,0 +1,328 @@
+'use client'
+
+import { ArrowLeft, Check, Ellipsis, Lock, Trash2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { SidebarButton } from '@/components/shell/sidebar'
+import { Avatar } from '@/components/ui/avatar'
+import { Segmented } from '@/components/ui/bits'
+import { Menu } from '@/components/ui/overlay'
+import { notify } from '@/components/ui/toast'
+import { useApp } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
+import { cn, firstName, writtenChapters } from '@/utils/text'
+import type { Entity, Project } from '@/utils/types'
+import { ChapterStrip } from './chapter-strip'
+import { Chips, Editable } from './editable'
+import { Facts } from './facts'
+import { StateTrackChart } from './state-track'
+
+type Tab = 'about' | 'bonds' | 'journey' | 'knows'
+
+/** One person, place or thing. The basics first, the rest a tap away. */
+export function Entry({
+  project,
+  entity,
+  onBack,
+  onOpen,
+}: {
+  project: Project
+  entity: Entity
+  onBack: () => void
+  onOpen: (id: string) => void
+}) {
+  const app = useApp()
+  const [tab, setTab] = useState<Tab>('about')
+  const set = (change: Partial<Entity>) =>
+    app(
+      library.entityPut({
+        project: project.id,
+        entity: { ...entity, ...change },
+      }),
+    )
+  const person = entity.kind === 'character'
+  const first = person ? firstName(entity.name) : entity.name
+  const chapters = writtenChapters(project)
+  const bonds = [
+    ...(entity.relationships ?? []).map(r => ({
+      ...r,
+      other: r.to,
+      mine: true,
+    })),
+    ...project.entities.flatMap(e =>
+      (e.relationships ?? [])
+        .filter(r => r.to === entity.id)
+        .map(r => ({ ...r, other: e.id, mine: false })),
+    ),
+  ]
+  const tabs = [
+    { id: 'about' as const, label: 'About' },
+    ...(bonds.length ? [{ id: 'bonds' as const, label: 'Relationships' }] : []),
+    ...(entity.arc || entity.tracks
+      ? [{ id: 'journey' as const, label: 'Journey' }]
+      : []),
+    ...(entity.knows || entity.unaware
+      ? [{ id: 'knows' as const, label: `What ${first} knows` }]
+      : []),
+  ]
+
+  return (
+    <main className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      <article className="mx-auto max-w-3xl px-5 pb-28 pt-4 sm:px-10 sm:pt-8">
+        <div className="mb-6 flex items-center justify-between">
+          <div className="-ml-2 flex items-center gap-1">
+            <SidebarButton />
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex h-9 items-center gap-2 rounded-full pl-2.5 pr-4 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10"
+            >
+              <ArrowLeft className="h-[18px] w-[18px]" />{' '}
+              {person ? 'People' : 'World'}
+            </button>
+          </div>
+          <Menu
+            label="Options"
+            items={[
+              {
+                label: 'Delete',
+                icon: <Trash2 />,
+                danger: true,
+                onSelect: () => {
+                  onBack()
+                  app(
+                    library.entityRemoved({
+                      project: project.id,
+                      id: entity.id,
+                    }),
+                  )
+                  notify(`Deleted ${entity.name}`, () =>
+                    app(library.entityPut({ project: project.id, entity })),
+                  )
+                },
+              },
+            ]}
+            trigger={
+              <button
+                type="button"
+                aria-label="Options"
+                className="grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10 coarse:w-10"
+              >
+                <Ellipsis className="h-[18px] w-[18px]" />
+              </button>
+            }
+          />
+        </div>
+
+        <header className="flex items-start gap-5">
+          <Avatar entity={entity} size="lg" />
+          <div className="min-w-0 flex-1">
+            <Editable
+              label="Name"
+              value={entity.name}
+              onSave={name => name && set({ name })}
+              className="text-2xl font-bold tracking-tight sm:text-3xl"
+            />
+            <Editable
+              label={person ? 'Who they are' : 'What it is'}
+              placeholder={
+                person ? 'Who are they in the story?' : 'What is it?'
+              }
+              value={entity.role}
+              onSave={role => set({ role })}
+              className="mt-0.5 text-md text-ink-3"
+            />
+          </div>
+        </header>
+        <Editable
+          label="Description"
+          placeholder="Describe them in a sentence or two"
+          value={entity.summary}
+          onSave={summary => set({ summary })}
+          className="mt-5 text-lg"
+        />
+        <div className="mt-4">
+          <Chips
+            items={entity.traits}
+            onChange={traits => set({ traits })}
+            add={person ? 'Add a trait' : 'Add a detail'}
+          />
+        </div>
+
+        {tabs.length > 1 && (
+          <div className="no-scroll -mx-5 mt-8 overflow-x-auto px-5 py-1 sm:mx-0 sm:px-0">
+            <Segmented
+              label={`More about ${entity.name}`}
+              value={tab}
+              onChange={setTab}
+              options={tabs}
+              className="w-max"
+            />
+          </div>
+        )}
+
+        {tab === 'about' && (
+          <>
+            <Block title="Things to remember">
+              <Facts project={project} entity={entity.id} />
+            </Block>
+            {entity.appears.length > 0 && (
+              <Block
+                title={`In ${entity.appears.length} ${entity.appears.length === 1 ? 'chapter' : 'chapters'}`}
+              >
+                <ChapterStrip
+                  project={project}
+                  on={entity.appears}
+                  label={`Chapters with ${entity.name}`}
+                />
+              </Block>
+            )}
+          </>
+        )}
+
+        {tab === 'bonds' && (
+          <ul className="-mx-3 mt-6">
+            {bonds.map(b => {
+              const other = project.entities.find(e => e.id === b.other)
+              if (!other) return null
+              return (
+                <li key={`${b.other}-${b.verb}-${b.mine}`}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(other.id)}
+                    className="flex w-full items-center gap-4 rounded-lg p-3 text-left transition-colors hover:bg-desk-soft"
+                  >
+                    <Avatar entity={other} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-md font-semibold">
+                        {other.name}
+                      </span>
+                      <span className="block text-ink-2">
+                        {b.mine
+                          ? `${first} ${b.verb} ${firstName(other.name)}`
+                          : `${firstName(other.name)} ${b.verb} ${first}`}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-sm text-ink-3">
+                      {/^Chapter/.test(b.since)
+                        ? `Since ${b.since.toLowerCase()}`
+                        : b.since}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {tab === 'journey' && (
+          <>
+            {entity.arc && (
+              <Block title={`How ${first} changes`}>
+                <ol>
+                  {entity.arc.map((a, i) => {
+                    const past = a.chapter <= chapters
+                    return (
+                      <li
+                        key={a.stage}
+                        className="relative flex gap-4 pb-6 last:pb-0"
+                      >
+                        {i < entity.arc!.length - 1 && (
+                          <span
+                            aria-hidden
+                            className="absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-0.5 bg-line"
+                          />
+                        )}
+                        <span
+                          aria-hidden
+                          className={cn(
+                            'grid h-7 w-7 shrink-0 place-items-center rounded-full',
+                            past
+                              ? 'bg-key text-key-ink'
+                              : 'border-2 border-line-strong',
+                          )}
+                        >
+                          {past && <Check className="h-4 w-4" />}
+                        </span>
+                        <div>
+                          <p
+                            className={cn(
+                              'text-md font-semibold',
+                              !past && 'text-ink-2',
+                            )}
+                          >
+                            {a.text}
+                          </p>
+                          <p className="tnum text-sm text-ink-3">
+                            {past
+                              ? `Chapter ${a.chapter}`
+                              : `Planned for chapter ${a.chapter}`}
+                          </p>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </Block>
+            )}
+            {entity.tracks?.map(t => (
+              <Block key={t.label} title={t.label}>
+                <StateTrackChart track={t} chapters={chapters} />
+              </Block>
+            ))}
+          </>
+        )}
+
+        {tab === 'knows' && (
+          <div className="mt-8 grid gap-x-10 gap-y-8 sm:grid-cols-2">
+            <Known
+              title={`${first} knows`}
+              items={entity.knows ?? []}
+              icon={<Check className="text-good" />}
+            />
+            <Known
+              title={`${first} doesn’t know`}
+              items={entity.unaware ?? []}
+              icon={<Lock className="text-ink-3" />}
+              note={`Your co-writer won’t let ${first} mention these.`}
+            />
+          </div>
+        )}
+      </article>
+    </main>
+  )
+}
+
+const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="mt-9">
+    <h2 className="mb-3 text-lg font-bold tracking-tight">{title}</h2>
+    {children}
+  </section>
+)
+
+const Known = ({
+  title,
+  items,
+  icon,
+  note,
+}: {
+  title: string
+  items: string[]
+  icon: ReactNode
+  note?: string
+}) => (
+  <section>
+    <h2 className="mb-3 text-lg font-bold tracking-tight">{title}</h2>
+    <ul className="space-y-2.5">
+      {items.map(i => (
+        <li
+          key={i}
+          className="flex gap-3 text-md [&_svg]:mt-1 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0"
+        >
+          {icon}
+          {i}
+        </li>
+      ))}
+    </ul>
+    {note && <p className="mt-4 text-sm text-ink-3">{note}</p>}
+  </section>
+)

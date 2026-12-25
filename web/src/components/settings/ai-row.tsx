@@ -1,0 +1,362 @@
+'use client'
+
+import { Plus } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Tick } from '@/components/ui/done'
+import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
+import { ais } from '@/store/aisSlice'
+import { desk } from '@/store/deskSlice'
+import { useApp, useStore } from '@/store/hooks'
+import store from '@/store/store'
+import {
+  cantAdd,
+  isConnected,
+  keyState,
+  modelsOf,
+  type AiAccess,
+  type AiId,
+  type AiInfo,
+  type ApiKey,
+  type KeyState,
+} from '@/utils/ais'
+import { cn } from '@/utils/text'
+
+const states: Record<KeyState, { label: string; tone: string }> = {
+  new: { label: 'Not used yet', tone: 'text-ink-3' },
+  ok: { label: 'Working', tone: 'text-good' },
+  empty: { label: 'Out of balance', tone: 'text-draft' },
+  daily: { label: 'Daily limit reached', tone: 'text-draft' },
+  resting: { label: 'Resting for a minute', tone: 'text-draft' },
+  missing: { label: 'Model not found', tone: 'text-draft' },
+  wrong: { label: 'Wrong key', tone: 'text-proof' },
+}
+
+const works = (state: KeyState) => state === 'ok' || state === 'new'
+
+/** The time, renewed when the next key has rested enough to be used again. */
+function useNow(access?: AiAccess) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const ends = (access?.keys ?? [])
+      .flatMap(k => Object.values(k.rests).map(r => r.until ?? 0))
+      .filter(end => end > Date.now())
+    if (!ends.length) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(...ends) - Date.now() + 50)
+    return () => clearTimeout(timer)
+  }, [access, now])
+  return now
+}
+
+/** Jobs whose AI isn't connected go to the one that just was. */
+function giveJobs(id: AiId) {
+  const { ais: mine, desk: now } = store.getState()
+  const models = Object.fromEntries(
+    Object.entries(now.prefs.models).map(([job, ai]) => [
+      job,
+      isConnected(ai as AiId, mine[ai as AiId]) ? ai : id,
+    ]),
+  ) as typeof now.prefs.models
+  store.dispatch(desk.prefsSet({ models }))
+}
+
+export function AiRow({
+  ai,
+  blocked,
+  inUse,
+  onUse,
+}: {
+  ai: AiInfo
+  /** The writer keeps their writing away from online AIs. */
+  blocked: boolean
+  inUse: boolean
+  onUse: () => void
+}) {
+  const access = useStore(s => s.ais[ai.id])
+  const [open, setOpen] = useState(false)
+  const now = useNow(access)
+  const connected = isConnected(ai.id, access)
+  const keys = access?.keys ?? []
+  const stuck = keys.length > 0 && !keys.some(k => works(keyState(k, now)))
+  return (
+    <li className={cn('rounded-lg px-3', open && !blocked && 'bg-desk-soft')}>
+      <div className="flex min-h-[4rem] items-center gap-3 py-2">
+        <span className="min-w-0 flex-1">
+          <span className={cn('block text-md font-semibold', blocked && 'text-ink-3')}>
+            {ai.name}
+          </span>
+          <span className="block text-sm text-ink-3">
+            {ai.by}
+            {keys.length > 1 && `, ${keys.length} keys`}
+            {stuck && !blocked && (
+              <span className="block font-medium text-draft">No key works right now</span>
+            )}
+          </span>
+        </span>
+        {connected && !blocked && inUse && (
+          <span className="pop-in flex items-center gap-1.5 rounded-full bg-good-wash px-3 py-1 text-sm font-semibold text-good">
+            <Tick className="h-3.5 w-3.5" /> In use
+          </span>
+        )}
+        {connected && !blocked && !inUse && (
+          <Button size="sm" onClick={onUse}>
+            Use this
+          </Button>
+        )}
+        {blocked ? (
+          <span className="text-sm text-ink-3">Off</span>
+        ) : (
+          <Button
+            size="sm"
+            look={connected ? 'quiet' : 'outline'}
+            aria-expanded={open}
+            aria-label={`${open ? 'Close' : connected ? 'Change' : 'Connect'} ${ai.name}`}
+            onClick={() => setOpen(o => !o)}
+          >
+            {open ? 'Close' : connected ? 'Change' : 'Connect'}
+          </Button>
+        )}
+      </div>
+      {open && !blocked && (
+        <div className="pop-in pb-4">
+          {ai.start ? (
+            <LocalAi ai={ai} access={access} onDone={() => setOpen(false)} />
+          ) : (
+            <Keys ai={ai} access={access} now={now} />
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number }) {
+  const app = useApp()
+  const keys = access?.keys ?? []
+  const [adding, setAdding] = useState(false)
+  const [secret, setSecret] = useState('')
+
+  const add = () => {
+    const problem = cantAdd(access, secret)
+    if (problem) return notifyOops(problem)
+    const first = !keys.length
+    app(ais.keyAdded(ai.id, secret))
+    giveJobs(ai.id)
+    setSecret('')
+    setAdding(false)
+    notifyDone(first ? `${ai.name} is connected` : 'Key added')
+  }
+  const remove = (key: ApiKey, index: number) => {
+    app(ais.keyRemoved({ ai: ai.id, key: key.id }))
+    notify(keys.length > 1 ? 'Key removed' : `${ai.name} is disconnected`, () =>
+      app(ais.keyPut({ ai: ai.id, key, index })),
+    )
+  }
+
+  return (
+    <>
+      {keys.length > 0 && (
+        <ol className="mb-4 divide-y divide-line">
+          {keys.map((key, i) => {
+            const state = keyState(key, now)
+            return (
+              <li key={key.id} className="flex min-h-[3rem] flex-wrap items-center gap-x-3 py-1.5">
+                <span className="tnum w-5 text-sm text-ink-3">{i + 1}</span>
+                <span className="font-medium" aria-label={`Key ending in ${key.secret.slice(-4)}`}>
+                  ••••{key.secret.slice(-4)}
+                </span>
+                <span className={cn('flex-1 whitespace-nowrap text-sm font-medium', states[state].tone)}>
+                  {states[state].label}
+                </span>
+                <span className="ml-auto flex">
+                  {!works(state) && (
+                    <Button
+                      size="sm"
+                      look="quiet"
+                      aria-label={`Try key ${i + 1} again`}
+                      onClick={() => app(ais.keyRetried({ ai: ai.id, key: key.id }))}
+                    >
+                      Try again
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    look="quiet"
+                    aria-label={`Remove key ${i + 1}`}
+                    onClick={() => remove(key, i)}
+                  >
+                    Remove
+                  </Button>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      {!keys.length || adding ? (
+        <form
+          onSubmit={e => {
+            e.preventDefault()
+            add()
+          }}
+        >
+          <Field
+            label={
+              keys.length
+                ? 'Use a key from another account. Keys from the same account share one balance.'
+                : `Paste your key. You’ll find it in your ${ai.account} account, under API keys.`
+            }
+          >
+            <input
+              className="field"
+              type="password"
+              autoComplete="off"
+              autoFocus
+              value={secret}
+              maxLength={500}
+              onChange={e => setSecret(e.target.value)}
+              placeholder="Your key"
+            />
+          </Field>
+          <div className="mt-3 flex gap-2">
+            <Button type="submit" look="primary" disabled={!secret.trim()}>
+              {keys.length ? 'Add key' : 'Connect'}
+            </Button>
+            {keys.length > 0 && (
+              <Button
+                look="quiet"
+                onClick={() => {
+                  setSecret('')
+                  setAdding(false)
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+          </div>
+        </form>
+      ) : (
+        <Button size="sm" onClick={() => setAdding(true)}>
+          <Plus className="h-4 w-4" />
+          Add another key
+        </Button>
+      )}
+      {keys.length > 0 && <Models ai={ai} access={access} />}
+    </>
+  )
+}
+
+function Models({ ai, access }: { ai: AiInfo; access?: AiAccess }) {
+  const app = useApp()
+  const now = modelsOf(ai.id, access)
+  const field = (name: 'model' | 'backup', usual: string) => (
+    <input
+      key={now[name]}
+      className="field"
+      defaultValue={now[name]}
+      placeholder={name === 'backup' ? 'None' : undefined}
+      autoComplete="off"
+      autoCapitalize="off"
+      spellCheck={false}
+      maxLength={200}
+      onBlur={e => {
+        const next = e.target.value.trim() || usual
+        e.target.value = next
+        if (next !== now[name]) app(ais.modelsSet({ ai: ai.id, ...now, [name]: next }))
+      }}
+      onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  )
+  return (
+    <div className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+      <Field label="Model">{field('model', ai.model)}</Field>
+      <Field label="Backup model">{field('backup', '')}</Field>
+      <p className="-mt-1 text-sm text-ink-3 sm:col-span-2">
+        If a key runs out, the next one takes over. When none works, your co-writer tries the backup
+        model, then your other AIs.
+      </p>
+    </div>
+  )
+}
+
+function LocalAi({
+  ai,
+  access,
+  onDone,
+}: {
+  ai: AiInfo
+  access?: AiAccess
+  onDone: () => void
+}) {
+  const app = useApp()
+  const connected = isConnected(ai.id, access)
+  const [address, setAddress] = useState(access?.address || ai.start!)
+  const [model, setModel] = useState(modelsOf(ai.id, access).model)
+  return (
+    <form
+      onSubmit={e => {
+        e.preventDefault()
+        app(ais.addressSet({ ai: ai.id, address }))
+        app(ais.modelsSet({ ai: ai.id, model, backup: '' }))
+        giveJobs(ai.id)
+        onDone()
+        notifyDone(connected ? 'Saved' : `${ai.name} is connected`)
+      }}
+    >
+      <p className="mb-4 text-ink-2">
+        Open {ai.name} on your computer first. This works when HalfWriter runs on the same computer.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Address">
+          <input
+            className="field"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            value={address}
+            onChange={e => setAddress(e.target.value)}
+            placeholder={ai.start}
+          />
+        </Field>
+        <Field label="Model">
+          <input
+            className="field"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={200}
+            value={model}
+            onChange={e => setModel(e.target.value)}
+            placeholder="The name it shows in LM Studio"
+          />
+        </Field>
+      </div>
+      <div className="mt-4 flex gap-2">
+        <Button type="submit" look="primary" disabled={!address.trim() || !(model.trim() || ai.model)}>
+          {connected ? 'Save' : 'Connect'}
+        </Button>
+        {connected && (
+          <Button
+            look="danger"
+            onClick={() => {
+              app(ais.disconnected(ai.id))
+              onDone()
+              notify(`${ai.name} is disconnected`, () =>
+                app(ais.restored({ ...store.getState().ais, [ai.id]: access })),
+              )
+            }}
+          >
+            Disconnect
+          </Button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+const Field = ({ label, children }: { label: string; children: ReactNode }) => (
+  <label className="block">
+    <span className="mb-1.5 block text-ink-2">{label}</span>
+    {children}
+  </label>
+)
