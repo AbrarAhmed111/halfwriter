@@ -48,8 +48,8 @@ export interface Keys {
   remove(ai: AiId, id: string): Promise<boolean>
   /** False when the key is gone and has to be added again. */
   putBack(ai: AiId, key: ApiKey, index: number): Promise<boolean>
-  /** Moves this browser's keys into the account. False when some of them had to stay. */
-  saveBrowserKeys(): Promise<boolean>
+  /** Moves this browser's keys, or only these, into the account. False when some had to stay. */
+  saveBrowserKeys(only?: string[]): Promise<boolean>
 }
 
 interface Options {
@@ -242,7 +242,7 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       }
     },
 
-    async saveBrowserKeys() {
+    async saveBrowserKeys(only) {
       const mine = await current()
       if (!mine?.user) return false
       let stale = false
@@ -250,6 +250,7 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       // One at a time, so another change never waits behind all of them.
       for (const { ai, key } of browserKeys(store.getState().ais)) {
         const { id, secret } = key
+        if (only && !only.includes(id)) continue
         const isHere = () => keysOf(ai).some(k => k.id === id && !k.saved)
         try {
           await change(mine, async cloud => {

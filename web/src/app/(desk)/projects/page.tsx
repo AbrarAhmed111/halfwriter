@@ -4,6 +4,7 @@ import { m } from 'framer-motion'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { BringStories } from '@/components/story/bring-stories'
 import { Cover } from '@/components/story/cover'
@@ -51,6 +52,7 @@ export default function StoriesPage() {
           {latest ? `Welcome back${user ? `, ${personOf(user).first}` : ''}` : 'Let’s start your first story'}
         </h1>
         {user && <BringStories />}
+        {user && <SaveKeys className="mt-8 rounded-2xl bg-paper p-5 shadow-sheet sm:px-8" />}
 
         {latest ? (
           <Latest project={latest} onRename={setRenaming} />

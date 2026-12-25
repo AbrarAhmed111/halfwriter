@@ -9,6 +9,9 @@ export const accountKey = (user: string) => `halfwriter-account-${user}`
 /** Stories the writer chose to leave in this browser when signing in. */
 export const LEFT_KEY = 'halfwriter-left-here'
 
+/** Ids of the AI keys a signed-in writer chose to keep in this browser. */
+export const LEFT_KEYS_KEY = 'halfwriter-keys-left-here'
+
 export function readSaved<T>(key: string): T | undefined {
   try {
     return JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined

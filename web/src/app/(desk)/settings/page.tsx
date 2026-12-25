@@ -3,6 +3,7 @@
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { AiRow } from '@/components/settings/ai-row'
+import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { Segmented, Switch } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
@@ -12,13 +13,16 @@ import { desk, type Prefs } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { useUser } from '@/lib/useUser'
-import { aiList, isConnected } from '@/utils/ais'
+import { aiList, browserKeys, isConnected } from '@/utils/ais'
 import { cn, num } from '@/utils/text'
 
 const jobs: { id: keyof Prefs['models']; name: string }[] = [
   { id: 'writing', name: 'Writing and rewriting' },
   { id: 'analysis', name: 'Answering questions' },
 ]
+
+const keptHere =
+  'Your keys are kept in this browser and never saved on our server. They go along only when you ask your co-writer for something. Signing out removes them.'
 
 export default function SettingsPage() {
   const app = useApp()
@@ -48,6 +52,7 @@ export default function SettingsPage() {
           title="Your co-writer"
           lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer."
         >
+          {user && <SaveKeys className="mb-6 rounded-lg bg-desk-soft p-5" />}
           <ul className="-mx-3">
             {aiList.map(a => (
               <AiRow
@@ -65,10 +70,20 @@ export default function SettingsPage() {
               />
             ))}
           </ul>
-          <p className="mt-4 text-sm text-ink-3">
-            Your keys are kept in this browser and never saved on our server. They go along only when
-            you ask your co-writer for something. Signing out removes them.
-          </p>
+          <div className="mt-4 grid text-sm text-ink-3 [&>p]:[grid-area:1/1]">
+            {/* Holds the space until it is known who is here, and when the text changes. */}
+            <p aria-hidden className="invisible">
+              {keptHere}
+            </p>
+            {user === null && <p>{keptHere}</p>}
+            {user && (
+              <p>
+                Your keys are encrypted and saved to your account. We decrypt them only when you ask
+                your co-writer for something.
+                {browserKeys(mine).length > 0 && ' Keys you kept in this browser stay only here.'}
+              </p>
+            )}
+          </div>
           <div className="mt-6 space-y-5 border-t border-line pt-6">
             <Switch
               label="Read along while I write"

@@ -2,12 +2,14 @@
 
 import { Plus } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
 import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { ais } from '@/store/aisSlice'
 import { desk } from '@/store/deskSlice'
 import { useApp, useStore } from '@/store/hooks'
+import { keys as account } from '@/store/keys'
 import store from '@/store/store'
 import {
   cantAdd,
@@ -61,6 +63,31 @@ function giveJobs(id: AiId) {
   store.dispatch(desk.prefsSet({ models }))
 }
 
+/** Hides the key and offers Undo at once. The account hears about it meanwhile. */
+export function removeKey(ai: AiId, key: ApiKey, index: number, text: string) {
+  let undone = false
+  notify(text, async () => {
+    undone = true
+    if (!(await account.putBack(ai, key, index)))
+      notifyOops('We couldn’t put that key back. Add it again.')
+  })
+  void account.remove(ai, key.id).then(ok => {
+    // The key isn't back when someone else is signed in by now, and it's no news to them.
+    const isBack = store.getState().ais[ai]?.keys.some(k => k.id === key.id)
+    if (!ok && !undone && isBack) notifyOops('We couldn’t remove that key. Try again.')
+  })
+}
+
+interface NewKey {
+  secret: string
+  /** The form for one more key is open. */
+  open: boolean
+  /** What the button says while the key is being added. */
+  busy?: 'Connecting' | 'Adding'
+}
+
+const noKey: NewKey = { secret: '', open: false }
+
 export function AiRow({
   ai,
   blocked,
@@ -75,6 +102,8 @@ export function AiRow({
 }) {
   const access = useStore(s => s.ais[ai.id])
   const [open, setOpen] = useState(false)
+  // Kept here, so closing the row doesn't lose a key on its way or let it be sent twice.
+  const [newKey, setNewKey] = useState(noKey)
   const now = useNow(access)
   const connected = isConnected(ai.id, access)
   const keys = access?.keys ?? []
@@ -112,7 +141,10 @@ export function AiRow({
             look={connected ? 'quiet' : 'outline'}
             aria-expanded={open}
             aria-label={`${open ? 'Close' : connected ? 'Change' : 'Connect'} ${ai.name}`}
-            onClick={() => setOpen(o => !o)}
+            onClick={() => {
+              setOpen(!open)
+              if (!newKey.busy) setNewKey(noKey)
+            }}
           >
             {open ? 'Close' : connected ? 'Change' : 'Connect'}
           </Button>
@@ -123,7 +155,7 @@ export function AiRow({
           {ai.start ? (
             <LocalAi ai={ai} access={access} onDone={() => setOpen(false)} />
           ) : (
-            <Keys ai={ai} access={access} now={now} />
+            <Keys ai={ai} access={access} now={now} newKey={newKey} setNewKey={setNewKey} />
           )}
         </div>
       )}
@@ -131,27 +163,39 @@ export function AiRow({
   )
 }
 
-function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number }) {
+function Keys({
+  ai,
+  access,
+  now,
+  newKey,
+  setNewKey,
+}: {
+  ai: AiInfo
+  access?: AiAccess
+  now: number
+  newKey: NewKey
+  setNewKey: (next: NewKey) => void
+}) {
   const app = useApp()
   const keys = access?.keys ?? []
-  const [adding, setAdding] = useState(false)
-  const [secret, setSecret] = useState('')
+  const { secret, busy } = newKey
 
-  const add = () => {
+  const add = async () => {
+    if (busy) return
     const problem = cantAdd(access, secret)
     if (problem) return notifyOops(problem)
     const first = !keys.length
-    app(ais.keyAdded(ai.id, secret))
+    setNewKey({ secret, open: true, busy: first ? 'Connecting' : 'Adding' })
+    const result = await account.add(ai.id, secret)
+    // Drawn before the next frame. Signed out this takes no time, and the button mustn't blink.
+    flushSync(() => setNewKey(result === 'added' ? noKey : { secret, open: true }))
+    if (result !== 'added') {
+      return notifyOops(
+        result === 'taken' ? 'You already added that key' : 'We couldn’t save your key. Try again.',
+      )
+    }
     giveJobs(ai.id)
-    setSecret('')
-    setAdding(false)
     notifyDone(first ? `${ai.name} is connected` : 'Key added')
-  }
-  const remove = (key: ApiKey, index: number) => {
-    app(ais.keyRemoved({ ai: ai.id, key: key.id }))
-    notify(keys.length > 1 ? 'Key removed' : `${ai.name} is disconnected`, () =>
-      app(ais.keyPut({ ai: ai.id, key, index })),
-    )
   }
 
   return (
@@ -160,11 +204,15 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
         <ol className="mb-4 divide-y divide-line">
           {keys.map((key, i) => {
             const state = keyState(key, now)
+            const end = endOf(key)
             return (
               <li key={key.id} className="flex min-h-[3rem] flex-wrap items-center gap-x-3 py-1.5">
                 <span className="tnum w-5 text-sm text-ink-3">{i + 1}</span>
-                <span className="w-20 font-medium" aria-label={`Key ending in ${endOf(key)}`}>
-                  ••••{endOf(key)}
+                <span
+                  className="w-20 font-medium"
+                  aria-label={end ? `Key ending in ${end}` : 'Saved key'}
+                >
+                  ••••{end}
                 </span>
                 <span className={cn('flex-1 whitespace-nowrap text-sm font-medium', states[state].tone)}>
                   {states[state].label}
@@ -184,7 +232,14 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
                     size="sm"
                     look="quiet"
                     aria-label={`Remove key ${i + 1}`}
-                    onClick={() => remove(key, i)}
+                    onClick={() =>
+                      removeKey(
+                        ai.id,
+                        key,
+                        i,
+                        keys.length > 1 ? 'Key removed' : `${ai.name} is disconnected`,
+                      )
+                    }
                   >
                     Remove
                   </Button>
@@ -194,11 +249,11 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
           })}
         </ol>
       )}
-      {!keys.length || adding ? (
+      {!keys.length || newKey.open ? (
         <form
           onSubmit={e => {
             e.preventDefault()
-            add()
+            void add()
           }}
         >
           <Field
@@ -215,29 +270,24 @@ function Keys({ ai, access, now }: { ai: AiInfo; access?: AiAccess; now: number 
               autoFocus
               value={secret}
               maxLength={500}
-              onChange={e => setSecret(e.target.value)}
+              readOnly={Boolean(busy)}
+              onChange={e => setNewKey({ ...newKey, secret: e.target.value })}
               placeholder="Your key"
             />
           </Field>
           <div className="mt-3 flex gap-2">
-            <Button type="submit" look="primary" disabled={!secret.trim()}>
-              {keys.length ? 'Add key' : 'Connect'}
+            <Button type="submit" look="primary" disabled={Boolean(busy) || !secret.trim()}>
+              {busy ?? (keys.length ? 'Add key' : 'Connect')}
             </Button>
             {keys.length > 0 && (
-              <Button
-                look="quiet"
-                onClick={() => {
-                  setSecret('')
-                  setAdding(false)
-                }}
-              >
+              <Button look="quiet" disabled={Boolean(busy)} onClick={() => setNewKey(noKey)}>
                 Cancel
               </Button>
             )}
           </div>
         </form>
       ) : (
-        <Button size="sm" onClick={() => setAdding(true)}>
+        <Button size="sm" onClick={() => setNewKey({ secret, open: true })}>
           <Plus className="h-4 w-4" />
           Add another key
         </Button>

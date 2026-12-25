@@ -535,6 +535,14 @@ describe('moving browser keys to the account', () => {
     expect(here().every(k => k.saved?.user === 'a' && !('secret' in k))).toBe(true)
   })
 
+  it('moves only the keys it is asked to', async () => {
+    const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
+    await keys.open('a')
+    expect(await keys.saveBrowserKeys(['three'])).toBe(true)
+    expect(here()[0]).toEqual(plain('one'))
+    expect(a.calls.filter(c => c.startsWith('seal'))).toEqual(['seal three'])
+  })
+
   it('drops one plain copy while the next is still being saved', async () => {
     const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
