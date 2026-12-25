@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { configureStore } from '@reduxjs/toolkit'
 import type { ApiKey, KeyRow, SavedKey } from '@/utils/ais'
 import aisReducer, { ais as act, type AisState } from '../aisSlice'
-import { createKeys, type KeyCloud } from '../keys'
+import { createKeys, KeyRefused, type KeyCloud } from '../keys'
 import type created from '../store'
 
 type Call = 'list' | 'add' | 'remove' | 'seal'
@@ -17,6 +17,7 @@ function account() {
   const rows: KeyRow[] = []
   const calls: string[] = []
   const down = new Set<string>()
+  const refused = new Set<string>()
   const gates = new Map<Call, Promise<void>>()
   const net = { loseReply: false }
   const reach = async (call: Call, id = '') => {
@@ -51,6 +52,7 @@ function account() {
     },
     async seal(id, _provider, secret) {
       await reach('seal', id)
+      if (refused.has(id)) throw new KeyRefused()
       return { sealed: `v1.${id}`, fingerprint: `print of ${secret.length} ${secret.slice(-1)}` }
     },
   }
@@ -58,6 +60,7 @@ function account() {
     rows,
     calls,
     down,
+    refused,
     net,
     cloud,
     /** Holds the next call of this kind until the returned function is called. */
@@ -87,13 +90,15 @@ function setup(...start: ApiKey[]) {
   const store = configureStore({ reducer: { ais: aisReducer } })
   if (start.length) store.dispatch(act.restored({ gemini: { keys: start } }))
   const home = { a: account(), b: account() }
+  const door: { stuck?: Promise<never> } = {}
   const keys = createKeys({
-    cloudFor: async user => home[user as 'a' | 'b'].cloud,
+    cloudFor: user => door.stuck ?? Promise.resolve(home[user as 'a' | 'b'].cloud),
     store: store as unknown as typeof created,
   })
   const state = () => store.getState().ais as AisState
   return {
     ...home,
+    door,
     keys,
     store,
     state,
@@ -121,6 +126,14 @@ describe('adding a key', () => {
     expect(a.rows).toHaveLength(1)
     expect(JSON.stringify([state(), a.rows])).not.toContain('sk-secret')
     expect(JSON.stringify(state())).not.toContain('"secret"')
+  })
+
+  it('never shows a short key whole', async () => {
+    const { a, keys } = setup()
+    await keys.open('a')
+    await keys.add('gemini', ' 1234567 ')
+    await keys.add('gemini', '12345678')
+    expect(a.rows.map(r => r.last4)).toEqual(['', '5678'])
   })
 
   it.each(['seal', 'add'] as const)('changes nothing when %s fails', async call => {
@@ -170,6 +183,29 @@ describe('adding a key', () => {
   })
 })
 
+describe('when the account’s code never loads', () => {
+  it('gives up, and later changes and lists still run', async () => {
+    jest.useFakeTimers()
+    try {
+      const { a, door, keys, ids } = setup()
+      a.rows.push(row('phone'))
+      door.stuck = new Promise<never>(() => {})
+      const opening = keys.open('a')
+      const adding = keys.add('gemini', 'sk-secret')
+      await jest.advanceTimersByTimeAsync(20_000)
+      expect(await adding).toBe('failed')
+      await jest.advanceTimersByTimeAsync(20_000)
+      await opening
+      door.stuck = undefined
+      expect(await keys.add('gemini', 'sk-secret')).toBe('added')
+      await keys.refresh()
+      expect(ids()).toEqual(['phone', a.rows[1].id])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
 describe('before it is known who is signed in', () => {
   beforeEach(() => {
     jest.useFakeTimers()
@@ -210,6 +246,15 @@ describe('before it is known who is signed in', () => {
     expect(ids()).toEqual([])
     await jest.advanceTimersByTimeAsync(8_000)
     expect(await removing).toBe(false)
+    expect(ids()).toEqual(['s'])
+  })
+
+  it('shows a saved key again when its removal and the undo both give up', async () => {
+    const { keys, ids } = setup(kept('s'))
+    const removing = keys.remove('gemini', 's')
+    const undoing = keys.putBack('gemini', kept('s'), 0)
+    await jest.advanceTimersByTimeAsync(8_000)
+    expect(await Promise.all([removing, undoing])).toEqual([false, true])
     expect(ids()).toEqual(['s'])
   })
 })
@@ -282,6 +327,19 @@ describe('removing a key', () => {
     await Promise.all([first, undo, again])
     expect(ids()).toEqual(['one', 'three'])
     expect(a.rows.map(r => r.id)).toEqual(['one', 'three'])
+  })
+
+  it('leaves the key showing when both the removal and its undo fail', async () => {
+    const { a, keys, here, ids } = await three()
+    const key = here()[1]
+    a.down.add('remove').add('add').add('list')
+    const removing = keys.remove('gemini', 'two')
+    const undoing = keys.putBack('gemini', key, 1)
+    // The key is still in the account, so there is nothing for the writer to add again.
+    expect(await Promise.all([removing, undoing])).toEqual([false, true])
+    await settle()
+    expect(ids()).toEqual(['one', 'two', 'three'])
+    expect(a.rows).toHaveLength(3)
   })
 
   it('stays removed when an earlier try fails after a later one was asked for', async () => {
@@ -431,6 +489,28 @@ describe('loading the list', () => {
     await adding
   })
 
+  it.each([true, false])('catches up with a change from before the writer left and came back', async early => {
+    const { a, keys, ids } = setup()
+    await keys.open('a')
+    const release = a.hold('add')
+    const adding = keys.add('gemini', 'sk-secret')
+    await settle()
+    await keys.open(null)
+    // The new list is either already here or still on its way when the change lands.
+    const arrive = early ? undefined : a.hold('list')
+    const opening = keys.open('a')
+    await settle()
+    expect(ids()).toEqual([])
+    release()
+    await adding
+    await settle()
+    arrive?.()
+    await opening
+    await settle()
+    expect(a.rows).toHaveLength(1)
+    expect(ids()).toEqual([a.rows[0].id])
+  })
+
   it('lets a change finish when the same writer is announced again', async () => {
     const { a, keys, ids } = setup()
     await keys.open('a')
@@ -467,14 +547,46 @@ describe('moving browser keys to the account', () => {
     expect(await saving).toBe(true)
   })
 
-  it('leaves a key that failed as it was and saves the others', async () => {
+  it('leaves a refused key as it was and saves the others', async () => {
     const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
     await keys.open('a')
-    a.down.add('seal one')
+    a.refused.add('one')
     expect(await keys.saveBrowserKeys()).toBe(false)
     expect(here()[0]).toEqual(plain('one'))
     expect(here()[1].saved?.last4).toBe('ther')
     expect(a.rows.map(r => r.id)).toEqual(['three'])
+  })
+
+  it('stops at the first key when the account can’t be reached', async () => {
+    const { a, keys, here } = setup(plain('one'), plain('three', 'sk-other'))
+    await keys.open('a')
+    a.down.add('seal')
+    expect(await keys.saveBrowserKeys()).toBe(false)
+    expect(here()).toEqual([plain('one'), plain('three', 'sk-other')])
+    expect(a.calls.filter(c => c.startsWith('seal'))).toEqual(['seal one'])
+  })
+
+  it('finds a save whose reply was lost', async () => {
+    const { a, keys, here } = setup(plain('one'))
+    await keys.open('a')
+    a.net.loseReply = true
+    expect(await keys.saveBrowserKeys()).toBe(false)
+    await settle()
+    expect(here()).toMatchObject([{ id: 'one', saved: { user: 'a' } }])
+    expect(here()[0].secret).toBeUndefined()
+  })
+
+  it('does not say it worked when the writer changed on the way', async () => {
+    const { a, keys, state } = setup(plain('one'))
+    await keys.open('a')
+    const release = a.hold('add')
+    const saving = keys.saveBrowserKeys()
+    await settle()
+    await keys.open('b')
+    const before = state()
+    release()
+    expect(await saving).toBe(false)
+    expect(state()).toEqual(before)
   })
 
   it('drops the browser copy of a key the account already has', async () => {

@@ -16,6 +16,29 @@ export interface KeyCloud {
   seal(id: string, provider: AiId, secret: string): Promise<{ sealed: string; fingerprint: string }>
 }
 
+/** Something is wrong with this one key, so others may still go through. Never says what. */
+export class KeyRefused extends Error {}
+
+/** Someone is watching a button, so this gives up sooner than saving stories does. */
+const TOO_LONG = 20_000
+
+/** Fails once it takes too long, even when what it waits for can't be stopped. */
+export async function within<T>(run: (signal: AbortSignal) => Promise<T>) {
+  const limit = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      limit.abort()
+      fail(new Error('Took too long'))
+    }, TOO_LONG)
+  })
+  try {
+    return await Promise.race([run(limit.signal), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export interface Keys {
   /** Says who is signed in, null for nobody, and loads their keys. */
   open(user: string | null): Promise<void>
@@ -23,6 +46,7 @@ export interface Keys {
   add(ai: AiId, secret: string): Promise<'added' | 'taken' | 'failed'>
   /** False when the account couldn't be reached. The key is back in its place then. */
   remove(ai: AiId, id: string): Promise<boolean>
+  /** False when the key is gone and has to be added again. */
   putBack(ai: AiId, key: ApiKey, index: number): Promise<boolean>
   /** Moves this browser's keys into the account. False when some of them had to stay. */
   saveBrowserKeys(): Promise<boolean>
@@ -41,7 +65,11 @@ interface Session {
   loading?: Promise<void>
 }
 
-const TOO_LONG = 8_000
+/** How long to wait to hear who is signed in. */
+const UNKNOWN = 8_000
+
+/** Shorter keys would give too much of themselves away. */
+const SHOW_END = 8
 
 /** Keeps AI keys in the writer's account when signed in, and in this browser when not. */
 export function createKeys({ cloudFor, store }: Options): Keys {
@@ -60,10 +88,15 @@ export function createKeys({ cloudFor, store }: Options): Keys {
     return () => latest.get(id) === mark
   }
 
+  /** Keys whose last removal failed, so the account still has them as far as we know. */
+  const undeleted = new Set<string>()
+
+  const reach = (mine: Session) => within(() => cloudFor(mine.user!))
+
   async function current() {
     if (!session) {
       let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([opened, new Promise(done => (timer = setTimeout(done, TOO_LONG)))])
+      await Promise.race([opened, new Promise(done => (timer = setTimeout(done, UNKNOWN)))])
       clearTimeout(timer)
     }
     return session
@@ -73,11 +106,18 @@ export function createKeys({ cloudFor, store }: Options): Keys {
   function change<T>(mine: Session, run: (cloud: KeyCloud) => Promise<T>) {
     count++
     const result = mine.queue.then(async () => {
-      const cloud = await cloudFor(mine.user!)
+      const cloud = await reach(mine)
       if (session !== mine) throw new Error('The writer changed')
       return run(cloud)
     })
-    mine.queue = result.catch(() => {})
+    mine.queue = result
+      .catch(() => {})
+      .then(() => {
+        if (!session || session === mine || session.user !== mine.user) return
+        // The writer left and came back meanwhile. A list asked for since may have missed this.
+        count++
+        void load(session)
+      })
     return result
   }
 
@@ -86,7 +126,8 @@ export function createKeys({ cloudFor, store }: Options): Keys {
     const plain = secret.trim()
     const { sealed, fingerprint } = await cloud.seal(id, ai, plain)
     if (session !== mine) throw new Error('The writer changed')
-    const row = { sealed, fingerprint, last4: plain.slice(-4), created_at: new Date().toISOString() }
+    const last4 = plain.length < SHOW_END ? '' : plain.slice(-4)
+    const row = { sealed, fingerprint, last4, created_at: new Date().toISOString() }
     const isNew = await cloud.add({ id, provider: ai, ...row })
     return isNew ? ({ user: mine.user!, ...row } satisfies SavedKey) : null
   }
@@ -98,9 +139,10 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       do await (queue = mine.queue)
       while (queue !== mine.queue)
       const mark = count
-      const rows = await (await cloudFor(mine.user!)).list()
+      const rows = await (await reach(mine)).list()
       if (session !== mine) return
       if (mark === count) {
+        undeleted.clear()
         store.dispatch(ais.savedLoaded({ user: mine.user!, rows }))
         return
       }
@@ -162,8 +204,10 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       try {
         if (!mine) throw new Error('Nobody is known to be signed in')
         await change(mine, cloud => cloud.remove(id))
+        undeleted.delete(id)
         return true
       } catch {
+        undeleted.add(id)
         if (session === mine && isLatest()) store.dispatch(ais.keyPut({ ai, key, index }))
         return false
       }
@@ -177,8 +221,10 @@ export function createKeys({ cloudFor, store }: Options): Keys {
         return true
       }
       const mine = await current()
-      if (mine?.user !== saved.user) return false
+      const isStill = !mine && undeleted.has(id)
+      if (!isStill && mine?.user !== saved.user) return false
       store.dispatch(ais.keyPut({ ai, key, index }))
+      if (!mine) return true
       const { user: _, ...row } = saved
       try {
         const isNew = await change(mine, cloud => cloud.add({ id, provider: ai, ...row }))
@@ -186,6 +232,11 @@ export function createKeys({ cloudFor, store }: Options): Keys {
         if (!isNew) await load(mine)
         return true
       } catch {
+        // The removal failed too, so the key never left the account.
+        if (undeleted.has(id)) {
+          void load(mine)
+          return true
+        }
         if (session === mine && isLatest()) store.dispatch(ais.keyRemoved({ ai, key: id }))
         return false
       }
@@ -195,13 +246,16 @@ export function createKeys({ cloudFor, store }: Options): Keys {
       const mine = await current()
       if (!mine?.user) return false
       let stale = false
-      const move = async (ai: AiId, { id, secret }: ApiKey) => {
+      let failed = false
+      // One at a time, so another change never waits behind all of them.
+      for (const { ai, key } of browserKeys(store.getState().ais)) {
+        const { id, secret } = key
         const isHere = () => keysOf(ai).some(k => k.id === id && !k.saved)
         try {
           await change(mine, async cloud => {
             if (!isHere()) return
             const saved = await save(mine, cloud, ai, id, secret!)
-            if (session !== mine) return
+            if (session !== mine) throw new Error('The writer changed')
             if (!saved) {
               store.dispatch(ais.keyRemoved({ ai, key: id }))
               stale = true
@@ -212,16 +266,19 @@ export function createKeys({ cloudFor, store }: Options): Keys {
               await cloud.remove(id)
             }
           })
-          return true
-        } catch {
-          return false
+        } catch (error) {
+          failed = true
+          // Any other failure would only repeat, slowly, for the rest.
+          if (!(error instanceof KeyRefused)) break
         }
       }
-      const moved = await Promise.all(
-        browserKeys(store.getState().ais).map(({ ai, key }) => move(ai, key)),
-      )
+      if (failed) {
+        // A save may have gone through without us hearing back. The writer needn't wait for that.
+        void load(mine)
+        return false
+      }
       if (stale) await load(mine)
-      return moved.every(Boolean)
+      return true
     },
   }
 }
