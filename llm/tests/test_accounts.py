@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import urllib.request
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import jwt
@@ -192,17 +193,26 @@ def test_a_broken_endpoint_means_unavailable(endpoint, private_key, status, body
             writer_of(endpoint.token(private_key))
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """Lets a test move the key cache's clock ahead."""
+    skew = SimpleNamespace(seconds=0)
+    real = time.monotonic
+    monkeypatch.setattr(accounts, "time", SimpleNamespace(monotonic=lambda: real() + skew.seconds), raising=False)
+    return skew
+
+
 def test_no_signing_key_among_the_keys_means_unavailable(endpoint, private_key):
     endpoint.publish(public_jwk(private_key, use="enc"))
-    for _ in range(2):  # The second answer comes from the cache.
+    for _ in range(2):
         with pytest.raises(AccountsUnavailable):
             writer_of(endpoint.token(private_key))
 
 
 @pytest.mark.parametrize("status, body", BROKEN.values(), ids=BROKEN)
-def test_a_break_while_looking_for_a_new_key_means_unavailable(endpoint, private_key, status, body):
+def test_a_break_while_looking_for_a_new_key_means_unavailable(clock, endpoint, private_key, status, body):
     writer_of(endpoint.token(private_key))
-    accounts._public_keys(endpoint.url).cooldown_duration = 0
+    clock.seconds = 30
     endpoint.status, endpoint.body = status, body
     with pytest.raises(AccountsUnavailable):
         writer_of(endpoint.token(private_key, "key-2"))
@@ -218,8 +228,9 @@ def test_a_fetch_that_fails_means_unavailable(monkeypatch, endpoint, private_key
         writer_of(endpoint.token(private_key))
 
 
-def test_a_url_that_is_not_a_web_address_means_unavailable(monkeypatch, private_key):
-    use_url(monkeypatch, "x.supabase.co")
+@pytest.mark.parametrize("url", ["x.supabase.co", "https://[x.test"])
+def test_a_url_that_is_not_a_web_address_means_unavailable(monkeypatch, private_key, url):
+    use_url(monkeypatch, url)
     with pytest.raises(AccountsUnavailable):
         writer_of(jwt.encode(claims(), private_key, algorithm="ES256", headers={"kid": "key-1"}))
 
@@ -234,3 +245,119 @@ def test_a_published_key_of_another_kind_is_refused(endpoint, private_key):
 def test_a_token_dated_slightly_ahead_is_accepted(token):
     # Supabase's clock may be ahead of this server's.
     assert writer_of(token(iat=int(time.time()) + 30)) == "writer-a"
+
+
+def test_a_new_key_is_looked_for_at_most_every_30_seconds(clock, endpoint, private_key, another_private_key):
+    writer_of(endpoint.token(private_key))
+    endpoint.publish(public_jwk(private_key), public_jwk(another_private_key, kid="key-2"))
+    with pytest.raises(NotSignedIn):
+        writer_of(endpoint.token(another_private_key, "key-2"))
+    assert len(endpoint.asked) == 1
+    clock.seconds = 30
+    assert writer_of(endpoint.token(another_private_key, "key-2")) == "writer-a"
+    assert len(endpoint.asked) == 2
+
+
+def test_cached_keys_are_fetched_again_after_300_seconds(clock, endpoint, private_key):
+    writer_of(endpoint.token(private_key))
+    clock.seconds = 299
+    writer_of(endpoint.token(private_key))
+    assert len(endpoint.asked) == 1
+    clock.seconds = 300
+    # The token's own 60 seconds run on the real clock, so it is still good.
+    writer_of(endpoint.token(private_key))
+    assert len(endpoint.asked) == 2
+
+
+def test_an_outage_is_asked_about_once(endpoint, private_key):
+    endpoint.status = 500
+    for kid in ("a", "b", "c", "d", "e"):
+        with pytest.raises(AccountsUnavailable):
+            writer_of(endpoint.token(private_key, kid))
+    assert len(endpoint.asked) == 1
+
+
+def test_fetching_resumes_10_seconds_after_a_failure(clock, endpoint, private_key):
+    endpoint.status = 500
+    with pytest.raises(AccountsUnavailable):
+        writer_of(endpoint.token(private_key))
+    endpoint.status = 200
+    clock.seconds = 9
+    with pytest.raises(AccountsUnavailable):
+        writer_of(endpoint.token(private_key))
+    assert len(endpoint.asked) == 1
+    clock.seconds = 10
+    assert writer_of(endpoint.token(private_key)) == "writer-a"
+
+
+def test_a_cached_key_is_still_good_during_an_outage(clock, endpoint, private_key):
+    writer_of(endpoint.token(private_key))
+    clock.seconds = 30
+    endpoint.status = 500
+    with pytest.raises(AccountsUnavailable):
+        writer_of(endpoint.token(private_key, "key-9"))
+    assert writer_of(endpoint.token(private_key)) == "writer-a"
+    assert len(endpoint.asked) == 2
+
+
+class HeldFetch:
+    """A fetch that doesn't end until it is told to, and then fails."""
+
+    def __init__(self, monkeypatch):
+        self.started, self.release, self.count = threading.Event(), threading.Event(), 0
+
+        def held(*args, **kwargs):
+            self.count += 1
+            self.started.set()
+            self.release.wait(5)
+            raise TimeoutError
+
+        monkeypatch.setattr(urllib.request.OpenerDirector, "open", held)
+
+
+def ask(sent, answers):
+    """Asks on a thread of its own, keeping the answer or the refusal."""
+
+    def run():
+        try:
+            answers.append(writer_of(sent))
+        except (NotSignedIn, AccountsUnavailable) as e:
+            answers.append(type(e))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_callers_waiting_on_a_failed_fetch_dont_fetch_in_turn(monkeypatch, endpoint, private_key):
+    fetch, answers = HeldFetch(monkeypatch), []
+    threads = [ask(endpoint.token(private_key, f"key-{n}"), answers) for n in range(4)]
+    assert fetch.started.wait(2)
+    time.sleep(0.2)  # Lets the others queue up behind the first.
+    fetch.release.set()
+    for thread in threads:
+        thread.join(2)
+    assert answers == [AccountsUnavailable] * 4
+    assert fetch.count == 1
+
+
+def test_a_cached_key_does_not_wait_for_a_slow_fetch(monkeypatch, clock, endpoint, private_key):
+    writer_of(endpoint.token(private_key))
+    clock.seconds = 30
+    fetch, slow, good = HeldFetch(monkeypatch), [], []
+    refresh = ask(endpoint.token(private_key, "key-9"), slow)
+    assert fetch.started.wait(2)
+    ask(endpoint.token(private_key), good).join(2)
+    answered_during_fetch = list(good)
+    fetch.release.set()
+    refresh.join(2)
+    assert answered_during_fetch == ["writer-a"]
+    assert slow == [AccountsUnavailable]
+
+
+@pytest.mark.parametrize("algorithm, key", [("none", None), ("HS256", "s" * 32)])
+def test_another_algorithm_fetches_nothing(endpoint, algorithm, key):
+    forged = jwt.encode(claims(f"{endpoint.url}/auth/v1"), key, algorithm=algorithm, headers={"kid": "made-up"})
+    with pytest.raises(NotSignedIn):
+        writer_of(forged)
+    assert endpoint.asked == []
