@@ -155,6 +155,9 @@ shown as unknown instead of guessed.
 Every embedding is stored with 1,024 numbers and the name of its model. Changing the embedding AI makes the
 story's pieces get embedded again in the background; until then, searching by words covers for them.
 
+When none of the writer's keys for that AI can embed, the next connected AI that can takes over and stays the choice.
+A short outage doesn't cause a switch, because the new AI has to read every story again.
+
 ## Known limits
 
 - Searching by meaning and Postgres full-text need an account. Signed out, everything else works.

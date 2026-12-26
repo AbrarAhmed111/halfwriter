@@ -1,9 +1,13 @@
+import { notify } from '@/components/ui/toast'
+import { desk } from '@/store/deskSlice'
 import { memory, type Indexing } from '@/store/memorySlice'
 import store from '@/store/store'
+import { aiOf, type AiId } from '@/utils/ais'
 import type { Project, Talk } from '@/utils/types'
 import { readThrough, remember, rememberTalk, stampOf, type Chunk } from './chunks'
 import { memoryCloud, type Known } from './cloud'
 import { embed, EmbedError, meaningModel } from './embed'
+import { embedderFor, embedders, nextEmbedder } from './embedders'
 
 /**
  * Keeps the account's Story Memory level with the stories, in the background. Only pieces that changed are sent,
@@ -71,9 +75,22 @@ async function level(project: Project, talks: Talk[] | undefined, user: string) 
 
 const say = (project: string, state: Indexing) => store.dispatch(memory.indexed({ project, state }))
 
-async function giveMeaning(user: string, signal: AbortSignal) {
-  const model = meaningModel()
-  if (!model) return
+const chosen = () => (meaningModel() ? embedderFor(store.getState().ais, store.getState().desk.prefs) : undefined)
+
+/** The next AI has shown that it can do it. It stays the one, or the story would be read again each time. */
+function takeOver(from: AiId, to: AiId) {
+  const { models } = store.getState().desk.prefs
+  store.dispatch(desk.prefsSet({ models: { ...models, embedding: to } }))
+  notify(`${aiOf(from).name} can’t search your story by meaning now. Using ${aiOf(to).name}.`)
+}
+
+/** `by` stands in for the AIs in `tried`, which couldn't do it. `why` is what stopped the first of them. */
+async function giveMeaning(
+  user: string, signal: AbortSignal, by = chosen(), tried: AiId[] = [], why?: string,
+): Promise<void> {
+  if (!by) return
+  const first = chosen()
+  const model = `${by}/${embedders[by]}`
   const cloud = memoryCloud(user)
   for (const [id, shelf] of shelves) {
     if (!shelf.project) continue
@@ -82,22 +99,30 @@ async function giveMeaning(user: string, signal: AbortSignal) {
     let done = chunks.length - wanting.length
     try {
       for (let i = 0; i < wanting.length; i += AT_ONCE) {
+        const now = chosen()
+        // The writer turned it off or picked another AI meanwhile.
+        if (now !== by && now !== first) return giveMeaning(user, signal)
         say(id, { done, total: chunks.length, busy: true })
         const some = wanting.slice(i, i + AT_ONCE)
-        const { vectors, model: by } = await embed(some.map(c => (c.title ? `${c.title}\n${c.body}` : c.body).slice(0, 8_000)), 'passage', signal)
+        const { vectors, model: made } = await embed(some.map(c => (c.title ? `${c.title}\n${c.body}` : c.body).slice(0, 8_000)), 'passage', signal, by)
         if (signal.aborted) return
-        await cloud.mean(id, by, some.map((c, n) => ({ id: c.id, stamp: c.stamp, embedding: vectors[n] })))
-        some.forEach(c => shelf.known.set(c.id, { stamp: c.stamp, by }))
+        if (tried.length && chosen() === first && first !== by) takeOver(tried[0], by)
+        await cloud.mean(id, made, some.map((c, n) => ({ id: c.id, stamp: c.stamp, embedding: vectors[n] })))
+        some.forEach(c => shelf.known.set(c.id, { stamp: c.stamp, by: made }))
         done += some.length
       }
       say(id, { done, total: chunks.length, busy: false })
     } catch (error) {
       if (signal.aborted) return
-      console.error('Search by meaning is not ready:', error)
-      say(id, {
-        done, total: chunks.length, busy: false,
-        problem: error instanceof EmbedError ? error.message : 'We couldn’t reach your account.',
-      })
+      const problem = why ?? (error instanceof EmbedError ? error.message : 'We couldn’t reach your account.')
+      if (error instanceof EmbedError && error.stuck) {
+        const { ais: mine, desk: at } = store.getState()
+        const next = nextEmbedder(mine, at.prefs, [...tried, by])
+        if (next) return giveMeaning(user, signal, next, [...tried, by], problem)
+      }
+      // The writer is told about the others, so only surprises belong here.
+      if (!(error instanceof EmbedError)) console.error('Search by meaning is not ready:', error)
+      say(id, { done, total: chunks.length, busy: false, problem })
       schedule(AGAIN)
       return
     }

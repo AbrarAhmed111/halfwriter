@@ -53,8 +53,9 @@ _BALANCE = re.compile(
 _DAILY = re.compile(r"per[ _-]?day|\btpd\b|\brpd\b|daily")
 _WRONG_KEY = re.compile(r"api[ _]key[ _](not valid|invalid)|(incorrect|invalid) (x-)?api[ -]key|unauthorized"
                         r"|authentication")
+# A key can be allowed to write but not to make vectors. OpenAI answers 401 to that, as if the key were wrong.
 _MODEL = re.compile(r"model_not_found|decommissioned|invalid model|not a valid model|model.*(does not exist|not found)"
-                    r"|not have access to (the )?model")
+                    r"|not have access to (the )?model|missing scopes")
 _FLAGGED = re.compile(r"moderation|flagged")
 _SERVER = re.compile(r"overloaded|internal server error|service unavailable")
 

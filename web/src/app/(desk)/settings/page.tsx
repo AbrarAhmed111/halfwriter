@@ -32,6 +32,7 @@ export default function SettingsPage() {
   const user = useUser()
   const mine = useStore(s => s.ais)
   const projects = useStore(s => s.library.projects)
+  const unread = useStore(s => Object.values(s.memory.indexing).find(i => i.problem)?.problem)
   const [resetting, setResetting] = useState(false)
   const [more, setMore] = useState(false)
   const set = (change: Partial<Prefs>) => app(desk.prefsSet(change))
@@ -122,6 +123,11 @@ export default function SettingsPage() {
                   if (meaning) void import('@/memory/keeper').then(k => k.tend(true))
                 }}
               />
+            )}
+            {user && prefs.meaning && unread && (
+              <p role="status" className="text-sm text-ink-2">
+                {unread}
+              </p>
             )}
           </div>
           <button

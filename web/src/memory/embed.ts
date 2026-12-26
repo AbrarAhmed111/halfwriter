@@ -1,8 +1,8 @@
 import { ais } from '@/store/aisSlice'
 import store from '@/store/store'
-import { routeFor, type Failure } from '@/utils/ais'
+import { routeFor, type AiId, type Failure } from '@/utils/ais'
 import { signInToken } from '@/utils/writer'
-import { embedderFor, embedders } from './embedders'
+import { embedderFor, embedders, embedProblem, isStuck } from './embedders'
 
 /** Null while searching by meaning is off, or no connected AI can do it. */
 export function meaningModel() {
@@ -12,14 +12,23 @@ export function meaningModel() {
   return id ? `${id}/${embedders[id]}` : null
 }
 
-export class EmbedError extends Error {}
+export class EmbedError extends Error {
+  constructor(
+    message: string,
+    /** This AI won't manage it soon, so another one should. */
+    readonly stuck = false,
+  ) {
+    super(message)
+  }
+}
 
 /** Vectors as the database takes them, one for each text. */
-export async function embed(texts: string[], purpose: 'query' | 'passage', signal: AbortSignal) {
+export async function embed(texts: string[], purpose: 'query' | 'passage', signal: AbortSignal, by?: AiId) {
   const { ais: mine, desk } = store.getState()
-  const id = embedderFor(mine, desk.prefs)
-  const ai = id && routeFor(mine, id, desk.prefs.localOnly).find(stop => stop.provider === id)
-  if (!ai) throw new EmbedError('Connect an AI that can search by meaning.')
+  const id = by ?? embedderFor(mine, desk.prefs)
+  if (!id) throw new EmbedError('Connect an AI that can search by meaning.')
+  const ai = routeFor(mine, id, desk.prefs.localOnly).find(stop => stop.provider === id)
+  if (!ai) throw new EmbedError(embedProblem(id, []), true)
   const token = ai.keys.some(key => 'sealed' in key) ? await signInToken(signal) : null
   const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/writer/embed`, {
     method: 'POST',
@@ -30,7 +39,7 @@ export async function embed(texts: string[], purpose: 'query' | 'passage', signa
   if (!response.ok) throw new EmbedError('We couldn’t reach HalfWriter’s server.')
   const reply: { model: string | null; vectors: number[][]; tokens: number; failures: Failure[] } = await response.json()
   reply.failures.forEach(f => store.dispatch(ais.keyFailed({ ...f, now: Date.now() })))
-  if (!reply.model) throw new EmbedError('None of your keys for this AI worked. Check them in Settings.')
+  if (!reply.model) throw new EmbedError(embedProblem(id, reply.failures), isStuck(reply.failures))
   return { model: reply.model, vectors: reply.vectors.map(v => `[${v.join()}]`), tokens: reply.tokens }
 }
 

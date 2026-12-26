@@ -491,6 +491,13 @@ async def test_vectors_with_a_saved_key_need_a_sign_in(provider, token, seal_key
     assert len((await embed(ai, token=token())).json()["vectors"]) == 2
 
 
+async def test_a_key_that_may_not_make_vectors_can_still_write(provider):
+    provider.answers = {"a": (401, {"error": {"message": "You have insufficient permissions for this operation. "
+                                                         "Missing scopes: model.request."}})}
+    [failure] = (await embed(ai("openai", "a"))).json()["failures"]
+    assert (failure["reason"], failure["state"]) == ("model_or_endpoint_not_found", "missing")
+
+
 async def test_vectors_that_are_too_long_are_not_cut(provider):
     provider.answers = {"a": 3072}
     reply = (await embed(ai("mistral", "a"))).json()
