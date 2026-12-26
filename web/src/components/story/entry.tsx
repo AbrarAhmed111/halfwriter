@@ -1,22 +1,31 @@
 'use client'
 
-import { ArrowLeft, Check, Ellipsis, Lock, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, Ellipsis, Lock, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Segmented } from '@/components/ui/bits'
+import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { cn, firstName, writtenChapters } from '@/utils/text'
-import type { Entity, Project } from '@/utils/types'
+import type { Entity, Project, Relationship } from '@/utils/types'
 import { ChapterStrip } from './chapter-strip'
 import { Chips, Editable } from './editable'
 import { Facts } from './facts'
+import { AddLine } from './parts'
 import { StateTrackChart } from './state-track'
 
 type Tab = 'about' | 'bonds' | 'journey' | 'knows'
+
+const inside = [
+  { id: 'past', label: 'Before the story', hint: 'What happened to them before page one?' },
+  { id: 'wants', label: 'What they want', hint: 'What drives them, and what are they afraid of?' },
+  { id: 'speech', label: 'How they talk', hint: 'Short sentences? Never answers a question?' },
+] as const
 
 /** One person, place or thing. The basics first, the rest a tap away. */
 export function Entry({
@@ -56,11 +65,11 @@ export function Entry({
   ]
   const tabs = [
     { id: 'about' as const, label: 'About' },
-    ...(bonds.length ? [{ id: 'bonds' as const, label: 'Relationships' }] : []),
+    ...(bonds.length || person ? [{ id: 'bonds' as const, label: 'Relationships' }] : []),
     ...(entity.arc || entity.tracks
       ? [{ id: 'journey' as const, label: 'Journey' }]
       : []),
-    ...(entity.knows || entity.unaware
+    ...(entity.knows || entity.unaware || person
       ? [{ id: 'knows' as const, label: `What ${first} knows` }]
       : []),
   ]
@@ -140,6 +149,7 @@ export function Entry({
           onSave={summary => set({ summary })}
           className="mt-5 text-lg"
         />
+        <AiMark made={entity.ai} named says="Noticed by" className="mt-2" />
         <div className="mt-4">
           <Chips
             items={entity.traits}
@@ -162,6 +172,24 @@ export function Entry({
 
         {tab === 'about' && (
           <>
+            {person && (
+              <Block title="Who they are inside">
+                <div className="space-y-4">
+                  {inside.map(f => (
+                    <div key={f.id}>
+                      <p className="text-sm font-semibold text-ink-2">{f.label}</p>
+                      <Editable
+                        label={f.label}
+                        placeholder={f.hint}
+                        value={entity[f.id] ?? ''}
+                        onSave={text => set({ [f.id]: text })}
+                        className="text-md"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Block>
+            )}
             <Block title="Things to remember">
               <Facts project={project} entity={entity.id} />
             </Block>
@@ -180,12 +208,19 @@ export function Entry({
         )}
 
         {tab === 'bonds' && (
+          <AddBond
+            first={first}
+            others={project.entities.filter(e => e.kind === 'character' && e.id !== entity.id)}
+            onAdd={bond => set({ relationships: [...(entity.relationships ?? []), bond] })}
+          />
+        )}
+        {tab === 'bonds' && (
           <ul className="-mx-3 mt-6">
             {bonds.map(b => {
               const other = project.entities.find(e => e.id === b.other)
               if (!other) return null
               return (
-                <li key={`${b.other}-${b.verb}-${b.mine}`}>
+                <li key={`${b.other}-${b.verb}-${b.mine}`} className="flex items-center">
                   <button
                     type="button"
                     onClick={() => onOpen(other.id)}
@@ -208,6 +243,14 @@ export function Entry({
                         : b.since}
                     </span>
                   </button>
+                  {b.mine && (
+                    <Remove
+                      label={`${b.verb} ${other.name}`}
+                      onClick={() =>
+                        set({ relationships: entity.relationships?.filter(r => !(r.to === b.to && r.verb === b.verb)) })
+                      }
+                    />
+                  )}
                 </li>
               )
             })}
@@ -277,11 +320,13 @@ export function Entry({
             <Known
               title={`${first} knows`}
               items={entity.knows ?? []}
+              onChange={knows => set({ knows })}
               icon={<Check className="text-good" />}
             />
             <Known
               title={`${first} doesn’t know`}
               items={entity.unaware ?? []}
+              onChange={unaware => set({ unaware })}
               icon={<Lock className="text-ink-3" />}
               note={`Your co-writer won’t let ${first} mention these.`}
             />
@@ -299,14 +344,72 @@ const Block = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 )
 
+const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <button
+    type="button"
+    aria-label={`Remove ${label}`}
+    onClick={onClick}
+    className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+  >
+    <X className="h-[18px] w-[18px]" />
+  </button>
+)
+
+function AddBond({
+  first,
+  others,
+  onAdd,
+}: {
+  first: string
+  others: Entity[]
+  onAdd: (bond: Relationship) => void
+}) {
+  const [verb, setVerb] = useState('')
+  const [to, setTo] = useState('')
+  if (!others.length) return <p className="mt-6 text-ink-2">Add someone else first.</p>
+  const other = to || others[0].id
+  return (
+    <form
+      className="mt-6 flex flex-wrap items-center gap-2"
+      onSubmit={e => {
+        e.preventDefault()
+        if (!verb.trim()) return
+        onAdd({ to: other, verb: verb.trim(), since: '' })
+        setVerb('')
+      }}
+    >
+      <span className="font-semibold">{first}</span>
+      <input
+        className="field min-w-0 flex-1 basis-40"
+        value={verb}
+        onChange={e => setVerb(e.target.value)}
+        placeholder="is in love with"
+        aria-label={`How does ${first} relate to them?`}
+      />
+      <select className="field w-44" aria-label="Who?" value={other} onChange={e => setTo(e.target.value)}>
+        {others.map(o => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+      <Button type="submit" disabled={!verb.trim()} className="h-11">
+        Add
+      </Button>
+    </form>
+  )
+}
+
 const Known = ({
   title,
   items,
   icon,
   note,
+  onChange,
 }: {
   title: string
   items: string[]
+  onChange: (items: string[]) => void
   icon: ReactNode
   note?: string
 }) => (
@@ -316,13 +419,15 @@ const Known = ({
       {items.map(i => (
         <li
           key={i}
-          className="flex gap-3 text-md [&_svg]:mt-1 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0"
+          className="flex gap-3 text-md [&>svg]:mt-1 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0"
         >
           {icon}
-          {i}
+          <span className="flex-1">{i}</span>
+          <Remove label={i} onClick={() => onChange(items.filter(x => x !== i))} />
         </li>
       ))}
     </ul>
+    <AddLine placeholder="Add something" onAdd={text => !items.includes(text) && onChange([...items, text])} />
     {note && <p className="mt-4 text-sm text-ink-3">{note}</p>}
   </section>
 )

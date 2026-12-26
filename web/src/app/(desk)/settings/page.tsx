@@ -2,18 +2,20 @@
 
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { AiOrder } from '@/components/settings/ai-order'
 import { AiRow } from '@/components/settings/ai-row'
 import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { Segmented, Switch } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
+import { embedderFor, embedders } from '@/memory/embedders'
 import { notifyDone } from '@/components/ui/toast'
 import { desk, type Prefs } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { useUser } from '@/lib/useUser'
-import { aiList, browserKeys, isConnected } from '@/utils/ais'
+import { type AiId, aiList, aiOf, browserKeys, rearranged, usableOf } from '@/utils/ais'
 import { cn, num } from '@/utils/text'
 
 const jobs: { id: keyof Prefs['models']; name: string }[] = [
@@ -33,7 +35,11 @@ export default function SettingsPage() {
   const [resetting, setResetting] = useState(false)
   const [more, setMore] = useState(false)
   const set = (change: Partial<Prefs>) => app(desk.prefsSet(change))
-  const usable = aiList.filter(a => isConnected(a.id, mine[a.id]) && (!prefs.localOnly || a.start))
+  // Whichever writes is always on top.
+  const order = [prefs.models.writing, ...prefs.order]
+  const usable = usableOf(mine, order, prefs.localOnly)
+  const off = usableOf(mine, order, false).filter(a => !usable.includes(a))
+  const meaner: AiId | undefined = embedderFor(mine, prefs)
   // When the chosen AI isn’t there, the first one that is does the job.
   const doing = (job: keyof Prefs['models']) =>
     (usable.find(a => a.id === prefs.models[job]) ?? usable[0])?.id
@@ -53,23 +59,28 @@ export default function SettingsPage() {
           lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer."
         >
           {user && <SaveKeys className="mb-6 rounded-lg bg-desk-soft p-5" />}
-          <ul className="-mx-3">
-            {aiList.map(a => (
-              <AiRow
-                key={a.id}
-                ai={a}
-                blocked={prefs.localOnly && !a.start}
-                inUse={doing('writing') === a.id}
-                onUse={() => {
-                  const before = prefs.models
-                  set({
-                    models: { writing: a.id, analysis: a.id, continuity: a.id, embedding: a.id },
-                  })
-                  notifyDone(`${a.name} is your co-writer now`, () => set({ models: before }))
-                }}
-              />
-            ))}
-          </ul>
+          <AiOrder
+            ids={usable.map(a => a.id)}
+            rest={[...new Set([...off, ...aiList])].filter(a => !usable.includes(a)).map(a => a.id)}
+            onOrder={next => set(rearranged(mine, prefs, next))}
+          >
+            {(id, grip) => {
+              const a = aiOf(id)
+              return (
+                <AiRow
+                  ai={a}
+                  grip={grip}
+                  blocked={prefs.localOnly && !a.start}
+                  inUse={doing('writing') === id}
+                  onUse={() => {
+                    const before = prefs.models
+                    set({ models: { ...before, writing: id, analysis: id, continuity: id } })
+                    notifyDone(`${a.name} is your co-writer now`, () => set({ models: before }))
+                  }}
+                />
+              )
+            }}
+          </AiOrder>
           <div className="mt-4 grid text-sm text-ink-3 [&>p]:[grid-area:1/1]">
             {/* Holds the space until it is known who is here, and when the text changes. */}
             <p aria-hidden className="invisible">
@@ -97,6 +108,21 @@ export default function SettingsPage() {
               on={prefs.localOnly}
               onChange={localOnly => set({ localOnly })}
             />
+            {user && (
+              <Switch
+                label="Search my story by meaning"
+                hint={
+                  meaner
+                    ? `Finds what you said in other words. ${aiOf(meaner).name} reads your story once, and again where you change it.`
+                    : 'Finds what you said in other words. Connect ChatGPT, Gemini, Mistral or Ollama to use it.'
+                }
+                on={prefs.meaning}
+                onChange={meaning => {
+                  set({ meaning })
+                  if (meaning) void import('@/memory/keeper').then(k => k.tend(true))
+                }}
+              />
+            )}
           </div>
           <button
             type="button"
@@ -130,6 +156,25 @@ export default function SettingsPage() {
                   </select>
                 </label>
               ))}
+              {user && prefs.meaning && meaner && (
+                <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                  <span className="font-medium">Searching by meaning</span>
+                  <select
+                    className="field w-52"
+                    value={meaner}
+                    onChange={e => {
+                      set({ models: { ...prefs.models, embedding: e.target.value } })
+                      void import('@/memory/keeper').then(k => k.tend(true))
+                    }}
+                  >
+                    {usable.filter(a => a.id in embedders).map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           )}
         </Section>

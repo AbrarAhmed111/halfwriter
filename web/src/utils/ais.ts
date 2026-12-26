@@ -4,6 +4,8 @@
  * along with each request.
  */
 
+import type { Prefs } from '@/store/deskSlice'
+
 export type AiId =
   | 'anthropic'
   | 'openai'
@@ -162,10 +164,52 @@ export interface RouteStop {
   keys: ({ id: string; resting: Record<string, number> } & ({ secret: string } | { sealed: string }))[]
 }
 
+/** Every AI, the ones named first and the others after them as they are listed here. */
+const inOrder = (order: string[]) =>
+  [...new Set([...order, ...aiList.map(a => a.id)])].flatMap(id => aiList.find(a => a.id === id) ?? [])
+
+/** The AIs that can be asked, in the order to ask them. */
+export const usableOf = (ais: Ais, order: string[], localOnly: boolean) =>
+  inOrder(order).filter(a => isConnected(a.id, ais[a.id]) && (!localOnly || a.start))
+
+/**
+ * What to save once the usable AIs stand in this order. Jobs done by the one on top go to the
+ * new one there, and jobs the writer gave to another AI stay with it.
+ */
+export function rearranged(
+  ais: Ais,
+  { models, order, localOnly }: Pick<Prefs, 'models' | 'order' | 'localOnly'>,
+  next: AiId[],
+): Pick<Prefs, 'models' | 'order'> {
+  const all = [models.writing, ...order]
+  const before = usableOf(ais, all, localOnly).map(a => a.id)
+  const connected = usableOf(ais, all, false).map(a => a.id)
+  // AIs that are off for now keep their places between the others.
+  const queue = [...next]
+  const jobFor = (ai: string) =>
+    ai === before[0] || !connected.some(id => id === ai) ? next[0] : ai
+  return {
+    order: connected.map(id => (before.includes(id) ? queue.shift()! : id)),
+    models: {
+      // Searching by meaning stays put, because another AI would have to read every story again.
+      ...models,
+      writing: jobFor(models.writing),
+      analysis: jobFor(models.analysis),
+      continuity: jobFor(models.continuity),
+    },
+  }
+}
+
 /** The AIs to try, in order, with the keys the server may use for this request. */
-export function routeFor(ais: Ais, first: string, localOnly: boolean, now = Date.now()): RouteStop[] {
-  const usable = aiList.filter(a => isConnected(a.id, ais[a.id]) && (!localOnly || a.start))
-  return [...usable.filter(a => a.id === first), ...usable.filter(a => a.id !== first)]
+export function routeFor(
+  ais: Ais,
+  first: string,
+  localOnly: boolean,
+  now = Date.now(),
+  /** Who takes over from the first. */
+  order: string[] = [],
+): RouteStop[] {
+  return usableOf(ais, [first, ...order], localOnly)
     .map(a => {
       const access = ais[a.id]!
       return {
@@ -195,6 +239,9 @@ export interface Used {
   key: string
   model: string
 }
+
+/** Which AI made something. */
+export type Made = Pick<Used, 'provider' | 'model'>
 
 /** A key, model or AI that didn’t work, as the server reports it. */
 export interface Failure extends Used {

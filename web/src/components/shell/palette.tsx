@@ -168,10 +168,13 @@ function Finder({
       ;[
         ['Write', 'write'],
         ['People', 'bible'],
+        ['Plan', 'plan'],
+        ['Talk', 'talk'],
         ['Timeline', 'timeline'],
         ['Plot', 'threads'],
         ['Check', 'continuity'],
         ['Style', 'voice'],
+        ['Memory', 'memory'],
         ['Older versions', 'history'],
         ['Download', 'export'],
       ].forEach(([label, slug]) => {

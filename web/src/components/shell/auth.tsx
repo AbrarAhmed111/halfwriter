@@ -1,6 +1,5 @@
 'use client'
 
-import { LoaderCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -189,11 +188,9 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
                 step === 'done' && 'bg-good text-paper disabled:opacity-100',
                 !loaded && 'disabled:opacity-100',
               )}
+              busy={step === 'busy'}
               disabled={!loaded || step !== 'action'}
             >
-              {step === 'busy' && (
-                <LoaderCircle className="h-[18px] w-[18px] animate-spin" />
-              )}
               {step === 'done' && <Tick className="h-5 w-5" />}
               {text[step === 'google' ? 'action' : step]}
             </Button>
@@ -201,14 +198,11 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
           <Button
             size="lg"
             className="mt-3 w-full"
+            busy={step === 'google'}
             disabled={step !== 'action'}
             onClick={google}
           >
-            {step === 'google' ? (
-              <LoaderCircle className="h-[18px] w-[18px] animate-spin" />
-            ) : (
-              <GoogleIcon />
-            )}
+            {step !== 'google' && <GoogleIcon />}
             Continue with Google
           </Button>
           <p className="mt-6 border-t border-line pt-6 text-ink-2">
@@ -323,8 +317,7 @@ function CheckEmail({
         </p>
       )}
       <div className="mt-7 flex flex-wrap gap-2">
-        <Button look="primary" size="lg" disabled={busy} onClick={resend}>
-          {busy && <LoaderCircle className="h-[18px] w-[18px] animate-spin" />}
+        <Button look="primary" size="lg" busy={busy} onClick={resend}>
           Send a new link
         </Button>
         <Button look="quiet" size="lg" onClick={onBack}>

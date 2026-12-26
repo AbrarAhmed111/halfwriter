@@ -9,12 +9,15 @@ import type { Project } from '@/utils/types'
 const tabs = [
   { id: 'people', label: 'People', path: 'bible' },
   { id: 'world', label: 'World', path: 'bible?view=world' },
+  { id: 'plan', label: 'Plan', path: 'plan' },
+  { id: 'talk', label: 'Talk', path: 'talk' },
   { id: 'timeline', label: 'Timeline', path: 'timeline' },
   { id: 'plot', label: 'Plot', path: 'threads' },
   { id: 'style', label: 'Style', path: 'voice' },
+  { id: 'memory', label: 'Memory', path: 'memory' },
 ] as const
 
-/** Everything the story knows about itself, behind one heading and five tabs. */
+/** Everything the story knows about itself, behind one heading and a row of tabs. */
 export function StoryPage({
   project,
   tab,

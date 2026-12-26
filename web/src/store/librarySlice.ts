@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { emptyProject, seedProjects } from '@/data'
+import type { Made } from '@/utils/ais'
 import { countWords, toPlain, uid } from '@/utils/text'
 import { learn, type Find } from '@/utils/learn'
 import type {
@@ -10,6 +11,7 @@ import type {
   FactStatus,
   Intent,
   IssueStatus,
+  Plan,
   Project,
   Scene,
   Snapshot,
@@ -91,16 +93,16 @@ const librarySlice = createSlice({
       state.projects[action.payload.id] = action.payload
     },
     /** What the co-writer noticed in a story that is already open. The writer's own words win. */
-    learned(state, { payload }: In<{ finds: Find[]; dropped: string[] }>) {
+    learned(state, { payload }: In<{ finds: Find[]; dropped: string[]; ai?: Made }>) {
       const project = state.projects[payload.project]
-      if (project) learn(project, payload.finds, { dropped: payload.dropped, mine: true })
+      if (project) learn(project, payload.finds, { dropped: payload.dropped, mine: true, ai: payload.ai })
     },
     projectRemoved(state, action: PayloadAction<string>) {
       delete state.projects[action.payload]
     },
     projectEdited(
       state,
-      { payload }: In<{ change: Partial<Pick<Project, 'title' | 'target' | 'dailyGoal' | 'current'>> }>,
+      { payload }: In<{ change: Partial<Pick<Project, 'title' | 'target' | 'dailyGoal' | 'current' | 'overview'>> }>,
     ) {
       Object.assign(state.projects[payload.project], payload.change)
     },
@@ -166,7 +168,7 @@ const librarySlice = createSlice({
     },
     chapterEdited(
       state,
-      { payload }: In<{ chapter: string; change: Partial<Pick<Chapter, 'title' | 'archived' | 'goal'>> }>,
+      { payload }: In<{ chapter: string; change: Partial<Pick<Chapter, 'title' | 'archived' | 'goal' | 'summary' | 'summaryOf'>> }>,
     ) {
       const project = state.projects[payload.project]
       const found = findChapter(project, payload.chapter)
@@ -228,13 +230,14 @@ const librarySlice = createSlice({
 
     snapshotTaken(
       state,
-      { payload }: In<{ scene: string; label: string; by: Snapshot['by']; html: string }>,
+      { payload }: In<{ scene: string; label: string; by: Snapshot['by']; ai?: Snapshot['ai']; html: string }>,
     ) {
       state.projects[payload.project].snapshots.unshift({
         id: uid('snap'),
         scene: payload.scene,
         label: payload.label,
         by: payload.by,
+        ...(payload.ai && { ai: payload.ai }),
         html: payload.html,
         at: Date.now(),
       })
@@ -255,14 +258,30 @@ const librarySlice = createSlice({
       project.rules = project.rules.filter(r => r.id !== payload.id)
     },
     intentPut(state, { payload }: In<{ intent: Intent }>) {
-      state.projects[payload.project].intents.push(payload.intent)
+      const { intents } = state.projects[payload.project]
+      const index = intents.findIndex(i => i.id === payload.intent.id)
+      if (index >= 0) intents[index] = payload.intent
+      else intents.push(payload.intent)
     },
     intentRemoved(state, { payload }: In<{ id: string }>) {
       const project = state.projects[payload.project]
       project.intents = project.intents.filter(i => i.id !== payload.id)
     },
+    planPut(state, { payload }: In<{ plan: Plan }>) {
+      const plans = (state.projects[payload.project].plans ??= [])
+      const index = plans.findIndex(p => p.id === payload.plan.id)
+      if (index >= 0) plans[index] = payload.plan
+      else plans.push(payload.plan)
+    },
+    planRemoved(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      project.plans = project.plans?.filter(p => p.id !== payload.id)
+    },
     decisionPut(state, { payload }: In<{ decision: Decision }>) {
-      state.projects[payload.project].decisions.unshift(payload.decision)
+      const { decisions } = state.projects[payload.project]
+      const index = decisions.findIndex(d => d.id === payload.decision.id)
+      if (index >= 0) decisions[index] = payload.decision
+      else decisions.unshift(payload.decision)
     },
     decisionRemoved(state, { payload }: In<{ id: string }>) {
       const project = state.projects[payload.project]

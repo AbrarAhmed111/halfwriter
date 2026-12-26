@@ -12,9 +12,9 @@ import logging
 import time
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Dict, List, Optional, Union
+from typing import AsyncIterator, Callable, Dict, List, Optional, Union
 
-from .adapters import stream_completion
+from .adapters import System, stream_completion
 from .deployment import ProviderDeployment
 from .error_classifier import ErrorClassifier, InvalidOutputError
 from .status import ProviderStatusEvent
@@ -60,6 +60,15 @@ class Finished:
     cut: bool
 
 
+@dataclass
+class Ask:
+    """One request, written for the model that will read it."""
+    system: System
+    messages: List[Dict[str, str]]
+    max_tokens: Optional[int] = None
+    effort: Optional[str] = None
+
+
 Event = Union[Failed, Using, TextDelta, Restart, Finished]
 
 
@@ -95,15 +104,18 @@ class LLMGateway:
 
     async def stream(
         self,
-        system: str,
-        messages: List[Dict[str, str]],
+        system: System = "",
+        messages: Optional[List[Dict[str, str]]] = None,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        ask_for: Optional[Callable[[ProviderDeployment], Ask]] = None,
     ) -> AsyncIterator[Event]:
         """
         Streams one answer with automatic fallback. Raises GatewayUnavailableError when every
-        deployment has failed.
+        deployment has failed. `ask_for` writes the request anew for each deployment, because a
+        backup model may read far less than the one it stands in for.
         """
+        same = Ask(system, messages or [], max_tokens)
         queue = self._queue()
         attempts = 0
         while queue and (self.max_attempts is None or attempts < self.max_attempts):
@@ -113,9 +125,11 @@ class LLMGateway:
             usage: Dict[str, int] = {}
             cut = False
             began = time.monotonic()
+            ask = ask_for(deployment) if ask_for else same
             try:
                 async with aclosing(stream_completion(
-                    deployment, system, messages, temperature, max_tokens, deployment.timeout or self.timeout
+                    deployment, ask.system, ask.messages, temperature, ask.max_tokens,
+                    deployment.timeout or self.timeout, ask.effort
                 )) as chunks:
                     async for chunk in chunks:
                         usage = chunk.usage or usage

@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Empty } from '@/components/ui/bits'
 import { burst } from '@/components/ui/burst'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -137,6 +138,7 @@ function Question({
         <span className="min-w-0 flex-1">
           <span className={cn('block text-md font-semibold', done && 'text-ink-2')}>
             {thread.name}
+            <AiMark made={thread.ai} className="ml-2 align-[-0.15em]" />
           </span>
           <span className="mt-0.5 block text-ink-2">{thread.question}</span>
           {quiet > 0 && (

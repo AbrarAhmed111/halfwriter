@@ -15,6 +15,7 @@ export const actions = [
   { id: 'emotion', label: 'Add feeling' },
   { id: 'show', label: 'Show, don’t tell' },
   { id: 'dialogue', label: 'Better dialogue' },
+  { id: 'polish', label: 'Fix grammar' },
 ] as const
 
 export type ActionId = (typeof actions)[number]['id'] | 'ask'
@@ -228,6 +229,7 @@ export function revise(action: ActionId, text: string, attempt: number) {
   if (known && options) {
     return text.replace(known.line, options[attempt % options.length])
   }
+  if (action === 'polish') return text.trim()
   if (action === 'shorten') {
     const short = tighten(text)
     if (short !== text.trim()) return capital(short)

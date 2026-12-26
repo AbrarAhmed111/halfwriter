@@ -1,6 +1,6 @@
-import { findPassages } from '@/utils/cowriter'
-import type { Fact, Project, Scene } from '@/utils/types'
-import { chaptersOf, countWords, locate, toParagraphs, toPlain } from '@/utils/text'
+import { namedIn, profile, remember } from '@/memory/chunks'
+import type { Decision, Entity, Fact, Overview, Project, Scene } from '@/utils/types'
+import { chaptersOf, countWords, locate, plansOf, toPlain } from '@/utils/text'
 
 export interface Piece {
   id: string
@@ -12,25 +12,53 @@ export interface Piece {
 }
 
 /** The writer can turn this off too, but it depends on the question, so it has no text yet. */
-const PASSAGES = 'passages'
-/** Below this many words, a question gets the whole story to work from. */
-const WHOLE = 8_000
+export const PASSAGES = 'passages'
 
-const words = (text: string) => text.split(/(?<=\s)(?=\S)/)
-const lastWords = (text: string, n: number) => (n > 0 ? words(text).slice(-n).join('') : '')
-const firstWords = (text: string, n: number) => words(text).slice(0, n).join('')
-const list = (items: (string | false | undefined)[]) =>
+export const words = (text: string) => text.split(/(?<=\s)(?=\S)/)
+export const lastWords = (text: string, n: number) => (n > 0 ? words(text).slice(-n).join('') : '')
+export const firstWords = (text: string, n: number) => words(text).slice(0, n).join('')
+export const list = (items: (string | false | undefined)[]) =>
   items
     .filter(Boolean)
     .map(item => `- ${item}`)
     .join('\n')
 
 /** Scenes carry their id, so an answer can say where it found something. */
-const labelled = (project: Project, scene: Scene, text: string) =>
+export const labelled = (project: Project, scene: Scene, text: string) =>
   `[${scene.id}] Chapter ${locate(project, scene.id)?.chapterNo}, “${scene.title}”\n${text}`
 
 const known = (facts: Fact[]) =>
   facts.filter(f => f.status === 'canon').map(f => `${f.text} [${f.scene}]`)
+
+/** Everything the story notes say about someone or something. */
+const about = (project: Project, e: Entity) =>
+  [profile(e), list(known(project.facts.filter(f => f.entity === e.id)))].filter(Boolean).join('\n')
+
+const names = (e: Entity, text: string) => namedIn([e], text).length > 0
+
+/** The author's plan, with each event placed before or after the chapter being written. */
+function planText(project: Project, chapterNo: number) {
+  const when = (chapter?: number) =>
+    !chapter
+      ? 'Some time'
+      : `Chapter ${chapter} (${chapter > chapterNo ? 'still to come' : chapter < chapterNo ? 'earlier' : 'this chapter'})`
+  return list(
+    plansOf(project).map(
+      p => p.status !== 'rejected' && `${when(p.chapter)}: ${p.text}${p.status === 'proposed' ? ' (only an idea so far)' : ''}`,
+    ),
+  )
+}
+
+const OVERVIEW: [keyof Overview, string][] = [
+  ['premise', 'What it’s about'],
+  ['themes', 'Themes'],
+  ['conflicts', 'Main conflicts'],
+  ['direction', 'Where it’s going'],
+]
+
+/** A decision, saying so when it is no more than an idea. */
+export const decided = (d: Decision) =>
+  `${d.text}${d.reason ? ` (${d.reason})` : ''}${d.status === 'proposed' ? ' (only an idea so far)' : ''}`
 
 /** What the co-writer is sent for this scene, largest groups last. */
 export function contextFor(
@@ -61,9 +89,17 @@ export function contextFor(
       style.dialogue && `Dialogue: ${style.dialogue}`,
       style.description && `Description: ${style.description}`,
       style.exposition && `Exposition: ${style.exposition}`,
-      style.sentence > 0 && `Average sentence: ${style.sentence} words`,
+      style.sentence > 0 && `Sentences: ${style.sentence < 34 ? 'short' : style.sentence < 67 ? 'medium' : 'long'}`,
       style.sample && `Sounds like this: ${style.sample}`,
     ]),
+  })
+  const { overview } = project
+  add({
+    id: 'overview',
+    group: 'Your rules',
+    name: 'The whole story',
+    detail: 'What it’s about and where it’s going',
+    text: list(OVERVIEW.map(([key, label]) => overview?.[key]?.trim() && `${label}: ${overview[key]}`)),
   })
   const rules = project.rules.filter(r => r.on)
   add({
@@ -81,6 +117,21 @@ export function contextFor(
     detail: `${intents.length} it won’t give away`,
     text: list(intents.map(i => i.text)),
   })
+  const decisions = project.decisions.filter(d => d.status !== 'rejected')
+  add({
+    id: 'decisions',
+    group: 'Your rules',
+    name: 'Already decided',
+    detail: `${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'}`,
+    text: list(decisions.map(decided)),
+  })
+  add({
+    id: 'plan',
+    group: 'Your rules',
+    name: 'Your plan',
+    detail: 'What is still to come. It won’t give this away',
+    text: planText(project, chapterNo),
+  })
 
   const cast = project.entities.filter(e => scene.who.includes(e.id))
   cast.forEach(e =>
@@ -89,24 +140,28 @@ export function contextFor(
       group: 'People and places',
       name: e.name,
       detail: e.mood ?? e.role,
-      text: list([
-        e.role,
-        e.summary,
-        e.traits.length > 0 && `Traits: ${e.traits.join(', ')}`,
-        e.mood && `Mood now: ${e.mood}`,
-        ...(e.knows ?? []).map(k => `Knows: ${k}`),
-        ...(e.unaware ?? []).map(k => `Doesn’t know: ${k}`),
-        ...known(project.facts.filter(f => f.entity === e.id)),
-      ]),
+      text: about(project, e),
     }),
   )
   const place = project.entities.find(e => e.kind === 'location' && e.name === scene.place)
   if (place)
-    add({ id: 'place', group: 'People and places', name: place.name, detail: place.role, text: place.summary })
+    add({ id: 'place', group: 'People and places', name: place.name, detail: place.role, text: about(project, place) })
+  // The rules of a world hold everywhere. The rest matters where it is named.
+  const told = chapter.scenes
+    .slice(0, sceneNo)
+    .map(s => toPlain(s.html))
+    .join('\n')
   project.entities
-    .filter(e => ['item', 'lore'].includes(e.kind) && e.appears.includes(chapterNo))
+    .filter(e => e.kind !== 'character' && e !== place)
+    .filter(e => e.kind === 'lore' || (e.kind === 'item' && e.appears.includes(chapterNo)) || names(e, told))
     .forEach(e =>
-      add({ id: `lore-${e.id}`, group: 'People and places', name: e.name, detail: e.role, text: e.summary }),
+      add({
+        id: `lore-${e.id}`,
+        group: 'People and places',
+        name: e.name,
+        detail: e.role,
+        text: about(project, e),
+      }),
     )
 
   const past = chapters.slice(0, chapterNo - 1).filter(c => c.summary)
@@ -128,8 +183,8 @@ export function contextFor(
   pieces.push({
     id: PASSAGES,
     group: 'Story so far',
-    name: 'Parts that match your question',
-    detail: 'Only when you ask in chat',
+    name: 'Earlier parts that matter here',
+    detail: 'Looked up each time, to fit what you’re doing',
     text: '',
   })
 
@@ -167,79 +222,22 @@ export function contextFor(
   return pieces
 }
 
-/** Everything the co-writer may read for this scene, as one text. Leaves out what the writer turned off. */
-export function contextText(
-  project: Project,
-  sceneId: string,
-  reach: number,
-  off: string[],
-  page?: { before: string; after: string },
-) {
-  const pieces = contextFor(project, sceneId, reach, page?.before).filter(
-    p => p.text && !off.includes(p.id),
-  )
-  const after = off.includes('now') ? '' : firstWords(page?.after.trim() ?? '', 300)
-  return [
-    `# ${project.title}${project.genre ? ` (${project.genre})` : ''}`,
-    ...pieces.map(p => `## ${p.name}\n${p.text}`),
-    after && `## What comes after the new lines\n${after}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-}
+/** Notes an answer can point at, by the label they were sent under. */
+const hasNote = (project: Project, id: string) => remember(project).chunks.some(c => c.source === id && c.kind !== 'prose')
 
-/** What a question needs beyond the open scene: the whole story when it is short, else what matches. */
-export function passagesFor(
-  project: Project,
-  question: string,
-  sceneId: string,
-  reach: number,
-  off: string[],
-) {
-  if (off.includes(PASSAGES)) return ''
-  const at = locate(project, sceneId)
-  const chapters = chaptersOf(project)
-  const scenes = chapters.flatMap(c => c.scenes)
-  const skip = new Set<string>()
-  if (at) {
-    if (off.includes('now') || countWords(toPlain(at.scene.html)) <= reach) skip.add(sceneId)
-    if (off.includes('before'))
-      at.chapter.scenes.slice(0, at.sceneNo - 1).forEach(s => skip.add(s.id))
-  }
-  const total = scenes.reduce((sum, s) => sum + countWords(toPlain(s.html)), 0)
-  const found = new Map<string, string[]>()
-  if (total <= WHOLE) scenes.forEach(s => found.set(s.id, toParagraphs(s.html)))
-  else
-    findPassages(project, question, 60)
-      .filter(p => !skip.has(p.scene))
-      .slice(0, 16)
-      .forEach(p => found.set(p.scene, [...(found.get(p.scene) ?? []), p.paragraph]))
-
-  const later = off.includes('summaries') ? [] : chapters.slice(at ? at.chapterNo - 1 : 0)
-  const first = chapters.length - later.length
-  const summaries = list(later.map((c, i) => c.summary && `Chapter ${first + i + 1}: ${c.summary}`))
-  const passages = scenes
-    .filter(s => !skip.has(s.id) && found.get(s.id)?.length)
-    .map(s => labelled(project, s, found.get(s.id)!.join('\n\n')))
-  return [
-    summaries && `## This chapter and later\n${summaries}`,
-    passages.length > 0 && `## Parts of the story that may help\n${passages.join('\n\n')}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-}
-
-/** Takes the scene labels out of an answer and returns them on their own. */
+/** Takes the labels out of an answer: scenes to open, and notes it rests on. */
 export function takeCites(answer: string, project: Project) {
   const cites = new Set<string>()
+  const refs = new Set<string>()
   const text = answer
     .replace(/\s*\[([\w-]+(?:[,;]\s*[\w-]+)*)\]/g, (whole, inside: string) => {
       const ids = inside.split(/[,;]\s*/)
-      if (!ids.every(id => locate(project, id))) return whole
-      ids.forEach(id => cites.add(id))
+      const scenes = ids.map(id => Boolean(locate(project, id)))
+      if (!ids.every((id, i) => scenes[i] || hasNote(project, id))) return whole
+      ids.forEach((id, i) => (scenes[i] ? cites : refs).add(id))
       return ''
     })
     // A label still on its way in.
     .replace(/\s*\[[\w-]*$/, '')
-  return { text, cites: [...cites] }
+  return { text, cites: [...cites], ...(refs.size && { refs: [...refs] }) }
 }

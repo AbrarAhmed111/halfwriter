@@ -2,12 +2,14 @@ import { combineReducers, configureStore } from '@reduxjs/toolkit'
 import aisReducer from './aisSlice'
 import deskReducer from './deskSlice'
 import libraryReducer from './librarySlice'
+import memoryReducer from './memorySlice'
 import sampleReducer from './sample/SampleSlice'
 
 const rootReducer = combineReducers({
   library: libraryReducer,
   desk: deskReducer,
   ais: aisReducer,
+  memory: memoryReducer,
   sampleData: sampleReducer,
 })
 

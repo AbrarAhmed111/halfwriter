@@ -1,3 +1,5 @@
+import type { Made } from './ais'
+
 export type SceneStatus = 'outline' | 'drafting' | 'done'
 
 export interface Scene {
@@ -17,6 +19,8 @@ export interface Chapter {
   id: string
   title: string
   summary: string
+  /** Stamp of the text the summary was made from, to notice when the chapter has moved on. */
+  summaryOf?: string
   goal: number
   archived?: boolean
   scenes: Scene[]
@@ -48,6 +52,12 @@ export interface Entity {
   aliases: string[]
   role: string
   summary: string
+  /** What happened to them before the story starts. */
+  past?: string
+  /** What drives them. */
+  wants?: string
+  /** How they talk. */
+  speech?: string
   traits: string[]
   /** Chapter numbers this entity appears in. */
   appears: number[]
@@ -58,6 +68,8 @@ export interface Entity {
   unaware?: string[]
   arc?: { stage: string; chapter: number; text: string }[]
   relationships?: Relationship[]
+  /** The AI that noticed it, when one did. */
+  ai?: Made
 }
 
 export type FactStatus = 'canon' | 'proposed' | 'draft' | 'conflict' | 'retconned'
@@ -111,6 +123,8 @@ export interface Thread {
   beats: { chapter: number; text: string }[]
   payoff?: number
   note: string
+  /** The AI that noticed it, when one did. */
+  ai?: Made
 }
 
 export interface StoryEvent {
@@ -124,6 +138,8 @@ export interface StoryEvent {
   chapter: number
   who: string[]
   place: string
+  /** The AI that noticed it, when one did. */
+  ai?: Made
 }
 
 export interface Snapshot {
@@ -132,6 +148,8 @@ export interface Snapshot {
   at: number
   label: string
   by: 'you' | 'ai'
+  /** Which AI, when that is known. */
+  ai?: Made
   html: string
 }
 
@@ -148,11 +166,47 @@ export interface Intent {
   about: string
 }
 
+export type PlanKind = 'event' | 'death' | 'twist' | 'secret' | 'foreshadowing' | 'outline'
+
+/** How sure the author is. Left out means confirmed. */
+export type Standing = 'confirmed' | 'proposed' | 'rejected'
+
+/** Someone in the story who knows about it, from this chapter on. Without a chapter, from the start. */
+export interface Knower {
+  who: string
+  from?: number
+}
+
+/** Something the author means to happen, or knows and keeps back. Without a chapter, it has no set time yet. */
+export interface Plan {
+  id: string
+  text: string
+  chapter?: number
+  kind?: PlanKind
+  status?: Standing
+  /** Ids of the entries it is about. */
+  who?: string[]
+  /** The first chapter in which readers may learn it. 0 is never. Left out, it comes out when it happens. */
+  reveal?: number
+  knows?: Knower[]
+  why?: string
+}
+
 export interface Decision {
   id: string
   text: string
   reason: string
   date: string
+  status?: Standing
+}
+
+/** The whole story in the author's own words. */
+export interface Overview {
+  premise?: string
+  themes?: string
+  conflicts?: string
+  direction?: string
+  ending?: string
 }
 
 export interface StyleBible {
@@ -194,6 +248,9 @@ export interface Project {
   rules: Rule[]
   intents: Intent[]
   decisions: Decision[]
+  /** Older stories have none of these two. */
+  overview?: Overview
+  plans?: Plan[]
 }
 
 export interface Answer {
@@ -208,4 +265,34 @@ export interface Message {
   cites: string[]
   /** No answer came. The text says why. */
   failed?: boolean
+  /** The AI that answered. Ready-made answers have none. */
+  ai?: Made
+  /** Entries, plans and decisions the answer drew on. */
+  refs?: string[]
+  /** What it suggested remembering. Nothing here counts until the author says so. */
+  notes?: Note[]
+}
+
+/** Something a conversation came up with, waiting for the author. */
+export interface Note {
+  id: string
+  kind: PlanKind | 'decision' | 'person' | 'place' | 'rule'
+  status: Standing
+  text: string
+  /** Names, because the story may not know them yet. */
+  who: string[]
+  chapter?: number
+  reveal?: number
+  knows: string[]
+  why: string
+  /** What the author did with it. */
+  settled?: 'kept' | 'dropped'
+}
+
+/** A saved conversation about a story. */
+export interface Talk {
+  id: string
+  title: string
+  messages: Message[]
+  at: number
 }

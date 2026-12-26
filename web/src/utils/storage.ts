@@ -6,6 +6,9 @@ export const AIS_KEY = 'halfwriter-ais-v1'
 /** An account's stories, kept here too so a lost connection loses nothing. */
 export const accountKey = (user: string) => `halfwriter-account-${user}`
 
+/** Planning conversations: an account's, or the ones held while signed out. */
+export const talksKey = (user: string | null) => (user ? `halfwriter-talks-${user}` : 'halfwriter-talks')
+
 /** Stories the writer chose to leave in this browser when signing in. */
 export const LEFT_KEY = 'halfwriter-left-here'
 

@@ -3,44 +3,29 @@
 import { ArrowUp, Ellipsis, Eraser, Eye, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
+import { AiMark } from '@/components/ui/ai-mark'
 import { LinkButton } from '@/components/ui/button'
 import { Dialog, Menu } from '@/components/ui/overlay'
 import { desk } from '@/store/deskSlice'
 import { useApp, useStore } from '@/store/hooks'
 import store from '@/store/store'
 import { answer, clip, suggestions } from '@/utils/cowriter'
-import { cn, locate, projectWords, type Place, uid } from '@/utils/text'
+import { cn, projectWords, toPlain, type Place, uid } from '@/utils/text'
 import type { Message, Project } from '@/utils/types'
 import { compose, WriterError } from '@/utils/writer'
-import { contextText, passagesFor, takeCites } from './context'
+import { bring } from '@/memory/bring'
+import { Refs } from '@/components/story/refs'
+import { takeCites } from './context'
+import { chapters, historyOf } from './history'
 import { Reads } from './reads'
 import { SidePanel } from './side-panel'
 
 const none: Message[] = []
 
-/** What was asked and answered so far, for a follow-up question to build on. */
-const historyOf = (chat: Message[]) =>
-  chat
-    .flatMap((question, i) => {
-      const reply = chat[i + 1]
-      if (question.from !== 'you' || reply?.from !== 'ai' || reply.failed) return []
-      const [content, said] = [question, reply].map(m => m.text.join('\n').trim().slice(0, 20_000))
-      if (!said) return []
-      return [
-        { role: 'user' as const, content },
-        { role: 'assistant' as const, content: said },
-      ]
-    })
-    .slice(-20)
-
-/** One chip a chapter, however many of its scenes the answer drew on. */
-const chapters = (project: Project, scenes: string[]) => {
-  const seen = new Set<string | undefined>()
-  return scenes.filter(s => {
-    const id = locate(project, s)?.chapter.id
-    return seen.has(id) ? false : seen.add(id)
-  })
-}
+/** Asked about a quote or about the open scene, this looks for what doesn't fit the story. */
+const CHECK = 'Does this fit the rest of my story?'
+/** The same question in other words. It gets a careful check of the page, not a chat about it. */
+const CHECKS = /^does (?:this|the)(?: (scene|chapter|passage|page))? (?:fit|match|agree)(?: with)? the rest of (?:my|the) (?:story|book)\??$/i
 
 export function ChatPanel({
   project,
@@ -93,7 +78,7 @@ export function ChatPanel({
       run.current?.abort()
       follow.current = true
       setText('')
-      const { quoted: quote, chats, prefs } = store.getState().desk
+      const { quoted: quote, chats } = store.getState().desk
       const history = historyOf(chats[project.id] ?? none)
       const said = (message: Message) =>
         app(desk.said({ project: project.id, message }))
@@ -105,45 +90,47 @@ export function ChatPanel({
       })
       app(desk.quotedSet(''))
       const about = quote ? `${q} ${quote}` : q
-      const { reach, contextOff } = prefs
-      const context = [
-        contextText(project, place.scene.id, reach, contextOff),
-        passagesFor(project, about, place.scene.id, reach, contextOff),
-      ].join('\n\n')
       const id = uid('msg')
-      const reply = (text: string, cites: string[] = [], failed?: boolean) =>
-        said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, failed })
+      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'refs'>) =>
+        said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, ...more })
       const control = new AbortController()
       run.current = control
       setBusy(true)
       reply('')
       try {
         const made = await compose(
-          {
-            task: 'chat',
-            text: quote ? `About “${quote}”: ${q}` : q,
-            context,
-            history,
+          async () => {
+            const scene = place.scene.id
+            const check = q.match(CHECKS)
+            const passage = quote || (check?.[1]?.toLowerCase() === 'chapter' ? place.chapter.scenes : [place.scene]).map(s => toPlain(s.html)).join('\n').trim()
+            if (check && passage)
+              return {
+                task: 'check',
+                text: passage.slice(0, 60_000),
+                read: await bring(project, { job: 'check', scene, text: passage }),
+              }
+            const read = await bring(project, { job: 'chat', scene, text: about })
+            return { task: 'chat', text: quote ? `About “${quote}”: ${q}` : q, read, history }
           },
           {
             project: project.id,
             sample: () => answer(project, about).text.join('\n'),
-            onText: soFar => reply(takeCites(soFar, project).text),
+            onText: (soFar, ai) => reply(takeCites(soFar, project).text, [], { ai }),
             signal: control.signal,
             pace: 0.7,
           },
         )
         if (made?.sample) reply(made.text, answer(project, about).cites)
         else if (made) {
-          const { text, cites } = takeCites(made.text, project)
-          reply(text, cites)
+          const { text, cites, refs } = takeCites(made.text, project)
+          reply(text, cites, { ai: made.ai, refs })
         }
       } catch (error) {
         if (control.signal.aborted) return
         reply(
           error instanceof WriterError ? error.message : 'Something went wrong. Try again.',
           [],
-          true,
+          { failed: true },
         )
         // The question goes back in the box, ready to send again.
         setText(typed => typed || q)
@@ -151,7 +138,7 @@ export function ChatPanel({
       }
       if (run.current === control) setBusy(false)
     },
-    [app, place.scene.id, project],
+    [app, place.chapter, place.scene, project],
   )
 
   // A question typed under the page opens this panel and gets its answer here.
@@ -164,8 +151,8 @@ export function ChatPanel({
     return () => clearTimeout(timer)
   }, [app, ask, asked])
 
-  const ideas = suggestions(project).filter(
-    s => !chat.some(m => m.from === 'you' && m.text[0] === s),
+  const ideas = (quoted ? [CHECK] : [...suggestions(project), ...(place.scene.words ? [CHECK] : [])]).filter(
+    s => (quoted ? true : !chat.some(m => m.from === 'you' && m.text[0] === s)),
   )
 
   return (
@@ -234,6 +221,7 @@ export function ChatPanel({
               </p>
             ) : (
               <div key={m.id} className="mt-4 space-y-3">
+                <AiMark made={m.ai} named className="flex" />
                 {m.text.map((p, j) => (
                   <p
                     key={j}
@@ -253,11 +241,12 @@ export function ChatPanel({
                     Open Settings
                   </LinkButton>
                 )}
-                {m.cites.length > 0 && (
+                {(m.cites.length > 0 || m.refs) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {chapters(project, m.cites).map(c => (
                       <Source key={c} project={project} scene={c} />
                     ))}
+                    <Refs project={project} ids={m.refs} />
                   </div>
                 )}
               </div>
@@ -270,7 +259,7 @@ export function ChatPanel({
                 chat.length > 0 && 'mt-7',
               )}
             >
-              {ideas.slice(0, chat.length ? 2 : 4).map(s => (
+              {ideas.slice(0, chat.length ? 2 : 5).map(s => (
                 <button
                   key={s}
                   type="button"

@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Button } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
 import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
@@ -18,6 +19,7 @@ import {
   keyState,
   modelsOf,
   restLabel,
+  usableOf,
   type AiAccess,
   type AiId,
   type AiInfo,
@@ -52,9 +54,10 @@ function useNow(access?: AiAccess) {
   return now
 }
 
-/** Jobs whose AI isn't connected go to the one that just was. */
+/** The first AI to be connected gets the jobs. Later ones wait for their turn in the list. */
 function giveJobs(id: AiId) {
   const { ais: mine, desk: now } = store.getState()
+  if (usableOf(mine, [], now.prefs.localOnly).some(a => a.id !== id)) return
   const models = Object.fromEntries(
     Object.entries(now.prefs.models).map(([job, ai]) => [
       job,
@@ -111,12 +114,15 @@ export function AiRow({
   blocked,
   inUse,
   onUse,
+  grip,
 }: {
   ai: AiInfo
   /** The writer keeps their writing away from online AIs. */
   blocked: boolean
   inUse: boolean
   onUse: () => void
+  /** Moves the row. */
+  grip?: ReactNode
 }) {
   const access = useStore(s => s.ais[ai.id])
   const [open, setOpen] = useState(false)
@@ -127,8 +133,12 @@ export function AiRow({
   const keys = access?.keys ?? []
   const stuck = keys.length > 0 && !keys.some(k => works(keyState(k, now)))
   return (
-    <li className={cn('rounded-lg px-3', open && !blocked && 'bg-desk-soft')}>
+    <div className={cn('rounded-lg px-3', open && !blocked && 'bg-desk-soft')}>
       <div className="flex min-h-[4rem] items-center gap-3 py-2">
+        {grip}
+        <span aria-hidden className={cn('grid w-8 place-items-center', blocked && 'opacity-40')}>
+          <AiMark made={{ provider: ai.id }} className="[&_img]:h-6 [&_img]:w-6" />
+        </span>
         <span className="min-w-0 flex-1">
           <span className={cn('block text-md font-semibold', blocked && 'text-ink-3')}>
             {ai.name}
@@ -177,7 +187,7 @@ export function AiRow({
           )}
         </div>
       )}
-    </li>
+    </div>
   )
 }
 
@@ -293,7 +303,7 @@ function Keys({
             />
           </Field>
           <div className="mt-3 flex gap-2">
-            <Button type="submit" look="primary" disabled={Boolean(busy) || !secret.trim()}>
+            <Button type="submit" look="primary" busy={Boolean(busy)} disabled={!secret.trim()}>
               {busy ?? (keys.length ? 'Add key' : 'Connect')}
             </Button>
             {keys.length > 0 && (
@@ -341,7 +351,7 @@ function Models({ ai, access }: { ai: AiInfo; access?: AiAccess }) {
       <Field label="Backup model">{field('backup', '')}</Field>
       <p className="-mt-1 text-sm text-ink-3 sm:col-span-2">
         If a key runs out, the next one takes over. When none works, your co-writer tries the backup
-        model, then your other AIs.
+        model, then the next AI in your list.
       </p>
     </div>
   )

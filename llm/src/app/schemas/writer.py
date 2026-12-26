@@ -6,10 +6,10 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
-from src.app.gateway import MAX_KEYS_PER_PROVIDER, PROVIDERS
+from src.app.gateway import EMBEDDERS, MAX_KEYS_PER_PROVIDER, PROVIDERS
 
-Task = Literal["chat", "lines", "rewrite", "read"]
-Action = Literal["rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
+Task = Literal["chat", "lines", "rewrite", "read", "plan", "check", "summary"]
+Action = Literal["polish", "rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
 Provider = Literal[tuple(PROVIDERS)]
 OnlineProvider = Literal[tuple(name for name, spec in PROVIDERS.items() if not spec.local)]
 
@@ -76,11 +76,47 @@ class Turn(BaseModel):
     content: str = Field(..., max_length=20_000)
 
 
+class Piece(BaseModel):
+    """One thing the story remembers, and how much it matters to this piece of work."""
+    id: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=400)
+    text: str = Field(..., min_length=1, max_length=120_000)
+    brief: str = Field("", max_length=4_000, description="Sent instead when the whole text doesn't fit")
+    tier: Literal["story", "scene", "found"] = Field(
+        "found", description="How long it stays the same: across the story, across the scene, or only this once")
+    score: float = Field(0, ge=0, le=1, description="How relevant it is")
+    must: bool = Field(False, description="The work can't be done well without it")
+
+
+class EmbedRequest(BaseModel):
+    """Texts to turn into vectors, by the one AI the writer chose for it."""
+    ai: "WriterAi"
+    texts: List[str] = Field(..., min_length=1, max_length=32)
+    purpose: Literal["query", "passage"] = "passage"
+
+    @field_validator("ai")
+    @classmethod
+    def _can_embed(cls, value: "WriterAi") -> "WriterAi":
+        if value.provider not in EMBEDDERS:
+            raise ValueError("This AI can’t do that.")
+        return value
+
+    @field_validator("texts")
+    @classmethod
+    def _fit(cls, value: List[str]) -> List[str]:
+        if any(not t.strip() or len(t) > 20_000 for t in value):
+            raise ValueError("A text is empty or too long.")
+        return value
+
+
 class WriterRequest(BaseModel):
     """A piece of work for the co-writer."""
     task: Task
     ais: List[WriterAi] = Field(..., min_length=1, max_length=len(PROVIDERS), description="In the order to try them")
-    context: str = Field("", max_length=400_000, description="The parts of the story the writer agreed to share")
+    context: str = Field("", max_length=400_000, description="The text to read, for `read`")
+    pieces: List[Piece] = Field(
+        default_factory=list, max_length=300, description="What the writer agreed to share of what the story remembers")
+    whole: int = Field(0, ge=0, description="Letters in the whole story and its notes, to say how much was left out")
     text: str = Field("", max_length=60_000, description="The question, or the passage to rewrite")
     action: Action = "rewrite"
     idea: str = Field("", max_length=500, description="Where the next lines should go")

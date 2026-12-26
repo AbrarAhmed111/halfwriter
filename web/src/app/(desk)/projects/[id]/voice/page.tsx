@@ -1,15 +1,14 @@
 'use client'
 
-import { Plus, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Chips } from '@/components/story/editable'
+import { AddLine, Block, Item } from '@/components/story/parts'
 import { StoryPage } from '@/components/story/story-page'
 import { Segmented, Toggle } from '@/components/ui/bits'
-import { Button } from '@/components/ui/button'
 import { useApp, useProject } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { Caret } from '@/components/write/cowriter-bar'
-import { cn, uid } from '@/utils/text'
+import { cn } from '@/utils/text'
 import type { StyleBible } from '@/utils/types'
 
 const tellers = [
@@ -53,11 +52,10 @@ function sampleFor({ pov, tense, sentence }: StyleBible) {
 export default function StylePage() {
   const app = useApp()
   const project = useProject()!
-  const { style, rules, intents, decisions } = project
+  const { style, rules } = project
   const at = { project: project.id }
   const set = (change: Partial<StyleBible>) =>
     app(library.styleEdited({ ...at, change }))
-  const people = project.entities.filter(e => e.kind === 'character')
 
   return (
     <StoryPage project={project} tab="style">
@@ -157,102 +155,9 @@ export default function StylePage() {
           onAdd={text => app(library.ruleAdded({ ...at, text }))}
         />
       </Block>
-
-      <Block
-        title="Secrets"
-        hint="Things you know and your reader doesn’t yet. Your co-writer won’t give them away."
-      >
-        <ul>
-          {intents.map(i => (
-            <Item
-              key={i.id}
-              label={i.text}
-              onRemove={() => app(library.intentRemoved({ ...at, id: i.id }))}
-            >
-              <span className="flex-1">
-                <span className="block text-md">{i.text}</span>
-                <span className="tnum block text-sm text-ink-3">
-                  {i.until ? `Until chapter ${i.until}` : 'For the whole story'}
-                </span>
-              </span>
-            </Item>
-          ))}
-        </ul>
-        <AddLine
-          placeholder="What should stay secret?"
-          chapter
-          onAdd={(text, until) => {
-            const about =
-              people.find(p => p.aliases.some(a => text.includes(a)))?.id ?? ''
-            app(
-              library.intentPut({
-                ...at,
-                intent: { id: uid('intent'), text, until, about },
-              }),
-            )
-          }}
-        />
-      </Block>
-
-      <Block
-        title="Already decided"
-        hint="So your co-writer stops suggesting things you’ve said no to."
-      >
-        <ul>
-          {decisions.map(d => (
-            <Item
-              key={d.id}
-              label={d.text}
-              onRemove={() => app(library.decisionRemoved({ ...at, id: d.id }))}
-            >
-              <span className="flex-1">
-                <span className="block text-md">{d.text}</span>
-                {d.reason && (
-                  <span className="block text-ink-2">{d.reason}</span>
-                )}
-              </span>
-            </Item>
-          ))}
-        </ul>
-        <AddLine
-          placeholder="What have you decided?"
-          onAdd={text =>
-            app(
-              library.decisionPut({
-                ...at,
-                decision: {
-                  id: uid('decision'),
-                  text,
-                  reason: '',
-                  date: new Date().toLocaleDateString('en-US', {
-                    month: 'long',
-                    day: 'numeric',
-                  }),
-                },
-              }),
-            )
-          }
-        />
-      </Block>
     </StoryPage>
   )
 }
-
-const Block = ({
-  title,
-  hint,
-  children,
-}: {
-  title: string
-  hint?: string
-  children: ReactNode
-}) => (
-  <section className="mb-14">
-    <h2 className="text-xl font-bold tracking-tight">{title}</h2>
-    {hint && <p className="mt-1 text-md text-ink-2">{hint}</p>}
-    <div className="mt-5">{children}</div>
-  </section>
-)
 
 const Choice = ({
   label,
@@ -266,73 +171,3 @@ const Choice = ({
     {children}
   </div>
 )
-
-const Item = ({
-  label,
-  onRemove,
-  children,
-}: {
-  label: string
-  onRemove: () => void
-  children: ReactNode
-}) => (
-  <li className="group flex items-center gap-3 border-b border-line py-3">
-    {children}
-    <button
-      type="button"
-      aria-label={`Remove ${label}`}
-      onClick={onRemove}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
-    >
-      <X className="h-[18px] w-[18px]" />
-    </button>
-  </li>
-)
-
-function AddLine({
-  placeholder,
-  chapter,
-  onAdd,
-}: {
-  placeholder: string
-  chapter?: boolean
-  onAdd: (text: string, until?: number) => void
-}) {
-  const [text, setText] = useState('')
-  const [until, setUntil] = useState('')
-  return (
-    <form
-      className="mt-4 flex flex-wrap gap-2"
-      onSubmit={e => {
-        e.preventDefault()
-        if (!text.trim()) return
-        onAdd(text.trim(), until ? Number(until) : undefined)
-        setText('')
-        setUntil('')
-      }}
-    >
-      <input
-        className="field min-w-0 flex-1 basis-56"
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder={placeholder}
-        aria-label={placeholder}
-      />
-      {chapter && (
-        <input
-          className="field tnum w-40"
-          type="number"
-          min={1}
-          value={until}
-          onChange={e => setUntil(e.target.value)}
-          placeholder="Until chapter"
-          aria-label="Until chapter"
-        />
-      )}
-      <Button type="submit" disabled={!text.trim()} className="h-11">
-        <Plus className="h-[18px] w-[18px]" />
-        Add
-      </Button>
-    </form>
-  )
-}

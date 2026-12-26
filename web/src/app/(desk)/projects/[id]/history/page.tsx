@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Page } from '@/components/shell/page'
 import { SidebarButton } from '@/components/shell/sidebar'
 import { useGo } from '@/components/shell/useGo'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Empty, Segmented } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
 import { notifyDone } from '@/components/ui/toast'
@@ -18,6 +19,7 @@ import {
   toParagraphs,
   toPlain,
 } from '@/utils/text'
+import { lookOf } from '@/utils/aiIcons'
 import type { Snapshot } from '@/utils/types'
 
 const dayOf = (at: number) => {
@@ -148,6 +150,7 @@ export default function HistoryPage() {
                         s.by === 'ai' && 'text-pencil',
                       )}
                     >
+                      <AiMark made={s.ai} className="mr-1.5 align-[-0.15em]" />
                       {s.label}
                     </span>
                     <span className="block truncate text-sm text-ink-3">
@@ -203,7 +206,7 @@ export default function HistoryPage() {
                 {before
                   ? spans.every(s => s.type === 'same')
                     ? 'No change from the version before.'
-                    : `Compared with ${clock(before.at)}. ${shown.by === 'ai' ? 'Blue words came from your co-writer.' : 'Underlined words are new.'}`
+                    : `Compared with ${clock(before.at)}. ${shown.by === 'ai' ? `Blue words came from ${(shown.ai && lookOf(shown.ai)?.name) ?? 'your co-writer'}.` : 'Underlined words are new.'}`
                   : 'The first version.'}
               </p>
               <div className="mt-5 whitespace-pre-line text-[1.125rem] leading-[1.75]">

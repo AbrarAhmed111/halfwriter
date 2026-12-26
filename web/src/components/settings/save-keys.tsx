@@ -46,6 +46,9 @@ const DOUBT = 2_000
 // The next writer must not see it, so it only counts while the one who asked is here.
 let saving: { ids: string[]; isStill: () => boolean } | undefined
 const idsSaving = () => (saving?.isStill() ? saving.ids : undefined)
+// What went wrong last, shown until the next try. A toast alone is easy to miss.
+let problem: { text: string; ids: string[]; isStill: () => boolean } | undefined
+const problemNow = () => (problem?.isStill() ? problem : undefined)
 const watchers = new Set<() => void>()
 const watch = (watcher: () => void) => {
   watchers.add(watcher)
@@ -53,6 +56,7 @@ const watch = (watcher: () => void) => {
 }
 function setSaving(next: typeof saving) {
   saving = next
+  if (next) problem = undefined
   watchers.forEach(watcher => watcher())
 }
 
@@ -65,13 +69,16 @@ async function save(ids: string[]) {
   // Only the reply may have been lost. The account's list, already on its way, shows it.
   if (!ok && isStill())
     await Promise.race([keys.refresh(), new Promise(done => setTimeout(done, DOUBT))])
-  if (saving === mine) setSaving(undefined)
   const one = ids.length === 1
   const result = howItWent({ ids, already, isStill: isStill(), ais: store.getState().ais })
+  const text = `We couldn’t save ${one ? 'your key' : 'all your keys'}. Try again.`
+  if (saving === mine) {
+    if (result === 'failed') problem = { text, ids, isStill }
+    setSaving(undefined)
+  }
   if (result === 'done')
     notifyDone(one ? 'Your key is in your account' : 'Your keys are in your account')
-  if (result === 'failed')
-    notifyOops(`We couldn’t save ${one ? 'your key' : 'all your keys'}. Try again.`)
+  if (result === 'failed') notifyOops(text)
 }
 
 /** Offers to move this browser's keys to the account. Shown only to a signed-in writer. */
@@ -79,6 +86,7 @@ export function SaveKeys({ className }: { className?: string }) {
   const mine = useStore(s => s.ais)
   const [left, setLeft] = useState(keysLeftHere)
   const busy = useSyncExternalStore(watch, idsSaving, () => undefined)
+  const failed = useSyncExternalStore(watch, problemNow, () => undefined)
 
   useEffect(() => {
     // The writer may have answered in another tab.
@@ -109,9 +117,14 @@ export function SaveKeys({ className }: { className?: string }) {
         <p className="text-ink-2">
           {one ? 'It’ll' : 'They’ll'} be encrypted, and ready on any device you sign in on.
         </p>
+        {failed?.ids.some(id => ids.includes(id)) && (
+          <p role="alert" className="mt-2 text-sm text-proof">
+            {failed.text}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button look="primary" disabled={Boolean(busy)} onClick={() => save(ids)}>
+        <Button look="primary" busy={Boolean(busy)} onClick={() => save(ids)}>
           {busy ? 'Saving' : 'Save to my account'}
         </Button>
         <Button look="quiet" disabled={Boolean(busy)} onClick={leave}>

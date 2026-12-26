@@ -2,6 +2,7 @@ from .adapters import RefusalError, load_anthropic
 from .deployment import ProviderDeployment
 from .error_classifier import ErrorClassifier, InvalidOutputError
 from .gateway import (
+    Ask,
     Failed,
     Finished,
     GatewayResult,
@@ -11,6 +12,8 @@ from .gateway import (
     TextDelta,
     Using,
 )
+from .embeddings import EMBEDDERS, embed
+from .models import cost_of, counter, facts_of
 from .providers import (
     MAX_KEYS_PER_PROVIDER,
     PROVIDERS,
@@ -23,6 +26,12 @@ from .status import ProviderStatusEvent
 
 __all__ = [
     "LLMGateway",
+    "Ask",
+    "EMBEDDERS",
+    "embed",
+    "cost_of",
+    "counter",
+    "facts_of",
     "GatewayResult",
     "GatewayUnavailableError",
     "Failed",

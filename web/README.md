@@ -58,6 +58,7 @@ src/
 ├── assets/       # Global styles and image assets
 ├── components/   # Shared UI components
 ├── lib/          # Supabase client and account helpers
+├── memory/       # Story Memory: cutting, finding and syncing. See docs/story-memory.md
 ├── store/        # Redux store, providers, and sample state
 └── utils/        # Shared utilities, including the Axios client
 ```

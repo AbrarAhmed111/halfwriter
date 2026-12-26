@@ -42,7 +42,7 @@ export function BringStories() {
         <p className="text-ink-2">Written here before you signed in.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button look="primary" disabled={busy} onClick={bring}>
+        <Button look="primary" busy={busy} onClick={bring}>
           {busy ? 'Moving' : 'Move to my account'}
         </Button>
         <Button look="quiet" disabled={busy} onClick={leave}>

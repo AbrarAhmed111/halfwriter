@@ -17,6 +17,9 @@ import { cn, locate } from '@/utils/text'
 const pages: Record<string, string> = {
   write: '',
   bible: 'People and world',
+  plan: 'Plan',
+  talk: 'Talk',
+  memory: 'Memory',
   timeline: 'Timeline',
   threads: 'Plot',
   voice: 'Style',

@@ -36,9 +36,19 @@ describe('sign-in messages', () => {
 
 describe('the signed-in writer', () => {
   it('goes by the name given at sign-up', () => {
-    expect(personOf({ email: 'mira@example.com', user_metadata: { name: ' Mira  Okafor Lund ' } })).toEqual(
+    expect(personOf({ email: 'mira@example.com', user_metadata: { name: ' Mira  Okafor Lund ' } })).toMatchObject(
       { name: 'Mira  Okafor Lund', first: 'Mira', email: 'mira@example.com', initials: 'MO' },
     )
+  })
+
+  it('shows their own picture before the one from Google', () => {
+    const google = 'https://lh3.googleusercontent.com/a/mira=s96-c'
+    const pictureOf = (user_metadata: object) => personOf({ email: 'mira@example.com', user_metadata }).picture
+    expect(pictureOf({ avatar_url: google })).toBe(google)
+    expect(pictureOf({ picture: google })).toBe(google)
+    expect(pictureOf({ avatar_url: google, photo: 'u1/a.jpg' })).toMatch(/\/public\/avatars\/u1\/a\.jpg$/)
+    expect(pictureOf({ avatar_url: 'javascript:alert(1)' })).toBeUndefined()
+    expect(pictureOf({})).toBeUndefined()
   })
 
   it('falls back to the email when there is no name', () => {

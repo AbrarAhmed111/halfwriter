@@ -25,12 +25,13 @@ import {
   type ActionId,
   type Idea,
 } from '@/utils/cowriter'
+import type { Made } from '@/utils/ais'
 import { pageFont } from '@/utils/fonts'
 import { countWords, locate, scenesOf, toPlain, type Place } from '@/utils/text'
 import type { Project, Scene } from '@/utils/types'
 import { compose, WriterError, type Job } from '@/utils/writer'
+import { bring } from '@/memory/bring'
 import { ConflictCard, EntityCard } from './cards'
-import { contextText } from './context'
 import { CowriterBar, type Offer } from './cowriter-bar'
 import {
   commit,
@@ -105,6 +106,7 @@ export function SceneEditor({
     to: number
   } | null>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
+  const [slip, setSlip] = useState<string | null>(null)
   const [blank, setBlank] = useState(!toPlain(scene.html))
   const [hover, setHover] = useState<{ id: string; anchor: Anchor } | null>(
     null,
@@ -281,9 +283,9 @@ export function SceneEditor({
 
   /** Does a job, putting the words on the page as they come. */
   const work = async (
-    job: Job,
+    job: () => Promise<Job>,
     sample: () => string,
-    show: (text: string, done: boolean) => void,
+    show: (text: string, done: boolean, ai?: Made) => void,
     pace?: number,
   ) => {
     if (!editor) return
@@ -291,6 +293,7 @@ export function SceneEditor({
     const run = new AbortController()
     running.current = run
     app(desk.engineSet('writing'))
+    setSlip(null)
     show('', false)
     const tidy = (text: string) => text.trimStart().replace(/\n\s*\n/g, '\n')
     try {
@@ -300,19 +303,36 @@ export function SceneEditor({
         pace,
         signal: run.signal,
         // The page can change underneath, which leaves no place for the rest.
-        onText: soFar => (offering() ? show(tidy(soFar), false) : halt()),
+        onText: (soFar, ai) =>
+          offering() ? show(tidy(soFar), false, ai) : halt(),
       })
       if (!made || !offering()) return
-      if (made.cut && job.task === 'rewrite')
-        throw new WriterError('That passage is too long to change at once. Pick a shorter one.')
-      show(tidy(made.text), true)
+      if (made.cut && pencil(editor.state).candidate)
+        throw new WriterError(
+          'That passage is too long to change at once. Pick a shorter one.',
+        )
+      show(tidy(made.text), true, made.ai)
+      if (!made.sample) void look(tidy(made.text))
     } catch (error) {
       if (run.signal.aborted || editor.isDestroyed) return
       mark(editor.view, { ghost: null, candidate: null })
-      notifyOops(error instanceof WriterError ? error.message : 'Something went wrong. Try again.')
+      notifyOops(
+        error instanceof WriterError
+          ? error.message
+          : 'Something went wrong. Try again.',
+      )
     } finally {
       if (!run.signal.aborted) app(desk.engineSet('ready'))
     }
+  }
+
+  /** Says so when a suggestion brings in something the author didn't, or lets a secret slip. */
+  const look = async (text: string) => {
+    if (!editor) return
+    const { candidate } = pencil(editor.state)
+    const before = candidate ? editor.state.doc.textBetween(candidate.from, candidate.to, '\n') : ''
+    const { slipNote, slips } = await import('@/memory/guard')
+    if (!editor.isDestroyed && offering()) setSlip(slipNote(slips(fresh(), scene.id, before, text)))
   }
 
   /** Scrolls just enough to show what the co-writer is adding. */
@@ -335,7 +355,8 @@ export function SceneEditor({
     last.current = { idea, attempt: 0, avoid }
     // “Next” means after the last line, unless the author put the caret somewhere.
     const { empty, from } = editor.state.selection
-    if (empty && from <= 1) editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    if (empty && from <= 1)
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1)
     const { doc, selection: caret } = editor.state
     const { $to } = caret
     const pos = $to.pos
@@ -353,7 +374,11 @@ export function SceneEditor({
       const picked = idea && !avoid.length
       if (picked) ghostStep.current = lines.indexOf(idea.line)
       let line = lines[ghostStep.current % lines.length]
-      for (let i = 0; !picked && i < lines.length && plain.includes(line.slice(0, 40)); i++)
+      for (
+        let i = 0;
+        !picked && i < lines.length && plain.includes(line.slice(0, 40));
+        i++
+      )
         line = lines[++ghostStep.current % lines.length]
       return line
     }
@@ -361,11 +386,23 @@ export function SceneEditor({
       before: doc.textBetween(0, pos, '\n\n'),
       after: doc.textBetween(pos, doc.content.size, '\n\n'),
     }
-    const context = contextText(fresh(), scene.id, prefs.reach, prefs.contextOff, page)
-    await work({ task: 'lines', context, idea: idea?.idea, avoid }, sample, (text, done) => {
-      mark(editor.view, { ghost: { pos, text: lead(text) + text, done }, candidate: null })
-      reveal('.ghost')
-    })
+    const story = fresh()
+    await work(
+      async () => ({
+        task: 'lines',
+        read: await bring(story, { job: 'lines', scene: scene.id, text: idea?.idea ?? '', page }),
+        idea: idea?.idea,
+        avoid,
+      }),
+      sample,
+      (text, done, ai) => {
+        mark(editor.view, {
+          ghost: { pos, text: lead(text) + text, done, ai },
+          candidate: null,
+        })
+        reveal('.ghost')
+      },
+    )
   }
 
   const offerCandidate = async (
@@ -384,12 +421,22 @@ export function SceneEditor({
         .split('\n')
         .map(p => (p.trim() ? revise(action, p, attempt) : p))
         .join('\n')
-    const context = contextText(fresh(), scene.id, prefs.reach, prefs.contextOff)
+    const story = fresh()
     await work(
-      { task: 'rewrite', text: source, action, context, avoid },
+      async () => ({
+        task: 'rewrite',
+        text: source,
+        action,
+        read: await bring(story, { job: action, scene: scene.id, text: source }),
+        avoid,
+      }),
       sample,
-      (text, done) => {
-        mark(editor.view, { candidate: { from, to, text, done }, ghost: null, held: null })
+      (text, done, ai) => {
+        mark(editor.view, {
+          candidate: { from, to, text, done, ai },
+          ghost: null,
+          held: null,
+        })
         reveal('[data-candidate]')
       },
       0.8,
@@ -402,13 +449,16 @@ export function SceneEditor({
     const { ghost, candidate } = pencil(editor.state)
     const { action, idea, attempt, avoid } = last.current
     const offered = candidate ?? ghost
-    const tried = offered?.done ? [...avoid, offered.text.trim()].slice(-10) : avoid
-    if (candidate && action) return offerCandidate(action, candidate, attempt + 1, tried)
+    const tried = offered?.done
+      ? [...avoid, offered.text.trim()].slice(-10)
+      : avoid
+    if (candidate && action)
+      return offerCandidate(action, candidate, attempt + 1, tried)
     if (ghost) ghostStep.current++
     return ghost ? offerLines(idea, tried) : offerLines()
   }
 
-  const file = (label: string) => {
+  const file = (label: string, ai?: Made) => {
     if (!editor) return
     flush()
     app(
@@ -416,6 +466,7 @@ export function SceneEditor({
         project: project.id,
         scene: scene.id,
         by: 'ai',
+        ai,
         label,
         html: editor.getHTML(),
       }),
@@ -426,11 +477,12 @@ export function SceneEditor({
     range: { from: number; to: number },
     text: string,
     label: string,
+    ai?: Made,
   ) => {
     if (!editor) return
     const { to } = commit(editor.view, range, text)
     editor.commands.focus(to)
-    file(label)
+    file(label, ai)
   }
 
   handlers.current = {
@@ -446,10 +498,16 @@ export function SceneEditor({
           { from: ghost.pos, to: ghost.pos },
           ghost.text.trimEnd(),
           'Kept the co-writer’s lines',
+          ghost.ai,
         )
         ghostStep.current++
       } else if (offered?.done) {
-        settleText(offered, offered.text, 'Used the co-writer’s version')
+        settleText(
+          offered,
+          offered.text,
+          'Used the co-writer’s version',
+          offered.ai,
+        )
       }
     },
     keepWord: () => {
@@ -465,7 +523,7 @@ export function SceneEditor({
       )
       editor.commands.setTextSelection(to)
       if (rest.trim())
-        mark(editor.view, { ghost: { pos: to, text: rest, done: true } })
+        mark(editor.view, { ghost: { ...ghost, pos: to, text: rest } })
     },
     drop: () => {
       if (!editor) return
@@ -535,12 +593,17 @@ export function SceneEditor({
     const follow = () => {
       const { ghost, candidate } = pencil(editor.state)
       const next: Offer | null = ghost
-        ? { kind: 'lines', done: ghost.done }
+        ? { kind: 'lines', done: ghost.done, ai: ghost.ai }
         : candidate
-          ? { kind: 'change', done: candidate.done }
+          ? { kind: 'change', done: candidate.done, ai: candidate.ai }
           : null
       setOffer(o =>
-        o?.kind === next?.kind && o?.done === next?.done ? o : next,
+        o?.kind === next?.kind &&
+        o?.done === next?.done &&
+        o?.ai?.provider === next?.ai?.provider &&
+        o?.ai?.model === next?.ai?.model
+          ? o
+          : next,
       )
       setBlank(!editor.state.doc.textContent.trim())
     }
@@ -785,6 +848,7 @@ export function SceneEditor({
       </div>
       <CowriterBar
         offer={offer}
+        slip={slip}
         ideas={ideasFor(scene.id, blank)}
         blank={blank}
         chatting={prefs.panel === 'chat'}

@@ -11,7 +11,10 @@ contradictions, and the author decides what stays.
 
 - **Write:** chapters and scenes in a rich text editor, with co-writer
   actions on selected text
-- **Remember:** story bible, timeline, plot threads and author's voice
+- **Remember:** story bible, timeline, plot threads and author's voice, found again
+  when they matter by [Story Memory](docs/story-memory.md)
+- **Plan:** what is still to come, secrets and when readers learn them, and saved
+  planning conversations
 - **Check:** continuity issues shown for review
 - **Keep:** version history, optional account sync, and export to Markdown,
   plain text, JSON, DOCX and EPUB
@@ -21,8 +24,8 @@ FastAPI with RAG and multi-provider LLM routing (`llm/`), Supabase for auth
 and story sync.
 
 > **Status:** in development. Chat, next lines and rewrites use the AIs a writer
-> connects in Settings, with their own API keys. Story checking and search still
-> run on simple logic in the browser. Without an AI, only the sample story "The
+> connects in Settings, with their own API keys. The Check page still runs on simple
+> logic in the browser. Without an AI, only the sample story "The
 > Ashen Crown" has a co-writer, with ready-made replies.
 
 ```text
@@ -139,10 +142,12 @@ Only `/api/chat` needs one.
 
 ## The request flow
 
-1. The writer asks something. `web/src/utils/writer.ts` posts the job, the parts
-   of the story the co-writer may read, and the writer's AIs and keys to
+1. The writer asks something. `web/src/memory` finds the parts of the story that
+   matter, and `web/src/utils/writer.ts` posts them with the job and the writer's
+   AIs and keys to
    `NEXT_PUBLIC_BASE_URL` + `/api/writer/stream`.
-2. `llm` writes the prompt and tries the chosen AI: every key on its model, then
+2. `llm` fits those parts to the model's window and the job's budget, writes the
+   prompt and tries the chosen AI: every key on its model, then
    every key on its backup model, then the writer's other AIs.
 3. An empty key is skipped for an hour, a busy one for a minute, and a wrong one
    until it is replaced. The browser remembers this and sends it along, so `llm`
@@ -159,6 +164,7 @@ Available endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/writer/stream` | Chat, next lines and rewrites with the writer's keys |
+| `POST` | `/api/writer/embed` | Turns text into numbers for searching by meaning, with the writer's key |
 | `POST` | `/api/writer/seal` | Encrypts a signed-in writer's key, for the browser to save |
 | `POST` | `/api/chat` | Chat completion with intent detection and RAG |
 | `GET` | `/api/chat/fast-prompts` | Suggested prompts |
