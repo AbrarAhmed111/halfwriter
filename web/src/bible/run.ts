@@ -1,4 +1,5 @@
 import { notifyDone, notifyOops } from '@/components/ui/toast'
+import { stampOf } from '@/memory/chunks'
 import { imports, type ImportRun } from '@/store/importSlice'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
@@ -8,11 +9,10 @@ import { compose, WriterError } from '@/utils/writer'
 import type { Project } from '@/utils/types'
 import { adopt, alreadyIn, blockedBy, decidedBefore, reversed } from './adopt'
 import { missing, plainBond, proposalsIn } from './compare'
-import { stampOf } from '@/memory/chunks'
 import { factsIn, objectsIn, plainHeading, veiled } from './facts'
 import { shelfFor, type ImportShelf } from './shelf'
 import { packed, sectionsOf } from './source'
-import { batchesOf, matchOf, siftIn, siftsOf, stampOfFacts, targetsOf, veilsOf, type Batch, type Target } from './targets'
+import { batchesOf, joinsIn, matchOf, siftsOf, stampOfFacts, targetsOf, veilIn, veilsOf, type Batch, type Target } from './targets'
 import type { BibleImport, Joined, Proposal, Same, Section, Work } from './types'
 
 /**
@@ -137,7 +137,7 @@ const running = new Map<string, AbortController>()
 export const stopImport = (id: string) => running.get(id)?.abort()
 
 /** Goes up when documents are read in a new way. What was read in an old way is read again then. */
-const READING = 2
+const READING = 3
 
 export function startImport(project: string, name: string, source: string) {
   const doc: BibleImport = {
@@ -291,7 +291,7 @@ async function read(id: string, size: Size, ask: Ask, say: Say, past: Past, agai
     if (!objects && !tries) return take(some, 1)
     const facts = factsIn(answer.text, some)
     // A long section it had nothing to say about was passed over.
-    const passed = !tries ? some.filter(s => s.text.length > 200 && !facts.some(f => f.section === s.id)) : []
+    const passed = !tries ? some.filter(s => s.text.length > 60 && !facts.some(f => f.section === s.id)) : []
     const { work } = docOf(id)
     const mine = new Set(some.filter(s => !passed.includes(s)).map(s => s.id))
     const how = !objects || answer.cut ? 'failed' : 'read'
@@ -300,10 +300,10 @@ async function read(id: string, size: Size, ask: Ask, say: Say, past: Past, agai
       facts: [...work.facts.filter(f => !mine.has(f.section)), ...facts.filter(f => mine.has(f.section))],
     })
     say({ done: count() })
-    // Once more is enough. Some pages hold nothing about the story.
-    if (passed.length) await take(passed, 1)
+    // A few at a time get a closer look. Once more is enough, as some pages hold nothing about the story.
+    for (const few of packed(passed, s => s.text.length, size.read / 3, 5)) await take(few, 1)
   }
-  await inTurn(packed(left, s => s.text.length + 80, size.read, 24), size.atOnce, some => take(some))
+  await inTurn(packed(left, s => s.text.length + 80, size.read, 12), size.atOnce, some => take(some))
 }
 
 async function match(id: string, ask: Ask, say: Say) {
@@ -330,15 +330,14 @@ async function sift(id: string, size: Size, ask: Ask, past: Past) {
   if (facts.length < 2 || doc.work.sift?.of === of || seen) return
   const hidden: string[] = []
   const joined: Joined[] = []
-  const jobs = [
-    ...veilsOf(facts, size.sift).map(o => ({ ...o, task: 'veil' as const })),
-    ...siftsOf(facts, size.sift / 2).map(o => ({ ...o, task: 'sift' as const })),
-  ]
-  await inTurn(jobs, size.atOnce, async ({ task, context, labels }) => {
-    const { text } = await ask(task, context)
-    const found = siftIn(objectsIn(text), labels)
-    if (task === 'veil') hidden.push(...found.hidden)
-    else joined.push(...found.joined)
+  await inTurn(veilsOf(facts, size.sift), size.atOnce, async ({ context, labels, known }) => {
+    const { text } = await ask('veil', context)
+    hidden.push(...veilIn(objectsIn(text), labels, known))
+  })
+  // What went to the secrets is joined with them.
+  await inTurn(siftsOf(veiled(facts, hidden), size.sift / 2), size.atOnce, async ({ context, labels }) => {
+    const { text } = await ask('sift', context)
+    joined.push(...joinsIn(objectsIn(text), labels))
   })
   worked(id, { sift: { of, hidden, joined } })
 }

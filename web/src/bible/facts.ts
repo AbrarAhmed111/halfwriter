@@ -162,7 +162,7 @@ export function veiled(facts: BibleFact[], hidden: string[] = []): BibleFact[] {
           : f.field === 'knows' ? `${name} knows: ${f.text}`
             : f.field === 'unaware' ? `${name} doesn’t know: ${f.text}` : f.text
     if (!['entry', 'bond', 'event'].includes(f.kind) && !(f.kind === 'overview' && f.sort !== 'ending')) return f
-    const who = f.kind === 'event' ? (f.who ?? []) : f.kind === 'overview' ? [] : [name!, ...(to ? [to] : [])]
+    const who = f.kind === 'event' ? (f.who ?? []) : f.kind === 'overview' ? [] : f.kind === 'bond' ? [name!, to!] : f.sort === 'character' ? [name!] : []
     return {
       id, section, standing, sure, kind: 'plan', sort: 'secret', text, who,
       ...(quote && { quote }), ...(chapter && { chapter }), ...(reveal !== undefined && { reveal }),

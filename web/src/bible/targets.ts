@@ -104,8 +104,10 @@ export function targetsOf(facts: BibleFact[], project: Project, pairs: Same[] = 
     if (low(from) === low(to)) continue
     // Told from the other side, it is still the same bond, but it reads the other way round.
     const key = `bond:${low(from)}>${low(to)}`
-    const kept = bonds.get(key)
-    if (kept) kept.facts.push(f)
+    const back = bonds.get(`bond:${low(to)}>${low(from)}`)
+    // Friends of each other are said once.
+    const kept = back?.facts.some(o => low(o.text) === low(f.text)) ? back : bonds.get(key)
+    if (kept) kept.facts.push(kept === back ? { ...f, name: to, to: from } : f)
     else bonds.set(key, { key, kind: 'bond', name: `${from} and ${to}`, facts: [{ ...f, name: from, to }] })
   }
   targets.push(...bonds.values())
@@ -150,7 +152,7 @@ export const stampOfFacts = (t: Target) => stampOf(t.facts.map(f => `${f.id}${f.
 /** What a comparison is asked about at once, with the labels its answer will use. */
 export interface Batch {
   context: string
-  tasks: Map<string, { target: Target; facts: Map<string, BibleFact> }>
+  tasks: Map<string, { target: Target; facts: Map<string, BibleFact>; strange: string[]; unexplained: string[] }>
   /** Saved notes it was shown. */
   saved: Map<string, Chunk>
 }
@@ -185,6 +187,26 @@ function besideEachOther(targets: Target[]) {
 }
 
 /** Writes the requests that lay facts beside the story. Only what may matter to each is sent, never the whole story. */
+/** Names the document uses that are nowhere in the story. They may be new, or another name for something it has. */
+function strangersIn(targets: Target[], project: Project, chunks: Chunk[]) {
+  const names = new Set<string>()
+  for (const f of targets.flatMap(t => t.facts)) {
+    // The first word of a sentence is always written large, so it says nothing.
+    for (const sentence of f.text.split(/(?<=[.!?:])\s+/))
+      for (const [name] of sentence.replace(/^\P{L}*[\p{L}’']+/u, '').matchAll(/(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}&]+(?: \p{Lu}[\p{L}\p{N}&]+)*/gu)) names.add(name)
+  }
+  const known = new Set(
+    [...chunks.map(c => `${c.title} ${c.body}`), ...project.entities.flatMap(e => [e.name, ...e.aliases])]
+      .join(' ').match(/\p{Lu}[\p{L}\p{N}&]+/gu) ?? [],
+  )
+  const strange = [...names].filter(n => n.split(' ').some(w => !known.has(w)))
+  return (t: Target) => {
+    const said = t.facts.map(f => f.text).join(' ')
+    const mine = strange.filter(n => said.includes(n))
+    return mine.filter(n => !mine.some(o => o !== n && o.includes(n))).slice(0, 6)
+  }
+}
+
 export function batchesOf(targets: Target[], project: Project, letters: number, answers: Record<string, string> = {}): Batch[] {
   const { chunks } = remember(project)
   const notes = chunks.filter(c => NOTES.has(c.kind))
@@ -198,6 +220,8 @@ export function batchesOf(targets: Target[], project: Project, letters: number, 
       pages: findWords(prose, words, t.kind === 'entry' ? 3 : 1).map(f => f.chunk),
     }
   }
+  const strange = strangersIn(targets, project, chunks)
+  const introduced = new Set(targets.filter(t => t.kind === 'entry' && t.sort === 'character').flatMap(t => [t.name, ...t.facts.flatMap(f => [f.name!, ...(f.field === 'aliases' ? [f.text] : [])])].flatMap(n => [low(n), low(n).replace(/^the /, '')])))
   const saves = (t: Target): string => {
     if (t.kind === 'entry') return t.entity ? told(entryFields(t.entity)) : ''
     if (t.kind === 'overview') return project.overview?.[t.sort as 'premise'] ?? ''
@@ -241,12 +265,16 @@ export function batchesOf(targets: Target[], project: Project, letters: number, 
     const said = group.map(({ target, near, pages, saved: has }, i) => {
       const id = `T${i + 1}`
       const facts = new Map(target.facts.map(f => [`F${++n}`, f]))
-      tasks.set(id, { target, facts })
+      const names = strange(target)
+      // Whoever the document introduces itself needs no question.
+      const unexplained = names.filter(n => !introduced.has(low(n)))
+      tasks.set(id, { target, facts, strange: names, unexplained })
       const see = [...new Set([...near, ...pages].map(label))]
       return [
         `<task id="${id}" kind="${kindName(target)}"${target.name && target.kind !== 'overview' ? ` name="${target.name.replace(/"/g, '')}"` : ''}>`,
         `saved: ${has || 'nothing'}`,
         ...(target.text ? [['F' + (n - facts.size + 1), { ...target.facts[0], text: target.text, why: undefined }] as const] : [...facts]).map(([l, f]) => `${l}${f.field ? ` (${f.field})` : ''}${f.standing === 'proposed' ? ' (only an idea)' : ''}: ${f.text}${f.why ? ` Because: ${f.why}` : ''}`),
+        unexplained.length > 0 && `new names: ${unexplained.join(', ')}`,
         see.length > 0 && `may matter: ${see.join(', ')}`,
         answers[target.key] && `The author answered: ${answers[target.key]}`,
         '</task>',
@@ -290,11 +318,14 @@ export function veilsOf(facts: BibleFact[], letters: number) {
   const secrets = facts.filter(f => (f.kind === 'plan' && ['secret', 'twist', 'death'].includes(f.sort!)) || (f.kind === 'overview' && f.sort === 'ending'))
   const open = facts.filter(f => (['entry', 'bond', 'event'].includes(f.kind) && f.field !== 'aliases') || (f.kind === 'overview' && f.sort !== 'ending'))
   if (!secrets.length) return []
-  const kept = clip(secrets.map(f => `- ${f.text}`).join('\n'), letters / 2)
+  const kept = packed(secrets, f => f.text.length + 5, letters / 2)[0]
+  const known = new Map(kept.map((f, i) => [`S${i + 1}`, f]))
+  const list = [...known].map(([l, f]) => `${l} ${f.text}`).join('\n')
   const write = (f: BibleFact) => (f.kind === 'bond' ? `${f.name} ${f.text} ${f.to}` : f.name ? `${f.name}${f.field ? ` (${f.field})` : ''}: ${f.text}` : f.text)
-  return packed(open, f => write(f).length + 5, letters / 2).map(some => {
+  // A light AI loses the thread in a long list.
+  return packed(open, f => write(f).length + 5, letters / 5).map(some => {
     const { labels, lines } = labelled(some, write)
-    return { labels, context: `<secrets>\n${kept}\n</secrets>\n\n<facts>\n${lines}\n</facts>` }
+    return { labels, known, context: `<secrets>\n${list}\n</secrets>\n\n<facts>\n${lines}\n</facts>` }
   })
 }
 
@@ -315,20 +346,29 @@ export function siftsOf(facts: BibleFact[], letters: number) {
     })
 }
 
-/** What an answer about facts side by side holds. One wording for several is only taken when it still says what each did. */
-export function siftIn(reply: Record<string, unknown>[], labels: Map<string, BibleFact>) {
-  const factsOf = (value: unknown) => [...new Set((Array.isArray(value) ? value : []).flatMap(l => labels.get(String(l)) ?? []))]
-  const hidden = reply.flatMap(o => factsOf(o.hide)).map(f => f.id)
-  const joined = reply.flatMap((o): Joined[] => {
+/** The facts an answer says give a secret away. It has to name the secret, and the two must have more in common than names. */
+export function veilIn(reply: Record<string, unknown>[], labels: Map<string, BibleFact>, known: Map<string, BibleFact>) {
+  const names = new Set([...labels.values()].flatMap(f => termsOf(`${f.name ?? ''} ${f.to ?? ''}`)))
+  return reply.flatMap(o => (o.hide && typeof o.hide === 'object' ? Object.entries(o.hide) : [])).flatMap(([l, secret]) => {
+    const [fact, kept] = [labels.get(l), known.get(String(secret))]
+    if (!fact || !kept) return []
+    const said = new Set(termsOf(kept.text))
+    return termsOf(fact.text).some(t => said.has(t) && !names.has(t)) ? [fact.id] : []
+  })
+}
+
+/** The points an answer made of several facts. One wording for several is only taken when it still says what each did. */
+export function joinsIn(reply: Record<string, unknown>[], labels: Map<string, BibleFact>): Joined[] {
+  return reply.flatMap(o => {
     const text = typeof o.text === 'string' ? o.text.replace(/\s+/g, ' ').trim().slice(0, 1_200) : ''
     const has = new Set(termsOf(text))
-    const ids = factsOf(o.join)
+    const ids = (Array.isArray(o.join) ? o.join : [])
+      .flatMap(l => labels.get(String(l)) ?? [])
       .filter(f => {
         const terms = [...new Set(termsOf(f.text))]
         return terms.filter(t => has.has(t)).length >= terms.length * 0.5
       })
       .map(f => f.id)
-    return ids.length > 1 ? [{ ids, text }] : []
+    return new Set(ids).size > 1 ? [{ ids: [...new Set(ids)], text }] : []
   })
-  return { hidden, joined }
 }

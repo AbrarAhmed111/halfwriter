@@ -8,7 +8,7 @@ import { adopt, alreadyIn, blockedBy, decidedBefore, reversed } from '../adopt'
 import { finalFields, isPlain, missing, movedOn, plainBond, proposalsIn } from '../compare'
 import { factsIn, objectsIn, veiled } from '../facts'
 import { CannotRead, sectionsOf, textOf } from '../source'
-import { batchesOf, matchOf, siftIn, siftsOf, targetsOf, veilsOf } from '../targets'
+import { batchesOf, joinsIn, matchOf, siftsOf, targetsOf, veilIn, veilsOf } from '../targets'
 import type { BibleFact, BibleImport, Choice, Proposal, Same } from '../types'
 
 const BIBLE = `# Characters
@@ -107,17 +107,19 @@ describe('seeing all facts side by side', () => {
   it('shows open facts next to the secrets', () => {
     expect(veilsOf(facts, 20_000)).toEqual([])
     const [secret] = read({ kind: 'secret', text: 'Mara cut the rope.', s: 'S1' })
-    const [{ labels, context }] = veilsOf([...facts, { ...secret, id: 'secret' }], 20_000)
-    expect(context).toMatch(/<secrets>\n- Mara cut the rope.\n<\/secrets>/)
+    const [{ labels, known, context }] = veilsOf([...facts, { ...secret, id: 'secret' }], 20_000)
+    expect(context).toMatch(/<secrets>\nS1 Mara cut the rope.\n<\/secrets>/)
     expect([...labels.values()]).toEqual([facts[0], facts[1]])
-    expect(siftIn([{ hide: ['F2', 'F9'] }], labels).hidden).toEqual([facts[1].id])
+    // The bond only shares a name with the secret, so it gives nothing away.
+    expect(veilIn([{ hide: { F1: 'S1', F2: 'S1', F9: 'S1' } }], labels, known)).toEqual([facts[0].id])
+    expect(veilIn([{ hide: { F1: 'S7' } }], labels, known)).toEqual([])
   })
   it('makes one point of several only when nothing is lost and all are of a kind', () => {
     // Only the two decisions are of a kind. The idea and the single style note have nothing to join.
     expect(siftsOf(facts, 40_000).map(o => o.labels.size)).toEqual([2])
     const labels = new Map(facts.map((f, i) => [`F${i + 1}`, f]))
     const of = (n: number) => `F${n + 1}`
-    const join = (text: string, ...ns: number[]) => siftIn([{ join: ns.map(of), text }], labels).joined
+    const join = (text: string, ...ns: number[]) => joinsIn([{ join: ns.map(of), text }], labels)
     const both = join('Never show the lighthouse at noon or in snow.', 2, 3)
     expect(both[0].ids).toHaveLength(2)
     expect(join('Something else entirely.', 2, 3)).toEqual([])
@@ -314,4 +316,63 @@ it('only what changed is sent to Story Memory again', () => {
   expect(sent.length).toBeGreaterThan(0)
   expect(sent.every(c => c.source === 'mara')).toBe(true)
   expect(drop).toEqual([])
+})
+
+describe('tidy proposals', () => {
+  it('says a friendship once, whoever it is told of', () => {
+    const bond = (name: string, to: string, text: string) => ({ kind: 'bond', name, to, text, s: 'S1' })
+    const bonds = targetsOf(read(bond('Orla', 'Pim', 'is a friend of'), bond('Pim', 'Orla', 'is a friend of'), bond('Pim', 'Orla', 'works for')), novel())
+    expect(bonds.map(b => [b.name, b.facts.length])).toEqual([['Orla and Pim', 2], ['Pim and Orla', 1]])
+  })
+  it('doesn’t plan what a finished chapter tells', () => {
+    const story = novel()
+    const scene = story.parts[0].chapters[0].scenes[0].id
+    const facts = read({ kind: 'event', text: 'The lamp goes out over breakfast.', s: 'S1' })
+    expect(ask(facts, { verdict: 'same', as: scene }).verdict).toBe('same')
+    expect(ask(facts, { verdict: 'same' }).verdict).toBe('new')
+  })
+  const ask = (facts: BibleFact[], answer: Record<string, unknown>) => {
+    const story = novel()
+    const [batch] = batchesOf(targetsOf(facts, story), story, 50_000)
+    return proposalsIn(batch, JSON.stringify({ t: 'T1', c: 0.9, ...answer }), story)[0]
+  }
+  const orla = (field: string, text: string) => ({ kind: 'person', name: 'Orla', field, text, s: 'S1' })
+  it('lists each trait once', () => {
+    const facts = read(orla('trait', 'careful, logical'), orla('trait', 'stubborn'), orla('trait', 'careful and stubborn'))
+    expect(ask(facts, { verdict: 'new', fields: { traits: ['careful'] } }).after.traits).toEqual(['careful', 'logical', 'stubborn'])
+  })
+  it('never lets a name be swapped or lost without asking', () => {
+    const story = novel()
+    const mara = story.entities.find(e => e.name === 'Mara Voss')!
+    const at = story.entities.find(e => e !== mara)!
+    mara.role = `Keeper of ${at.name}`
+    const facts = read({ kind: 'person', name: 'Mara Voss', field: 'role', text: 'She is keeper of Kindred Hours', s: 'S1' })
+    const [batch] = batchesOf(targetsOf(facts, story), story, 50_000)
+    expect(batch.context).toContain('new names: Kindred Hours')
+    const with_ = (answer: Record<string, unknown>) => proposalsIn(batch, JSON.stringify({ t: 'T1', c: 0.9, ...answer }), story)[0]
+    const swapped = with_({ verdict: 'updated', fields: { role: 'Keeper of Kindred Hours' } })
+    expect(swapped).toMatchObject({ verdict: 'conflict', conflicts: [{ field: 'role', keep: `Keeper of ${at.name}`, use: 'Keeper of Kindred Hours' }] })
+    expect(swapped.after.role).toBeUndefined()
+    const lost = with_({ verdict: 'same' })
+    expect(lost.verdict).toBe('unsure')
+    expect(lost.ask).toContain('Kindred Hours')
+    expect(lost.after.role).toContain('Kindred Hours')
+  })
+  it('doesn’t ask who somebody is when the document introduces them', () => {
+    const story = novel()
+    const facts = read({ kind: 'person', name: 'Noori', field: 'summary', text: 'Noori is a village girl.', s: 'S1' }, { kind: 'decision', text: 'Give Noori her own voice in Kindred Hours.', s: 'S1' })
+    const said = batchesOf(targetsOf(facts, story), story, 50_000).map(b => b.context).join()
+    expect(said.match(/new names: .*/g)).toEqual(['new names: Kindred Hours'])
+  })
+  it('keeps labels out of the text', () => {
+    const p = ask(read(orla('summary', 'A sailor.')), { verdict: 'new', fields: { summary: 'Orla is a sailor, as seen in [c1s2]. She sings (E4).' } })
+    expect(p.after.summary).toBe('Orla is a sailor. She sings.')
+  })
+  it('shows what the document says when it can’t tell, and asks nothing on top of a contradiction', () => {
+    const facts = read(orla('summary', 'Orla never sailed.'))
+    expect(ask(facts, { verdict: 'unsure' })).toMatchObject({ verdict: 'unsure', after: { summary: 'Orla never sailed.' }, ask: expect.any(String) })
+    const clash = ask(facts, { verdict: 'conflict', ask: 'Really?', conflicts: [{ field: 'summary', existing: 'She sails.', imported: 'She never sailed.' }] })
+    expect(clash.conflicts).toHaveLength(1)
+    expect(clash.ask).toBeUndefined()
+  })
 })

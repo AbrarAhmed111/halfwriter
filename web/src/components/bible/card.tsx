@@ -229,7 +229,7 @@ function Clash({
   const result = shown(c.field, finalFields(proposal)[c.field])
   return (
     <section className="mt-4 rounded-lg border border-draft/40 p-4" aria-label={`Contradiction in ${label}`}>
-      <p className="text-sm font-semibold text-draft">{label}. {natures[c.nature]}.</p>
+      <p className="text-sm font-semibold text-draft">{c.field !== 'text' && `${label}. `}{natures[c.nature]}.</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         <Side title="Your story says">
           {c.existing}

@@ -118,6 +118,33 @@ person. Each one appears as a card with **Yes, that's decided**, **Keep as an id
 Until the author picks one, nothing changes. Ideas are never treated as true, and what was ruled out is remembered so it
 isn't suggested again. When two devices add to the same conversation, both keep their messages.
 
+## Importing a story bible
+
+Every project has "Import story bible" on its Story page, at `/projects/<id>/import`. It takes a Word file, a text or
+Markdown file, or pasted text, and nothing in the story changes until the author approves it.
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Split | The text is cut into sections by its headings, each with a stamp of its content | `web/src/bible/source.ts` |
+| Read | An AI takes each section apart into facts with a kind, a certainty and the exact words they come from. Pages it passes over are read once more, a few at a time | `run.ts`, `facts.ts` |
+| Match | Names that may mean the same person or place are paired. Only clear matches are used | `targets.ts` |
+| Veil | Facts that give a secret away are moved from open profiles to the secrets | `targets.ts`, `facts.ts` |
+| Join | Facts of one kind that make one point become one suggestion. A wording that drops too much is refused | `targets.ts` |
+| Compare | Each point is compared with the saved record and the passages that matter for it | `targets.ts`, `compare.ts` |
+| Decide | The author approves, edits, leaves out parts or rejects. Contradictions need an answer first | `web/src/components/bible` |
+| Save | Records are added or updated in place and keep their ids. Where each came from is kept in `origins` | `adopt.ts` |
+
+Things worth knowing when changing it:
+
+- An idea is never saved as canon. "May", "might" and open questions become decisions that are not settled.
+- Approving puts records into the project like any other edit, so Story Memory embeds only those records again.
+- Ids are made from the import and the point, so approving twice or after an interruption adds nothing twice.
+- Progress is stored after every answer in `public.bible_imports`, or in the browser when signed out. Opening an
+  unfinished import offers to carry on from there.
+- Pages that are word for word the same as in an earlier import aren't read again, and facts the author decided on
+  aren't asked about again. Raise `READING` in `run.ts` when reading changes enough that old results shouldn't be reused.
+- Another file type needs one more branch in `textOf` in `source.ts`.
+
 ## Spending fewer tokens
 
 - **A budget for each kind of work**, from 900 tokens of story for grammar to 24,000 for a consistency check

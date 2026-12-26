@@ -242,7 +242,7 @@ function More({ title, list, doc }: { title: string; list: Proposal[]; doc: Bibl
           {list.map(p => (
             <li key={p.id} className="flex items-center gap-3 py-1.5">
               <span className="min-w-0 flex-1">
-                <span className="font-medium">{titleOf(p)}</span> <span className="text-sm text-ink-3">{kindOf(p)}</span>
+                <span className="font-medium">{titleOf(p)}</span> {titleOf(p) !== kindOf(p) && <span className="text-sm text-ink-3">{kindOf(p)}</span>}
                 {!['entry', 'bond'].includes(p.kind) && <span className="block truncate text-sm text-ink-2">{String(p.after.text ?? p.before.text ?? '')}</span>}
               </span>
               {p.state !== 'waiting' && (

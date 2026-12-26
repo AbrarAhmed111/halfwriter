@@ -34,16 +34,18 @@ const both = (a: string[] = [], b: string[] = []) => {
   const seen = new Set(a.map(v => v.toLowerCase()))
   return [...a, ...b.filter(v => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()))]
 }
-/** Adds what isn't there yet, in the same words or nearly the same. */
-const withNew = (a: string[], b: string[] = []) => {
-  const out = [...a]
-  for (const v of b) {
-    const terms = [...new Set(termsOf(v))]
-    const said = (o: string) => {
-      const has = new Set(termsOf(o))
-      return terms.length > 2 && terms.filter(t => has.has(t)).length >= terms.length * 0.8
-    }
-    if (!out.some(o => o.toLowerCase() === v.toLowerCase() || said(o))) out.push(v)
+/** Adds what the document says to what the AI made of it, where that isn't in there in nearly the same words. */
+function withNew(saved: string[], given: string[], plain: string[] = []) {
+  let out = both(saved, given)
+  const holds = (a: string, b: string) => {
+    const has = new Set(termsOf(a))
+    const terms = [...new Set(termsOf(b))]
+    return terms.length > 2 && terms.filter(t => has.has(t)).length >= terms.length * 0.8
+  }
+  for (const v of plain) {
+    if (out.some(o => o.toLowerCase() === v.toLowerCase() || holds(o, v))) continue
+    // The document's own sentence says more than the short version of it.
+    out = [...out.filter(o => saved.includes(o) || !holds(v, o)), v]
   }
   return out
 }
@@ -119,7 +121,7 @@ function basis(target: Target, facts: BibleFact[], project: Project, saved?: Chu
     base: {
       id: `p-${stampOf(target.key)}`,
       category: categoryOf(target), name: target.name || first.name || '',
-      standing: first.standing, facts: facts.map(f => f.id), state: 'waiting' as const,
+      standing: first.standing, facts: [...new Set(facts.map(f => f.id))], state: 'waiting' as const,
       kind: target.kind, ...(target.sort && { sort: target.sort }), ...(pair && { pair }), ...(record && now && { record }),
     },
   }
@@ -160,9 +162,32 @@ function conflictsIn(value: unknown, target: Target, now: Fields | undefined, af
   return found
 }
 
+/** AIs like to write where they saw something into the text itself. */
+const unlabelled = (project: Project, value: unknown, max: number) => {
+  let text = line(value, max)
+  if (/scene|\[|\bc\d+s\d+|\bE\d/i.test(text))
+    for (const id of [...project.parts.flatMap(p => p.chapters).flatMap(c => c.scenes).map(s => s.id), 'c\\d+s\\d+', 'E\\d+'])
+      text = text.replace(new RegExp(`,?\\s*\\(?(?:(?:as )?(?:seen|shown|mentioned|described|told) in\\s+)?\\[?\\b${id}\\b\\]?\\)?`, 'g'), '')
+  return text.trim()
+}
+
+/** “Careful, logical” is two traits, and “calm and careful” says nothing new once both are there. */
+function traitsOf(had: string[], more: string[]) {
+  const out = [...had]
+  for (const t of more.flatMap(t => t.split(/\s*[,;]\s*/)).filter(Boolean)) {
+    const said = new Set(out.flatMap(o => termsOf(o)))
+    const terms = termsOf(t)
+    if (!out.some(o => o.toLowerCase() === t.toLowerCase()) && !(terms.length && terms.every(w => said.has(w)))) out.push(t)
+  }
+  return out
+}
+
 /** Turns one answer into a proposal. Whatever the AI leaves out or gets wrong, no fact is lost and nothing is overruled. */
-function proposalOf(target: Target, facts: BibleFact[], answer: Loose | undefined, project: Project, saved: Batch['saved']): Proposal {
-  const like = saved.get(line(answer?.as, 20).replace(/[[\]]/g, ''))
+function proposalOf(target: Target, facts: BibleFact[], answer: Loose | undefined, project: Project, saved: Batch['saved'], { strange = [], unexplained = [] }: { strange?: string[]; unexplained?: string[] } = {}): Proposal {
+  const as = line(answer?.as, 60).replace(/[[\]]/g, '')
+  const like = saved.get(as)
+  // What a finished chapter tells already doesn't have to be planned.
+  const written = target.kind === 'plan' && target.sort === 'event' && project.parts.some(p => p.chapters.some(c => c.scenes.some(s => s.id === as)))
   const { now, extra, base } = basis(target, facts, project, like)
   const given = (answer?.fields && typeof answer.fields === 'object' ? answer.fields : {}) as Loose
   const plain = plainly(target, facts)
@@ -172,15 +197,16 @@ function proposalOf(target: Target, facts: BibleFact[], answer: Loose | undefine
   let after: Fields = {}
   if (target.kind === 'entry') {
     for (const f of TEXTS) {
-      const text = line(given[f], 4_000)
+      const text = unlabelled(project, given[f], 4_000)
       if (text) after[f] = text
       // A new entry has to hold everything. For a known one, the AI saw that the story says it already.
       else if (!known && plain[f]) after[f] = plain[f]
     }
-    for (const f of LISTS) after[f] = withNew(both(now?.[f] as string[], names(given[f], 300)), plain[f] as string[])
+    for (const f of LISTS) after[f] = withNew((now?.[f] ?? []) as string[], names(given[f], 300), plain[f] as string[])
+    after.traits = traitsOf((now?.traits ?? []) as string[], after.traits as string[])
     after.aliases = (after.aliases as string[]).filter(a => a.toLowerCase() !== target.name.toLowerCase())
   } else {
-    const text = line(given.text, 4_000)
+    const text = unlabelled(project, given.text, 4_000)
     after = { ...extra, text: text || (verdict === 'same' && known ? now!.text : plain.text) }
   }
 
@@ -206,15 +232,29 @@ function proposalOf(target: Target, facts: BibleFact[], answer: Loose | undefine
       })
     else verdict = 'unsure'
   }
+  // A name of the story that makes way for one it never heard of is a contradiction, whether the AI noticed or not.
+  for (const f of target.kind === 'entry' ? TEXTS : (['text'] as const)) {
+    const [was, will] = [line(now?.[f], 4_000), line(after[f], 4_000)]
+    const fresh = strange.find(n => will.includes(n) && !was.includes(n))
+    const gone = fresh && project.entities.flatMap(e => [e.name, ...e.aliases]).find(n => was.includes(n) && !will.includes(n) && n !== target.name && !target.entity?.aliases.includes(n))
+    if (!gone || conflicts.some(c => c.field === f)) continue
+    conflicts.push({
+      field: f, existing: was, imported: line(plain[f], 4_000) || will, nature: 'contradiction', use: will, keep: was, both: '',
+      question: `Your story says “${gone}”. The story bible says “${fresh}”. Which one is right?`,
+    })
+  }
+  // And one that got lost on the way is not “already there”.
+  const lost = known ? unexplained.filter(n => !JSON.stringify([after, conflicts]).includes(n)) : []
+  if (lost.length && !conflicts.length) verdict = 'unsure'
   if (conflicts.length) verdict = 'conflict'
   // Unsure, and nothing proposed: the author has to see what the document says to answer anything.
   if (verdict === 'unsure' && target.kind === 'entry')
-    for (const f of TEXTS) if (!after[f] && plain[f]) after[f] = [now?.[f], plain[f]].filter(Boolean).join(f === 'role' ? ', ' : ' ')
+    for (const f of TEXTS) if (plain[f] && (!after[f] || lost.some(n => line(plain[f], 4_000).includes(n)))) after[f] = [now?.[f], plain[f]].filter(Boolean).join(f === 'role' ? ', ' : ' ')
 
   const disputed = new Set(conflicts.map(c => c.field))
   const differs = Object.fromEntries(Object.entries(after).filter(([f, v]) => !isEmpty(v) && !disputed.has(f) && !alikeField(v, now?.[f])))
   const changed = Object.keys(differs).length > 0
-  if (verdict === 'same' && !known && !like) verdict = 'new'
+  if (verdict === 'same' && !known && !like && !written) verdict = 'new'
   // Something alike is saved, but as another kind of note. The author still sees where it stands.
   if (!conflicts.length && verdict !== 'unsure') {
     if (known && !changed) verdict = 'same'
@@ -233,7 +273,9 @@ function proposalOf(target: Target, facts: BibleFact[], answer: Loose | undefine
       changes.push({ how: 'changed', text: 'Much of the old wording is gone. Check that nothing you need is missing.' })
   }
 
-  const ask = line(answer?.ask, 400)
+  const ask = lost.length
+    ? `“${lost[0]}” is nowhere in your story yet. Is it something new, or another name for something you have?`
+    : line(answer?.ask, 400)
   const before = Object.fromEntries([...Object.keys(differs), ...disputed].map(f => [f, now?.[f]]).filter(([, v]) => !isEmpty(v as Fields[string])))
   const sure = facts.reduce((n, f) => n + f.sure, 0) / facts.length
   return {
@@ -253,7 +295,8 @@ export function proposalsIn(batch: Batch, reply: string, project: Project): Prop
   const answers = new Map(objectsIn(reply).map(o => [line(o.t, 10), o]))
   const taken = new Set<string>()
   const out: Proposal[] = []
-  for (const [id, { target }] of batch.tasks) {
+  for (const [id, task] of batch.tasks) {
+    const { target } = task
     if (taken.has(id)) continue
     const answer = answers.get(id)
     // Only like goes with like, or a secret could end up in an open note.
@@ -263,7 +306,7 @@ export function proposalsIn(batch: Batch, reply: string, project: Project): Prop
       .filter(([, t]) => target.kind !== 'entry' && t.kind === target.kind && t.sort === target.sort && t.name === target.name || HOME[target.kind] && t.kind === target.kind && t.sort === target.sort)
       .filter(([, t]) => t.facts[0].standing === target.facts[0].standing)
     also.forEach(([o]) => taken.add(o))
-    out.push(proposalOf(target, [...target.facts, ...also.flatMap(([, t]) => t.facts)], answer, project, batch.saved))
+    out.push(proposalOf(target, [...target.facts, ...also.flatMap(([, t]) => t.facts)], answer, project, batch.saved, task))
   }
   return out
 }
