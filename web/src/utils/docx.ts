@@ -1,3 +1,4 @@
+import { shrink } from './cover'
 import type { Block } from './manuscript'
 
 /** What a Word file holds, before anyone decides what is a chapter. */
@@ -183,10 +184,6 @@ export async function readDocx(file: Blob): Promise<WordFile> {
   return { blocks, title: detail('title'), author: detail('creator'), pictures }
 }
 
-/** Shelf size. The stories are saved whole each time, so a cover has to stay small. */
-const WIDE = 480
-const TALL = 720
-
 /** The picture on the front of the book, small enough to keep with the story. */
 export async function coverFrom(pictures: Blob[]): Promise<string | undefined> {
   const drawn = (
@@ -197,16 +194,7 @@ export async function coverFrom(pictures: Blob[]): Promise<string | undefined> {
     .filter(p => p.width >= 200 && p.height >= p.width * 0.9)
     .sort((a, b) => b.width * b.height - a.width * a.height)[0]
   if (!best) return undefined
-  const scale = Math.min(1, WIDE / best.width, TALL / best.height)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(best.width * scale)
-  canvas.height = Math.round(best.height * scale)
-  const pen = canvas.getContext('2d')
-  if (!pen) return undefined
-  pen.fillStyle = '#fff'
-  pen.fillRect(0, 0, canvas.width, canvas.height)
-  pen.imageSmoothingQuality = 'high'
-  pen.drawImage(best, 0, 0, canvas.width, canvas.height)
+  const art = shrink(best)
   drawn.forEach(p => p.close())
-  return canvas.toDataURL('image/jpeg', 0.82)
+  return art
 }

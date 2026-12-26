@@ -1,7 +1,7 @@
 'use client'
 
 import { m } from 'framer-motion'
-import { Ellipsis, Library, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Ellipsis, Library, Plus, Settings2, Trash2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { SaveKeys } from '@/components/settings/save-keys'
@@ -10,10 +10,11 @@ import { BringStories } from '@/components/story/bring-stories'
 import { Connect, standingOf } from '@/components/story/connect'
 import { Cover } from '@/components/story/cover'
 import { NewStory, useNewStory } from '@/components/story/new-story'
+import { StorySettings } from '@/components/story/story-settings'
 import { Progress } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
-import { Dialog, Menu } from '@/components/ui/overlay'
+import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { recentDays } from '@/data'
 import { personOf } from '@/lib/auth'
@@ -30,7 +31,7 @@ export default function StoriesPage() {
   const user = useUser()
   const create = useNewStory()
   const [creating, setCreating] = useState(false)
-  const [renaming, setRenaming] = useState<Project | null>(null)
+  const [editing, setEditing] = useState<Project | null>(null)
   const [connecting, setConnecting] = useState<Project | null>(null)
   const list = Object.values(projects).sort((a, b) => b.editedAt - a.editedAt)
   const [latest, ...rest] = list
@@ -57,7 +58,7 @@ export default function StoriesPage() {
         {user && <SaveKeys className="mt-8 rounded-2xl bg-paper p-5 shadow-sheet sm:px-8" />}
 
         {latest ? (
-          <Latest project={latest} onRename={setRenaming} onConnect={setConnecting} />
+          <Latest project={latest} onSettings={setEditing} onConnect={setConnecting} />
         ) : (
           <section className="mt-8 rounded-2xl bg-paper p-8 shadow-sheet sm:p-12">
             <p className="max-w-lg text-lg text-ink-2">
@@ -117,7 +118,7 @@ export default function StoriesPage() {
                       <p className="tnum text-sm text-ink-3">{num(projectWords(p))} words</p>
                     </div>
                     <div className="relative z-10 -mr-2 -mt-1.5">
-                      <StoryMenu project={p} onRename={setRenaming} onConnect={setConnecting} />
+                      <StoryMenu project={p} onSettings={setEditing} onConnect={setConnecting} />
                     </div>
                   </div>
                 </li>
@@ -129,7 +130,7 @@ export default function StoriesPage() {
       </main>
 
       <NewStory open={creating} onClose={() => setCreating(false)} />
-      <Rename project={renaming} onClose={() => setRenaming(null)} />
+      <StorySettings project={editing} onClose={() => setEditing(null)} />
       <Connect project={connecting} onClose={() => setConnecting(null)} />
     </div>
   )
@@ -137,12 +138,12 @@ export default function StoriesPage() {
 
 interface MenuProps {
   project: Project
-  onRename: (p: Project) => void
+  onSettings: (p: Project) => void
   onConnect: (p: Project) => void
 }
 
 /** The story you left open, with the last thing you wrote. */
-function Latest({ project, onRename, onConnect }: MenuProps) {
+function Latest({ project, onSettings, onConnect }: MenuProps) {
   const { font } = usePrefs()
   const place = locate(project, project.current)
   const lines = place ? ending(toParagraphs(place.scene.html)) : []
@@ -161,7 +162,7 @@ function Latest({ project, onRename, onConnect }: MenuProps) {
             </p>
           </div>
           <div className="-mr-2 -mt-1">
-            <StoryMenu project={project} onRename={onRename} onConnect={onConnect} />
+            <StoryMenu project={project} onSettings={onSettings} onConnect={onConnect} />
           </div>
         </div>
         {lines.length ? (
@@ -201,13 +202,13 @@ function Latest({ project, onRename, onConnect }: MenuProps) {
   )
 }
 
-function StoryMenu({ project, onRename, onConnect }: MenuProps) {
+function StoryMenu({ project, onSettings, onConnect }: MenuProps) {
   const app = useApp()
   return (
     <Menu
       label={`Options for ${project.title}`}
       items={[
-        { label: 'Rename', icon: <Pencil />, onSelect: () => onRename(project) },
+        { label: 'Story settings', icon: <Settings2 />, onSelect: () => onSettings(project) },
         { label: 'Part of a series', icon: <Library />, onSelect: () => onConnect(project) },
         'divider',
         {
@@ -301,38 +302,5 @@ function Week({ project }: { project: Project }) {
         })}
       </m.ol>
     </section>
-  )
-}
-
-function Rename({ project, onClose }: { project: Project | null; onClose: () => void }) {
-  const app = useApp()
-  return (
-    <Dialog open={Boolean(project)} onClose={onClose} title="Rename your story">
-      <form
-        onSubmit={e => {
-          e.preventDefault()
-          const title = String(new FormData(e.currentTarget).get('title')).trim()
-          if (project && title)
-            app(library.projectEdited({ project: project.id, change: { title } }))
-          onClose()
-        }}
-      >
-        <input
-          name="title"
-          autoFocus
-          aria-label="Name of your story"
-          defaultValue={project?.title}
-          className="field h-14 text-lg font-semibold"
-        />
-        <div className="mt-6 flex justify-end gap-2">
-          <Button look="quiet" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button look="primary" type="submit">
-            Rename
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   )
 }

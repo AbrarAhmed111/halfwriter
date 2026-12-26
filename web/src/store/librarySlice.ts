@@ -140,7 +140,13 @@ const librarySlice = createSlice({
     },
     projectEdited(
       state,
-      { payload }: In<{ change: Partial<Pick<Project, 'title' | 'target' | 'dailyGoal' | 'current' | 'overview'>> }>,
+      {
+        payload,
+      }: In<{
+        change: Partial<
+          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'current' | 'overview'>
+        >
+      }>,
     ) {
       Object.assign(state.projects[payload.project], payload.change)
     },

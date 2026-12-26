@@ -12,7 +12,7 @@ import { useApp, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import type { Follows } from '@/utils/types'
 
-const genres = [
+export const genres = [
   'Fantasy',
   'Romance',
   'Mystery',
