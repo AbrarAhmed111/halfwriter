@@ -7,8 +7,11 @@ import { desk, type Prefs } from './deskSlice'
 import { keyKeeper } from './keyKeeper'
 import { keys } from './keys'
 import { library, type LibraryState } from './librarySlice'
+import { memory } from './memorySlice'
+import { rehome } from './series'
 import type created from './store'
 import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
+import { dropStrayTalks, openTalks, strayTalks } from './talks'
 
 type Store = typeof created
 /** What this browser keeps for writing done signed out, and how the desk is arranged. */
@@ -20,12 +23,14 @@ let store: Store | undefined
 /** Whose stories are open: null when signed out, undefined until that is known. */
 let user: string | null | undefined
 let sync: Sync | undefined
+let talks: ReturnType<typeof openTalks> | undefined
 let open = false
 let timer: ReturnType<typeof setTimeout> | undefined
 
 // Bigger than most pages, so both load once the page is on screen.
 const client = () => import('@/lib/supabaseClient').then(m => m.supabase)
 let cloudFor: typeof import('@/lib/cloud').cloudFor
+let talkCloud: typeof import('@/memory/cloud').talkCloud
 
 /** False means surely signed out, which saves waiting for the client to say so. */
 const maybeSignedIn = () => Object.keys(localStorage).some(key => /^sb-.+-auth-token/.test(key))
@@ -61,21 +66,26 @@ async function show(next: string | null) {
     // Unsent writing waits here for the next sign-in. Otherwise nothing stays behind.
     if (user && !sync?.unsaved()) localStorage.removeItem(accountKey(user))
   }
+  talks?.close(Boolean(user) && !talks.unsaved())
+  talks = undefined
   sync?.stop()
   sync = undefined
   open = false
   user = next
+  store!.dispatch(memory.turned(next))
   store!.dispatch(desk.offlineSet(false))
 
   if (!next) {
     const saved = readBrowser().library
     store!.dispatch(saved ? library.restored(saved) : library.demoReset())
+    talks = openTalks(store!, null)
     begin()
     return
   }
 
   const shelf = readSaved<Shelf>(accountKey(next))
   store!.dispatch(library.restored({ projects: shelf?.projects ?? {} }))
+  const theirs = (talks = openTalks(store!, next, talkCloud(next)))
   const mine = createSync({
     cloud: cloudFor(next),
     shelf,
@@ -91,6 +101,12 @@ async function show(next: string | null) {
       // A browser that has never seen this account waits for its stories to arrive.
       if (!open) begin()
       save()
+      // Both hang on the stories, so they follow once those are in the account.
+      void theirs
+        .sync()
+        .then(() => import('@/memory/keeper'))
+        .then(keeper => (sync === mine ? keeper.tend() : undefined))
+        .catch(e => console.error('Story Memory could not start:', e))
     },
     clashed: titles =>
       notify(
@@ -153,7 +169,7 @@ export function keepStories(from: Store) {
     listening = true
     try {
       const supabase = await client()
-      cloudFor = (await import('@/lib/cloud')).cloudFor
+      ;[{ cloudFor }, { talkCloud }] = await Promise.all([import('@/lib/cloud'), import('@/memory/cloud')])
       if (stopped) return
       const { data } = supabase.auth.onAuthStateChange((_event, session) =>
         turn(session?.user.id ?? null),
@@ -172,7 +188,10 @@ export function keepStories(from: Store) {
   void listen()
 
   // Only when something is waiting, or an idle tab would save over a busy one.
-  const leaving = () => timer && save()
+  const leaving = () => {
+    if (timer) save()
+    talks?.leaving()
+  }
   const look = () => check()
   window.addEventListener('pagehide', leaving)
   window.addEventListener('online', look)
@@ -192,9 +211,14 @@ export function keepStories(from: Store) {
 
 export const retrySync = () => check()
 
+/** Sends everything that is still only here. */
+async function finish() {
+  return (await sync!.finish()) && (!talks?.unsaved() || ((await talks.sync()) && !talks.unsaved()))
+}
+
 /** Signs out of this browser only. False when some writing could not be sent first. */
 export async function signOut() {
-  const sent = sync ? await Promise.race([sync.finish(), wait(8_000).then(() => false)]) : true
+  const sent = sync ? await Promise.race([finish(), wait(8_000).then(() => false)]) : true
   const supabase = await client()
   // The next person at this computer must not spend this writer's AI credit.
   const clear = () => store?.dispatch(ais.restored({}))
@@ -227,17 +251,27 @@ export function strayStories(): Project[] {
 /** Moves those stories into the account. They leave the browser once the account has them. */
 export async function bringStrays() {
   const strays = strayStories()
+  // Books that belong together have to find each other under their new names.
+  const ids = new Map<string, string>()
+  strays.forEach(s => ids.set(s.id, freeId(s.id, taken => Boolean(stories()[taken]) || [...ids.values()].includes(taken))))
   const added = strays.map(story => {
-    const id = freeId(story.id, taken => Boolean(stories()[taken]))
-    store!.dispatch(library.projectPut({ ...story, id }))
+    const id = ids.get(story.id)!
+    store!.dispatch(library.projectPut({ ...rehome(story, ids), id }))
+    strayTalks(story.id).forEach(talk => store!.dispatch(memory.talkPut({ project: id, talk })))
     return id
   })
-  if (!(await sync?.finish())) {
+  if (!sync || !(await finish())) {
     added.forEach(id => store!.dispatch(library.projectRemoved(id)))
     return false
   }
+  const account = user
+  if (account)
+    void import('@/bible/shelf')
+      .then(shelf => shelf.moveImports(ids, account))
+      .catch(error => console.error('Story bibles stayed in this browser:', error))
   const saved = readBrowser()
   strays.forEach(({ id }) => delete saved.library?.projects[id])
+  dropStrayTalks(strays.map(s => s.id))
   writeSaved(STORAGE_KEY, saved)
   return true
 }

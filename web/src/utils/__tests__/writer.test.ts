@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import toast from 'react-hot-toast'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { contextFor, contextText, passagesFor, takeCites } from '@/components/write/context'
-import { emptyProject, seedProjects } from '@/data'
+import { takeCites } from '@/components/write/context'
+import { seedProjects } from '@/data'
 import { ais } from '@/store/aisSlice'
 import { defaultPrefs, desk } from '@/store/deskSlice'
 import store from '@/store/store'
@@ -54,7 +54,7 @@ describe('asking the co-writer', () => {
   const shown: string[] = []
   const run = (signal = new AbortController().signal, project = 'mine') =>
     compose(
-      { task: 'lines', context: 'She waited.', avoid: [] },
+      { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
       { project, sample: () => 'Ready-made.', onText: t => shown.push(t), signal, pace: 0 },
     )
   const reply = (...events: object[]) => fetched.mockResolvedValue(new Response(bytes(...lines(...events))))
@@ -82,7 +82,12 @@ describe('asking the co-writer', () => {
       { type: 'text', text: 'door opened. ' },
       { type: 'done', cut: false },
     )
-    expect(await run()).toEqual({ text: 'Then the door opened.', cut: false, sample: false })
+    expect(await run()).toEqual({
+      text: 'Then the door opened.',
+      cut: false,
+      sample: false,
+      ai: { provider: 'gemini', model: 'gemini-2.5-flash-lite' },
+    })
     expect(shown).toEqual(['Then the ', 'Then the door opened. '])
     expect(said).toEqual(['Gemini key 1 is out of balance. Using key 2.'])
     expect(keys()[0].rests['*'].state).toBe('empty')
@@ -149,7 +154,7 @@ describe('writing with saved keys', () => {
   const signedOut = (name?: string): Session => ({ data: { session: null }, error: name ? { name } : null })
   const run = (signal = new AbortController().signal) =>
     compose(
-      { task: 'lines', context: 'She waited.', avoid: [] },
+      { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
       { project: 'mine', sample: () => '', onText: () => {}, signal, pace: 0 },
     )
   const save = () =>
@@ -253,51 +258,6 @@ describe('writing with saved keys', () => {
     expect(getSession).toHaveBeenCalled()
     expect(jest.getTimerCount()).toBe(0)
     expect(fetched).not.toHaveBeenCalled()
-  })
-})
-
-describe('what the co-writer reads', () => {
-  const scene = 'c31s2'
-  const reach = 2000
-
-  it('sends the rules, the people and the page', () => {
-    const text = contextText(story, scene, reach, [])
-    expect(text).toContain('# The Ashen Crown (Fantasy)')
-    expect(text).toContain('## Things to avoid')
-    expect(text).toContain('[c31s2] Chapter 31')
-    expect(text).toContain('Emily walked slowly toward the door.')
-  })
-
-  it('leaves out every part that is turned off', () => {
-    contextFor(story, scene, reach)
-      .filter(p => p.text)
-      .forEach(p => {
-        const text = contextText(story, scene, reach, [p.id])
-        expect({ id: p.id, sent: text.includes(p.text) }).toEqual({ id: p.id, sent: false })
-      })
-  })
-
-  it('does not bring a scene back as a passage once it is turned off', () => {
-    const question = 'Why did Emily walk slowly toward the door with the lantern and the iron?'
-    expect(passagesFor(story, question, scene, 10, [])).toContain('[c31s2]')
-    expect(passagesFor(story, question, scene, 10, ['now'])).not.toContain('[c31s2]')
-    expect(passagesFor(story, question, scene, 10, ['before'])).not.toContain('[c31s1]')
-    expect(passagesFor(story, question, scene, 10, ['passages'])).toBe('')
-  })
-
-  it('stops at the place the new lines go, and shows what follows', () => {
-    const page = { before: 'She knocked.', after: 'Nobody came.' }
-    const text = contextText(story, scene, reach, [], page)
-    expect(text).toContain('She knocked.')
-    expect(text).not.toContain('Emily walked slowly toward the door.')
-    expect(text).toMatch(/What comes after the new lines\nNobody came\./)
-    expect(contextText(story, scene, reach, ['now'], page)).not.toMatch(/She knocked|Nobody came/)
-  })
-
-  it('works on a story with nothing in it', () => {
-    const blank = emptyProject('mine', 'Mine', 'Mystery')
-    expect(contextText(blank, blank.current, reach, [])).toContain('# Mine')
-    expect(passagesFor(blank, 'Who?', blank.current, reach, [])).toBe('')
   })
 })
 

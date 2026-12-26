@@ -1,7 +1,9 @@
 import { notify } from '@/components/ui/toast'
 import { ais, anyConnected } from '@/store/aisSlice'
+import type { Gathered } from '@/memory/gather'
+import { memory, type Run } from '@/store/memorySlice'
 import store from '@/store/store'
-import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Used } from './ais'
+import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Made, type Used } from './ais'
 import { stream, type ActionId } from './cowriter'
 
 // Not taken from axios.ts, which would add all of axios to the writing page.
@@ -11,17 +13,31 @@ const server = process.env.NEXT_PUBLIC_BASE_URL
 const SAMPLE = 'the-ashen-crown'
 
 export type Job =
-  | { task: 'chat'; text: string; context: string; history: { role: 'user' | 'assistant'; content: string }[] }
-  | { task: 'lines'; context: string; idea?: string; avoid: string[] }
-  | { task: 'read'; context: string }
-  | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; context: string; avoid: string[] }
+  | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[] }
+  | { task: 'check'; text: string; read: Gathered }
+  | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare'; context: string }
+  | { task: 'summary'; text: string }
+  | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; read: Gathered; avoid: string[] }
+
+export interface Turn {
+  role: 'user' | 'assistant'
+  content: string
+}
 
 type WriterEvent =
   | ({ type: 'failed' } & Failure)
   | ({ type: 'using' } & Used)
   | { type: 'text'; text: string }
   | { type: 'restart' }
-  | { type: 'done'; cut: boolean }
+  | {
+      type: 'read'
+      sent: { id: string; tokens: number; short: boolean }[]
+      left: { id: string; why: string }[]
+      budget: number
+      window: number
+    }
+  | { type: 'done'; cut: boolean; usage?: Pick<Run, 'input' | 'output' | 'cached' | 'context' | 'saved' | 'cost'> }
   | { type: 'error' }
 
 /** Something the writer can act on, in words to show them. */
@@ -39,7 +55,7 @@ const problems = {
 const SIGN_IN_WAIT = 8_000
 
 /** The sign-in token. The client can't be told to stop or hurry, so the wait is cut short here. */
-async function signInToken(signal: AbortSignal) {
+export async function signInToken(signal: AbortSignal) {
   signal.throwIfAborted()
   let timer: ReturnType<typeof setTimeout> | undefined
   let stop = () => {}
@@ -79,12 +95,46 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
+/** Notes what an answer took and what it was given, here and in the account of a writer who has one. */
+function note(
+  project: string,
+  job: Job,
+  ai: Made,
+  usage: NonNullable<Extract<WriterEvent, { type: 'done' }>['usage']>,
+  given?: Extract<WriterEvent, { type: 'read' }>,
+) {
+  if (!project) return
+  const pieces = 'read' in job ? job.read.pieces : []
+  const why = 'read' in job ? job.read.why : {}
+  const of = (id: string) => pieces.find(p => p.id === id)
+  const name = (id: string) => (of(id)?.name ?? id).replace(/\s*\[[\w-]+\]\s*/g, ' ').trim()
+  const looked = (given?.sent ?? []).flatMap(s => (of(s.id)?.tier === 'found' ? [of(s.id)!.score] : []))
+  const run: Run = {
+    at: Date.now(),
+    job: job.task === 'rewrite' ? job.action : job.task,
+    ...ai,
+    ...usage,
+    relevance: looked.length ? looked.reduce((sum, s) => sum + s, 0) / looked.length : null,
+    budget: given?.budget ?? 0,
+    window: given?.window ?? 0,
+    sent: (given?.sent ?? []).map(s => ({ ...s, short: Boolean(s.short), name: name(s.id), why: why[s.id] ?? '' })),
+    left: (given?.left ?? []).map(l => ({ ...l, name: name(l.id) })),
+  }
+  store.dispatch(memory.ran({ project, run }))
+  const { owner } = store.getState().memory
+  if (owner)
+    import('@/memory/cloud')
+      .then(cloud => cloud.memoryCloud(owner).log(project, run))
+      .catch(error => console.error('Usage was not saved:', error))
+}
+
 /**
  * Has the co-writer do something, showing the words as they come. Moves across the
  * writer's keys and AIs as they fail. Null when it was stopped.
  */
 export async function compose(
-  job: Job,
+  /** A function when finding what to send takes a moment. It isn't called without an AI. */
+  asked: Job | (() => Promise<Job>),
   {
     project,
     sample,
@@ -94,33 +144,44 @@ export async function compose(
   }: {
     project: string
     sample: () => string
-    onText: (soFar: string) => void
+    /** Also told which AI is writing. Ready-made replies come from none. */
+    onText: (soFar: string, ai?: Made) => void
     signal: AbortSignal
     pace?: number
   },
-): Promise<{ text: string; cut: boolean; sample: boolean } | null> {
+): Promise<{ text: string; cut: boolean; sample: boolean; ai?: Made } | null> {
   const { ais: mine, desk } = store.getState()
   if (!anyConnected(mine)) {
     if (project !== SAMPLE) throw new WriterError(problems.none)
     const text = sample()
     return (await stream(text, onText, signal, pace)) ? { text, cut: false, sample: true } : null
   }
-  const { localOnly, models } = desk.prefs
+  const { localOnly, models, order } = desk.prefs
   if (localOnly && !aiList.some(a => a.start && isConnected(a.id, mine[a.id])))
     throw new WriterError(problems.local)
-  const route = routeFor(mine, job.task === 'chat' || job.task === 'read' ? models.analysis : models.writing, localOnly)
+  const job = typeof asked === 'function' ? await asked() : asked
+  if (signal.aborted) return null
+  const thinking = job.task !== 'lines' && job.task !== 'rewrite'
+  // The AI that writes is at the top of the list in Settings.
+  const route = routeFor(mine, thinking ? models.analysis : models.writing, localOnly, Date.now(), [
+    models.writing,
+    ...order,
+  ])
   if (!route.length) throw new WriterError(failureMessage([]))
 
   let text = ''
+  let ai: Made | undefined
+  let given: Extract<WriterEvent, { type: 'read' }> | undefined
   const failures: Failure[] = []
   try {
     const saved = route.some(stop => stop.keys.some(key => 'sealed' in key))
     // Only saved keys need it, so browser keys never wait on the account.
     const token = saved ? await signInToken(signal) : null
+    const { read, ...rest } = { read: undefined, ...job }
     const response = await fetch(`${server}/api/writer/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
-      body: JSON.stringify({ ...job, ais: route }),
+      body: JSON.stringify({ ...rest, ...(read && { pieces: read.pieces, whole: read.whole }), ais: route }),
       signal,
     })
     if (response.status === 401) throw new WriterError(problems.signIn)
@@ -134,21 +195,26 @@ export async function compose(
           store.dispatch(ais.keyFailed({ ...event, now: Date.now() }))
           break
         case 'using': {
-          const note = switchNote(failures, event, store.getState().ais)
+          const switched = switchNote(failures, event, store.getState().ais)
           store.dispatch(ais.keyWorked(event))
-          if (note) notify(note)
+          ai = { provider: event.provider, model: event.model }
+          if (switched) notify(switched)
           break
         }
         case 'text':
           text += event.text
-          onText(text)
+          onText(text, ai)
           break
         case 'restart':
           text = ''
           onText(text)
           break
+        case 'read':
+          given = event
+          break
         case 'done':
-          return { text: text.trimEnd(), cut: event.cut, sample: false }
+          if (event.usage && ai) note(project, job, ai, event.usage, given)
+          return { text: text.trimEnd(), cut: event.cut, sample: false, ai }
         case 'error':
           throw new WriterError(failureMessage(failures))
       }

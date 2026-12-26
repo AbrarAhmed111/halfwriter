@@ -20,7 +20,11 @@ export interface Prefs {
   reach: number
   contextOff: string[]
   models: Record<'writing' | 'analysis' | 'continuity' | 'embedding', string>
+  /** The AIs that take over when the first can’t, by id. Those not named come after. */
+  order: string[]
   localOnly: boolean
+  /** Lets an AI turn the story into numbers, to find things that are said in other words. */
+  meaning: boolean
   autoRead: boolean
 }
 
@@ -63,7 +67,9 @@ export const defaultPrefs: Prefs = {
     continuity: 'gemini',
     embedding: 'ollama',
   },
+  order: [],
   localOnly: false,
+  meaning: false,
   autoRead: true,
 }
 

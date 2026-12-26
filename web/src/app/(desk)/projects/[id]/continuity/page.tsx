@@ -110,8 +110,8 @@ export default function CheckPage() {
       }
       className="max-w-4xl"
       actions={
-        <Button onClick={checkAll} disabled={checking}>
-          <RefreshCw className={cn('h-4 w-4', checking && 'animate-spin')} />
+        <Button onClick={checkAll} busy={checking}>
+          {!checking && <RefreshCw className="h-4 w-4" />}
           {checking ? 'Reading' : 'Check again'}
         </Button>
       }

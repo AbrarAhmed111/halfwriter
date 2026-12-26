@@ -1,0 +1,216 @@
+# Story Memory
+
+HalfWriter remembers a novel so its author never has to explain it again. The memory belongs to the story, not to an
+AI model or a conversation: change the AI, close the tab, come back in a month, and it is still there.
+
+Three rules shape it:
+
+1. **The author is the author.** The co-writer edits, suggests and warns. Nothing becomes part of the story until the
+   author says so.
+2. **Send what matters, not everything.** Each kind of work gets its own depth and its own token budget.
+3. **A secret stays a secret.** The co-writer knows what is coming so it can stay consistent, and is told what may not
+   be hinted at yet.
+
+## How it fits together
+
+```text
+story (browser, synced to public.stories)
+  │ cut into pieces               web/src/memory/chunks.ts
+  ├─► found here, in the browser  search.ts, gather.ts    works signed out and offline
+  └─► kept level in the account   keeper.ts, cloud.ts     public.story_memory, story_links
+                                  embed.ts ──► /api/writer/embed   only if the author turns it on
+asking for something
+  gather.ts   what this work needs, ranked, with a reason for each piece
+  │
+  ▼
+llm           context_budget.py fits it to the model · writer_prompts.py puts it in order · gateway sends it
+  │
+  ▼
+answer        guard.ts checks a rewrite · notes.ts turns planning answers into suggestions to approve
+```
+
+The manuscript stays the only source of truth. Everything in `story_memory` is made from it and can be made again, so
+there was nothing to convert: an existing story is indexed the first time it is opened after signing in.
+
+## What is remembered
+
+| Kind | From | Can be hidden until a chapter |
+| --- | --- | --- |
+| Prose | Scenes, in pieces of about 180 words | |
+| Chapter summaries | Written by the author, or by their AI on request | |
+| People, places, things, groups, rules | People and World | |
+| Facts, relationships, events, open questions | People, World, Timeline, Plot | |
+| Plans: events, deaths, twists, hints, outlines | Plan | Yes |
+| Secrets, and who in the story knows them from when | Plan | Yes |
+| Decisions, confirmed, proposed or ruled out | Plan | |
+| Premise, themes, conflicts, direction, ending | Plan | The ending, always |
+| Writing style and rules | Style | |
+| Planning conversations | Talk | Only used for planning |
+
+**Cutting prose.** Paragraphs are never cut. A piece ends at a scene break or where two paragraphs share the fewest
+words, and avoids ending inside a conversation.
+
+**Only what changed.** A piece of prose is named after its own words, and every piece carries a stamp of its content.
+Saving compares stamps, sends what is new and removes what is gone. If only a title or a chapter number changed, the
+embedding is kept. A database trigger clears an embedding whenever its words change, so a stale one can't survive.
+Embedding waits until writing has paused for 20 seconds.
+
+## How things are found
+
+`gather.ts` first takes what the work always needs, such as style, rules, who is present and the text around the passage.
+Then it looks things up in up to four ways and merges the rankings:
+
+- **By words:** BM25 in the browser. With an account, Postgres full-text search too.
+- **By meaning:** pgvector, if the author turned it on and has an AI that can do it.
+- **By people:** pieces about the same people, more so when several of them share a scene.
+- **By ties:** relationships and other links, one step away.
+
+The merged list is reranked by chapters named in the question ("chapter eight", "chapters two to four"), by the kind of
+thing asked about, and by closeness in the story. Weak matches and near repeats are dropped. While editing, prose
+from later chapters is never used. Searching by meaning gets 1.5 seconds; after that the answer goes on without it.
+
+There is no index on embeddings, on purpose. Row level security limits every search to one author and one story, which
+is a few thousand rows at most. An exact scan of those is fast and misses nothing.
+
+## Secrets and what is still to come
+
+Say John dies in chapter 40, Mara is responsible, and readers must not learn it before chapter 35. On the Plan page
+that is one secret: *happens in* 40, *readers find out in* 35, *who knows* Mara.
+
+When the author edits chapter 5, the co-writer is told:
+
+> Chapter 40 (still to come): Mara cut the rope. Readers must not learn this before chapter 35. Knows it by now: Mara.
+> Doesn't know it yet: John.
+
+It arrives under "Secrets to keep", with an instruction never to reveal, hint at or bring it forward. Fixing grammar and
+shortening are not told at all, because they don't need it. Planning and questions from the author talk about it openly.
+
+No prompt can promise that a model obeys. So `guard.ts` also reads every rewrite before the author accepts it, without an
+AI, and warns when it brings in someone the passage didn't have or uses the words of a hidden secret. It compares words,
+so a hint in entirely different words can get past it. The original stays on the page until the author accepts.
+
+## Sequels and prequels
+
+A story can be connected to another one it comes after, before, or both (`Project.follows`). HalfWriter asks when a file is
+brought in, and names the people both books share. It asks for a new story too, and "Part of a series" in a story's menu
+changes it later.
+
+- **People come along when they are mentioned**, and so do places and things. `earlier.ts` looks for their names each
+  time writing pauses, without an AI. Each keeps a copy of what the other book says (`Entity.from`), apart from what is
+  new here. The copy follows the other book and stays when that book is deleted. The other book is never changed.
+- **In a sequel**, what happened before is known. Its chapter summaries and world rules are sent when the work looks
+  that far. Its pages are looked up only for talking, planning and checking, by words and by people.
+- **In a prequel**, only traits, way of talking and past are sent as known. The rest becomes secrets that are never
+  told, so the warnings and the check after a rewrite cover them.
+- **Both** is for a book that goes on after another one and also back to before it. The author marks the chapters set
+  before it (`Chapter.past`), and the co-writer follows the open chapter. In a marked chapter the other book is still to
+  come, and so are this book's unmarked chapters. In the others, all of it is known. Planning isn't tied to a chapter and
+  sees everything. A flashback inside a chapter can't be marked.
+- **A series** reaches back through every book, and the author can say for each one where the story stands
+  (`Follows.rest`). Until they do, the answer for the nearest book counts for all of them. See `web/src/store/series.ts`.
+
+Pages of other books are not searched by meaning, and an answer names the book instead of linking to the page.
+
+## Planning conversations
+
+The Talk page saves every conversation with the story. Its answers can suggest notes: an event, a secret, a decision, a
+person. Each one appears as a card with **Yes, that's decided**, **Keep as an idea**, **Rule it out** and **Don't save**.
+Until the author picks one, nothing changes. Ideas are never treated as true, and what was ruled out is remembered so it
+isn't suggested again. When two devices add to the same conversation, both keep their messages.
+
+## Importing a story bible
+
+Every project has "Import story bible" on its Story page, at `/projects/<id>/import`. It takes a Word file, a text or
+Markdown file, or pasted text, and nothing in the story changes until the author approves it.
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Split | The text is cut into sections by its headings, each with a stamp of its content | `web/src/bible/source.ts` |
+| Read | An AI takes each section apart into facts with a kind, a certainty and the exact words they come from. Pages it passes over are read once more, a few at a time | `run.ts`, `facts.ts` |
+| Match | Names that may mean the same person or place are paired. Only clear matches are used | `targets.ts` |
+| Veil | Facts that give a secret away are moved from open profiles to the secrets | `targets.ts`, `facts.ts` |
+| Join | Facts of one kind that make one point become one suggestion. A wording that drops too much is refused | `targets.ts` |
+| Compare | Each point is compared with the saved record and the passages that matter for it | `targets.ts`, `compare.ts` |
+| Decide | The author approves, edits, leaves out parts or rejects. Contradictions need an answer first | `web/src/components/bible` |
+| Save | Records are added or updated in place and keep their ids. Where each came from is kept in `origins` | `adopt.ts` |
+
+Things worth knowing when changing it:
+
+- An idea is never saved as canon. "May", "might" and open questions become decisions that are not settled.
+- Approving puts records into the project like any other edit, so Story Memory embeds only those records again.
+- Ids are made from the import and the point, so approving twice or after an interruption adds nothing twice.
+- Progress is stored after every answer in `public.bible_imports`, or in the browser when signed out. Opening an
+  unfinished import offers to carry on from there.
+- Pages that are word for word the same as in an earlier import aren't read again, and facts the author decided on
+  aren't asked about again. Raise `READING` in `run.ts` when reading changes enough that old results shouldn't be reused.
+- Another file type needs one more branch in `textOf` in `source.ts`.
+
+## Spending fewer tokens
+
+- **A budget for each kind of work**, from 900 tokens of story for grammar to 24,000 for a consistency check
+  (`BUDGETS` in `context_budget.py`). It is enforced, not only measured.
+- **Fitted to each model.** The budget is worked out again for every model tried, so a backup with a smaller window
+  gets a smaller request.
+- **Short forms before cuts.** What doesn't fit is sent as a summary first and left out last. Rules, style and plot
+  warnings are never dropped.
+- **Layers.** Nearby scenes come as text, and far chapters as one-line summaries.
+- **Nothing twice.** Pieces that repeat each other are dropped, and the passage is sent once.
+- **A stable start.** What changes least comes first, so providers that reuse the start of a request can charge less
+  for it. Claude is told where to do this.
+- **No AI where none is needed.** Searching, ranking, spotting names and the check after a rewrite all run in code.
+
+The Memory page shows this for each answer: tokens read, reused and written, what was sent and why, what was left out
+and why, and the cost when the price is known. Signed in, the numbers are also kept in `ai_usage`. It holds no story text.
+
+Tokens are estimated from the length of the text before a request, separately for each family of models, and corrected
+by what the provider really counted. "Not sent" is an estimate, not a bill.
+
+## Privacy and access
+
+- Every table has row level security: a writer reaches only their own rows. Both database functions run with the
+  writer's own rights.
+- Embedding uses the writer's own key and sends their text to that AI. It is off until they turn it on, and "Keep my
+  writing away from online AIs" limits it to Ollama.
+- "What your co-writer reads" can turn off any part.
+- Deleting a story deletes its memory and conversations. Its usage numbers stay until the account is deleted.
+
+## Where it differs from Ansly
+
+Ansly's token handling was read before this was designed. Kept from it: stable rules first for caching, a budget and
+effort for each kind of work, evidence scored before it is sent, embeddings renewed by content hash, and unknown prices
+shown as unknown instead of guessed.
+
+| Ansly | HalfWriter |
+| --- | --- |
+| Budgets are monitored but don't limit | Budgets are enforced |
+| Four letters count as one token for every model | Estimated per family of models, and corrected by real counts |
+| Doesn't look at the model's window | Fitted again for every model, including backups |
+| Keywords with a boost for meaning | Four rankings merged, then reranked for the work |
+| A record fits whole or not at all | A short form is tried before leaving it out |
+| Near repeats are sent | Near repeats are dropped |
+| No view of why something was picked | A reason for every piece, sent or left out |
+
+## Changing it
+
+| To change | Look at |
+| --- | --- |
+| How deep a kind of work looks | `depths` in `web/src/memory/gather.ts` |
+| How many tokens it may use | `BUDGETS` in `llm/src/app/services/context_budget.py` |
+| Which AIs can embed | `EMBEDDERS` in `llm/src/app/gateway/embeddings.py` and `web/src/memory/embedders.ts` |
+| Windows and prices of models | `llm/src/app/gateway/models.py`, or `MODEL_PRICING_JSON` |
+| How much a local AI may read | `LOCAL_CONTEXT_TOKENS`, together with `OLLAMA_CONTEXT_LENGTH` |
+| Tables and search | `supabase/migrations/20261226024757_create_story_memory.sql` |
+
+Every embedding is stored with 1,024 numbers and the name of its model. Changing the embedding AI makes the
+story's pieces get embedded again in the background; until then, searching by words covers for them.
+
+When none of the writer's keys for that AI can embed, the next connected AI that can takes over and stays the choice.
+A short outage doesn't cause a switch, because the new AI has to read every story again.
+
+## Known limits
+
+- Searching by meaning and Postgres full-text need an account. Signed out, everything else works.
+- Indexing runs in the browser, so it pauses when the tab closes and picks up where it left off.
+- Claude can't embed. A writer who only uses Claude needs a second AI for searching by meaning.
+- Only Claude's prices are listed. Others show as unknown until they are added.
+- Chapter summaries by AI are written when the author asks, because they cost the author tokens.

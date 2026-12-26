@@ -32,6 +32,15 @@ export function authMessage(error: Failure) {
   return 'Something went wrong. Try again.'
 }
 
+/** The writer's own picture, or else the one Google gave us. */
+function pictureOf({ photo, avatar_url, picture }: User['user_metadata']) {
+  if (typeof photo === 'string' && photo)
+    return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/avatars/${photo}`
+  return [avatar_url, picture].find(
+    (url): url is string => typeof url === 'string' && url.startsWith('https://'),
+  )
+}
+
 /** How a signed-in writer is shown. Accounts without a name go by their email. */
 export function personOf(user: Pick<User, 'email' | 'user_metadata'>) {
   const email = user.email ?? ''
@@ -42,5 +51,14 @@ export function personOf(user: Pick<User, 'email' | 'user_metadata'>) {
     .map(w => [...w][0] ?? '')
     .join('')
     .toUpperCase()
-  return { name, first: words[0], email, initials }
+  const { photo } = user.user_metadata
+  return {
+    name,
+    first: words[0],
+    email,
+    initials,
+    picture: pictureOf(user.user_metadata),
+    /** The picture is one they added, so it can be removed. */
+    added: Boolean(photo),
+  }
 }

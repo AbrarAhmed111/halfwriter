@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import type { Chapter, Project, Scene } from './types'
+import type { Plan, Chapter, Project, Scene } from './types'
 
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs))
 
@@ -98,6 +98,10 @@ export const chapterWords = (chapter: Chapter) =>
 
 export const projectWords = (project: Project) =>
   chaptersOf(project).reduce((sum, c) => sum + chapterWords(c), 0)
+
+/** What the author has planned, in chapter order. What has no chapter yet comes last. */
+export const plansOf = (project: Project): Plan[] =>
+  [...(project.plans ?? [])].sort((a, b) => (a.chapter ?? Infinity) - (b.chapter ?? Infinity) || 0)
 
 /** Chapters that already have prose in them. */
 export const writtenChapters = (project: Project) =>

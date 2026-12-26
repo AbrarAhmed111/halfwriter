@@ -178,7 +178,8 @@ describe('getting to know the people', () => {
         '{"kind":"question","name":"Cut sho',
       ].join('\n'),
     )
-    learn(story, finds, { mine: true, dropped: ['Kevin'] })
+    const ai = { provider: 'gemini' as const, model: 'gemini-2.5-flash-lite' }
+    learn(story, finds, { mine: true, dropped: ['Kevin'], ai })
     expect(story.entities.find(e => e.name === 'Margaret')).toMatchObject({
       summary: 'My own words.',
       traits: ['Patient'],
@@ -188,6 +189,9 @@ describe('getting to know the people', () => {
       appears: [1],
     })
     expect(story.parts[0].chapters[0].summary).toBe('Kevin leaves.')
+    // Marked with who noticed it, so its icon can be shown.
+    expect(story.entities.find(e => e.name === 'The road')?.ai).toEqual(ai)
+    expect(story.events[0].ai).toEqual(ai)
     expect(story.events.map(e => [e.title, e.who.length])).toEqual([['He leaves', 1]])
     expect(story.threads).toEqual([])
   })

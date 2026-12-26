@@ -4,6 +4,7 @@ import { ChartSpline } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Empty } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -268,7 +269,10 @@ export default function TimelinePage() {
                     {e.day}
                   </span>
                   <div className="min-w-0 flex-1 basis-48">
-                    <p className="text-md font-semibold">{e.title}</p>
+                    <p className="text-md font-semibold">
+                      {e.title}
+                      <AiMark made={e.ai} className="ml-2 align-[-0.15em]" />
+                    </p>
                     <p className="text-ink-2">{e.detail}</p>
                   </div>
                   <span className="flex -space-x-2">

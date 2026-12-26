@@ -3,9 +3,10 @@
 import { useMemo } from 'react'
 import { Toggle } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
-import { useApp, usePrefs } from '@/store/hooks'
+import { useApp, usePrefs, useStore } from '@/store/hooks'
 import type { Place } from '@/utils/text'
 import type { Project } from '@/utils/types'
+import { LastRead } from '@/components/story/last-read'
 import { contextFor } from './context'
 
 const groups = [
@@ -19,6 +20,7 @@ const groups = [
 export function Reads({ project, place }: { project: Project; place: Place }) {
   const app = useApp()
   const { reach, contextOff } = usePrefs()
+  const last = useStore(s => s.memory.runs[project.id]?.[0])
   const pieces = useMemo(
     () => contextFor(project, place.scene.id, reach),
     [project, place.scene.id, reach],
@@ -26,10 +28,16 @@ export function Reads({ project, place }: { project: Project; place: Place }) {
   return (
     <>
       <p className="-mt-2 text-md text-ink-2">
-        Before it writes a word, it reads these parts of your story. Turn off
-        anything you’d rather keep to yourself.
+        Before it writes a word, it picks what matters from these parts of your
+        story. Turn off anything you’d rather keep to yourself.
       </p>
       <div className="-mx-2 mt-5 max-h-[52vh] space-y-5 overflow-y-auto px-2">
+        {last && (
+          <section>
+            <h3 className="text-sm font-semibold text-ink-3">Last time</h3>
+            <LastRead run={last} />
+          </section>
+        )}
         {groups.map(g => {
           const mine = pieces.filter(p => p.group === g)
           if (!mine.length) return null

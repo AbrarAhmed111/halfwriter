@@ -1,0 +1,496 @@
+import {
+  BOOKS, contextFor, decided, firstWords, labelled, lastWords, list, PASSAGES, words,
+} from '@/components/write/context'
+import { chaptersOf, countWords, locate, toParagraphs, toPlain } from '@/utils/text'
+import { goesBothWays, isPast, sideOf, type Related as Relation } from '@/store/series'
+import type { Project, Way } from '@/utils/types'
+import { aimOf } from './ask'
+import { namedIn, profile, remember, type Chunk, type ChunkKind } from './chunks'
+import { isAhead, isHidden, warning } from './guard'
+import { findWords, overlap, ready } from './search'
+
+export type JobId =
+  | 'polish' | 'rewrite' | 'expand' | 'shorten' | 'describe' | 'tension' | 'emotion' | 'show' | 'dialogue'
+  | 'lines' | 'chat' | 'plan' | 'check'
+
+export interface Need {
+  job: JobId
+  scene: string
+  /** The words being changed or checked, or the question. */
+  text: string
+  /** The scene up to where new lines go, and what follows. */
+  page?: { before: string; after: string }
+  /** What the writer turned off. */
+  off: string[]
+}
+
+/** One thing for the server to weigh. See Piece in llm/src/app/schemas/writer.py. */
+export interface Piece {
+  id: string
+  name: string
+  text: string
+  /** Sent instead when there is no room for all of it. */
+  brief?: string
+  tier: 'story' | 'scene' | 'found'
+  score: number
+  must?: boolean
+}
+
+export interface Gathered {
+  pieces: Piece[]
+  /** Letters in everything the story knows. */
+  whole: number
+  /** Why each piece was looked up, in words for the writer. */
+  why: Record<string, string>
+}
+
+/** What the account's search found. The server ranks by words, by meaning, by people and by ties. */
+export interface Hit {
+  id: string
+  by_words: number | null
+  by_meaning: number | null
+  by_people: number | null
+  by_links: number | null
+  closeness: number | null
+}
+export type Search = (ask: {
+  text: string
+  people: string[]
+  kinds: ChunkKind[]
+  near: number
+}) => Promise<Hit[]>
+
+/** How deep to go for each kind of work. Fixing a comma needs no plot, and planning needs nearly all of it. */
+interface Depth {
+  /** Words of the scene around the passage. */
+  around: number
+  cast: 'names' | 'short' | 'full'
+  /** What is still to come: kept out, sent as a warning, or talked about openly. */
+  future: 'out' | 'warn' | 'open'
+  /** Pieces to look up. */
+  found: number
+  /** Pieces to look up in the books this one belongs with. */
+  books?: number
+  /** Summaries of the chapters before: none, the last few, or all of them. */
+  before: 0 | 3 | 'all'
+  kinds: ChunkKind[]
+}
+
+const PROSE: ChunkKind[] = ['prose', 'fact', 'bond', 'event']
+const ALL: ChunkKind[] = [
+  'prose', 'summary', 'person', 'place', 'thing', 'group', 'rule', 'fact', 'bond', 'event', 'plan', 'secret',
+  'question', 'decision', 'overview',
+]
+const edit: Depth = { around: 450, cast: 'short', future: 'warn', found: 3, before: 0, kinds: PROSE }
+const depths: Record<JobId, Depth> = {
+  polish: { around: 60, cast: 'names', future: 'out', found: 0, before: 0, kinds: [] },
+  shorten: { around: 200, cast: 'names', future: 'out', found: 0, before: 0, kinds: [] },
+  rewrite: edit,
+  show: edit,
+  describe: { ...edit, kinds: ['prose', 'place', 'thing', 'rule', 'fact'] },
+  expand: { ...edit, cast: 'full', found: 4 },
+  tension: { ...edit, cast: 'full', found: 4 },
+  emotion: { ...edit, cast: 'full', found: 4 },
+  dialogue: { ...edit, cast: 'full', found: 6, before: 3 },
+  lines: { around: 2000, cast: 'full', future: 'warn', found: 5, before: 'all', kinds: [...PROSE, 'question'] },
+  chat: { around: 900, cast: 'full', future: 'open', found: 14, books: 6, before: 'all', kinds: ALL },
+  plan: { around: 0, cast: 'short', future: 'open', found: 22, books: 8, before: 'all', kinds: [...ALL, 'talk'] },
+  check: { around: 300, cast: 'full', future: 'open', found: 16, books: 6, before: 'all', kinds: ALL },
+}
+
+/** Looking something up may never hold the writer up for longer than this. */
+const PATIENCE = 1_500
+/** A piece has to be at least this relevant, or it is only noise. */
+const WORTH = 0.3
+const HERE = '[…the passage goes here…]'
+
+const places = { by_words: 'It uses the same words', by_meaning: 'It is about the same thing', by_people: 'The same people are in it', by_links: 'It is tied to someone here' } as const
+
+/** A book of the same series, as seen from one chapter. */
+type Related = Relation<Way>
+
+/** Where this book stands, said even when the other ones are gone. */
+function standing(project: Project, related: Relation[], here: string) {
+  const { follows } = project
+  if (!follows) return ''
+  const past = chaptersOf(project).flatMap((c, i) => (isPast(project, c) ? [i + 1] : []))
+  const all = related.length ? related.map(r => ({ title: r.book.title, way: r.way })) : [follows]
+  return [
+    ...all.map(({ title, way }) => way === 'after'
+      ? `It comes after “${title}”. What happened there has happened.`
+      : way === 'before'
+        ? `It comes before “${title}”. Nothing that happens there has happened yet.`
+        : `It takes place both before and after “${title}”. ${past.length ? `Set before it: chapter ${past.join(', ')}. The others are set after it.` : 'No chapter is marked as set before it yet.'}`),
+    here,
+  ].filter(Boolean).map(l => `\n${l}`).join('')
+}
+
+/** The part of a scene around a passage. The passage itself is sent once, not twice. */
+function surroundings(scene: string, passage: string, around: number) {
+  const first = passage.split('\n').find(l => l.trim())?.trim() ?? ''
+  const last = passage.trimEnd().split('\n').pop()?.trim() ?? ''
+  const from = first ? scene.indexOf(first) : -1
+  const to = from < 0 ? -1 : scene.indexOf(last, from)
+  if (to < 0) return lastWords(scene, around)
+  const before = lastWords(scene.slice(0, from), Math.ceil(around * 0.7))
+  const after = firstWords(scene.slice(to + last.length), Math.floor(around * 0.3))
+  return before.trim() || after.trim() ? `${before}${HERE}${after}` : ''
+}
+
+interface Ranked {
+  chunk: Chunk
+  score: number
+  why: string
+}
+
+/**
+ * Merges what was found by words, by meaning, by people and by ties, then ranks it for this work: chapters the
+ * question points at, scenes the same people share, and what is nearby in the story. Drops repeats.
+ */
+function rank(project: Project, need: Need, depth: Depth, people: string[], aim: ReturnType<typeof aimOf>, hits: Hit[], talks: Chunk[], chapter: number, later: (c: Chunk) => boolean): Ranked[] {
+  const memory = remember(project)
+  const kinds = new Set(depth.kinds)
+  const all = talks.length && kinds.has('talk') ? [...memory.chunks, ...talks] : memory.chunks
+  const byId = new Map(talks.map(t => [t.id, t]))
+  const open = all.filter(c => {
+    if (!kinds.has(c.kind) || c.source === need.scene || later(c)) return false
+    if (need.off.some(id => id === `who-${c.source}` || id === `lore-${c.source}`)) return false
+    // An editor sees no later page: words from it could slip into this one.
+    return depth.future === 'open' || !(isAhead(c, chapter) || isHidden(c, chapter) || c.status === 'proposed' || c.status === 'rejected')
+  })
+  const allowed = new Set(open.map(c => c.id))
+  const scores = new Map<string, { score: number; why: keyof typeof places; best: number }>()
+  const vote = (id: string, place: number | null, weight: number, why: keyof typeof places) => {
+    if (place === null || !allowed.has(id)) return
+    const points = weight / (50 + place)
+    const now = scores.get(id) ?? { score: 0, why, best: 0 }
+    scores.set(id, { score: now.score + points, ...(points > now.best ? { why, best: points } : { why: now.why, best: now.best }) })
+  }
+
+  // The words of the passage, and who is in it. For a question, its words matter more than its cast.
+  findWords(open, need.text).forEach(({ chunk }, i) => vote(chunk.id, i + 1, 1, 'by_words'))
+  const met = open
+    .map(chunk => ({ chunk, n: chunk.who.filter(w => people.includes(w)).length }))
+    .filter(m => m.n > 0)
+    .sort((a, b) => b.n - a.n || Math.abs((a.chunk.chapter ?? chapter) - chapter) - Math.abs((b.chunk.chapter ?? chapter) - chapter))
+    .slice(0, 60)
+  met.forEach(({ chunk }, i) => vote(chunk.id, i + 1, 0.7, 'by_people'))
+  const ties = new Set(
+    memory.links.flatMap(l => (people.includes(l.from) ? [l.to] : people.includes(l.to) ? [l.from] : [])),
+  )
+  open.filter(c => ties.has(c.source)).slice(0, 40).forEach((c, i) => vote(c.id, i + 1, 0.4, 'by_links'))
+  // Meaning comes only from the account. What it says about words and people is known here already.
+  hits.forEach(h => {
+    if (h.by_meaning !== null && (h.closeness ?? 0) >= 0.25) vote(h.id, h.by_meaning, 1.3, 'by_meaning')
+  })
+  open.filter(c => c.chapter && aim.chapters.includes(c.chapter) && c.kind !== 'fact')
+    .forEach(c => vote(c.id, 1, c.kind === 'summary' ? 3 : 2, 'by_words'))
+
+  const both = people.length > 1
+  const ranked = [...scores]
+    .map(([id, { score, why }]) => {
+      const chunk = memory.byId.get(id) ?? byId.get(id)!
+      let worth = score
+      if (aim.kinds.includes(chunk.kind)) worth *= 1.35
+      if (both && chunk.who.filter(w => people.includes(w)).length > 1) worth *= 1.4
+      if (chunk.chapter) worth *= 1 + 0.15 / (1 + Math.abs(chunk.chapter - chapter) / 5)
+      if (chunk.status === 'proposed' || chunk.kind === 'talk') worth *= 0.7
+      return { chunk, score: worth, why: aim.chapters.includes(chunk.chapter ?? 0) ? 'You mentioned its chapter' : places[why] }
+    })
+    .sort((a, b) => b.score - a.score || (a.chunk.id < b.chunk.id ? -1 : 1))
+
+  const top = ranked[0]?.score || 1
+  const kept: Ranked[] = []
+  for (const r of ranked) {
+    if (kept.length >= depth.found) break
+    const score = Math.min(1, r.score / top)
+    if (score < WORTH) break
+    if (kept.some(k => k.chunk.kind === r.chunk.kind && overlap(k.chunk, r.chunk) > 0.8)) continue
+    kept.push({ ...r, score })
+  }
+  return kept
+}
+
+/** The same for a related book, which only has its words and its people to go by. */
+function rankBook({ book }: Related, project: Project, need: Need, depth: Depth, people: string[]): Ranked[] {
+  const kinds = new Set(depth.kinds)
+  const open = remember(book).chunks.filter(c => kinds.has(c.kind) && (c.status === 'written' || c.status === 'canon'))
+  const theirs = new Set(project.entities.filter(e => people.includes(e.id))
+    .flatMap(e => (e.from ?? []).filter(l => l.book === book.id).map(l => l.id)))
+  const scores = new Map<Chunk, number>()
+  const vote = (chunk: Chunk, place: number, weight: number) => scores.set(chunk, (scores.get(chunk) ?? 0) + weight / (50 + place))
+  findWords(open, need.text).forEach(({ chunk }, i) => vote(chunk, i + 1, 1))
+  open.map(chunk => ({ chunk, n: chunk.who.filter(w => theirs.has(w)).length }))
+    .filter(m => m.n > 0).sort((a, b) => b.n - a.n).slice(0, 60)
+    .forEach(({ chunk }, i) => vote(chunk, i + 1, 0.7))
+  const ranked = [...scores].sort(([a, x], [b, y]) => y - x || (a.id < b.id ? -1 : 1))
+  const top = ranked[0]?.[1] || 1
+  const kept: Ranked[] = []
+  for (const [chunk, score] of ranked) {
+    if (kept.length >= depth.books!) break
+    if (kept.some(k => k.chunk.kind === chunk.kind && overlap(k.chunk, chunk) > 0.8)) continue
+    kept.push({ chunk, score: score / top, why: `From “${book.title}”` })
+  }
+  return kept.filter(k => k.score >= WORTH)
+}
+
+/** No label: an answer can only point at the book that is open. */
+function bookHeading({ book, way }: Related, c: Chunk) {
+  const where = [`“${book.title}”`, c.chapter && `chapter ${c.chapter}`, c.title && `“${c.title}”`].filter(Boolean).join(', ')
+  return `From ${way === 'after' ? 'an earlier book' : 'a book set later'}, ${where}`
+}
+
+const numbers = new WeakMap<Project, number>()
+let count = 0
+/** A number for each version of a book. Store objects never mutate, so another object is another version. */
+const versionOf = (book: Project) => {
+  if (!numbers.has(book)) numbers.set(book, ++count)
+  return numbers.get(book)
+}
+
+const ordered = (chunk: Chunk) => chunk.chapter ?? 0
+
+/** What a found piece is called when it is sent. The label lets an answer say what it rests on. */
+function heading(project: Project, c: Chunk) {
+  const label = `[${c.kind === 'prose' ? c.source : c.kind === 'fact' && c.scene ? c.scene : c.source}]`
+  const chapter = c.chapter ? `Chapter ${c.chapter}` : ''
+  switch (c.kind) {
+    case 'prose': return `${label} ${chapter}, “${c.title}”`
+    case 'talk': return `From an earlier talk, “${c.title}”. Nothing in it is settled`
+    case 'summary': return c.title
+    default: {
+      const sure = c.status === 'proposed' ? ' (only an idea so far)' : c.status === 'rejected' ? ' (ruled out by the author)' : ''
+      const names = { fact: 'Worth remembering', bond: 'How they are tied', event: 'What happens', plan: 'Planned', secret: 'Secret', question: 'Open question', decision: 'Decided', overview: 'The whole story' } as Partial<Record<ChunkKind, string>>
+      return `${label} ${[names[c.kind], c.title, c.kind === 'fact' ? '' : chapter].filter(Boolean).join(': ')}${sure}`
+    }
+  }
+}
+
+const quick = <T,>(work: Promise<T>, instead: T) =>
+  Promise.race([work.catch(() => instead), new Promise<T>(done => setTimeout(() => done(instead), PATIENCE))])
+
+const answers = new WeakMap<Project, Map<string, Promise<Gathered>>>()
+
+/**
+ * Finds what the story knows that matters to this piece of work. Asking the same thing about an unchanged story
+ * costs nothing the second time.
+ */
+export function gather(project: Project, need: Need, search?: Search, talks: Chunk[] = [], books: Relation[] = []): Promise<Gathered> {
+  const key = JSON.stringify([need, Boolean(search), talks.length, talks[talks.length - 1]?.id, books.map(b => [versionOf(b.book), b.way])])
+  const kept = answers.get(project) ?? new Map<string, Promise<Gathered>>()
+  answers.set(project, kept)
+  let answer = kept.get(key)
+  if (!answer) {
+    if (kept.size > 20) kept.clear()
+    kept.set(key, (answer = collect(project, need, search, talks, books)))
+  }
+  return answer
+}
+
+async function collect(project: Project, need: Need, search: Search | undefined, talks: Chunk[], related: Relation[]): Promise<Gathered> {
+  const depth = depths[need.job]
+  const at = locate(project, need.scene)
+  await ready(project)
+  const memory = remember(project)
+  const pieces: Piece[] = []
+  const why: Record<string, string> = {}
+  const { off } = need
+  const chapters = chaptersOf(project)
+  // Planning is about the whole book, wherever it was left open.
+  const past = need.job !== 'plan' && isPast(project, at?.chapter)
+  const books: Related[] = off.includes(BOOKS) ? [] : related.map(r => ({ ...r, way: sideOf(r.way, past) }))
+  const isLater = (n?: number) => past && Boolean(n) && !chapters[n! - 1]?.past
+  /** What a chapter in the past can't know: the rest of this book, and secrets that are only secrets there. */
+  const unknown = (c: Chunk) => {
+    if (c.pastOnly) return !past
+    if (depth.future === 'open' || !past) return false
+    return isLater(c.chapter) || (c.id.startsWith('entry:') && Boolean(project.entities.find(e => e.id === c.source)?.from?.some(l => l.way === 'both')))
+  }
+  const add = (piece: Piece, reason = '') => {
+    if (!piece.text.trim() || off.includes(piece.id)) return
+    pieces.push(piece)
+    if (reason) why[piece.id] = reason
+  }
+  const chapter = at?.chapterNo ?? Math.max(1, chaptersOf(project).length)
+  const plain = at ? toPlain(at.scene.html) : ''
+  const editing = depth.future !== 'open'
+  const passage = need.page ? need.page.before : need.job === 'chat' || need.job === 'plan' ? '' : need.text
+
+  // Who this is about: the people in the passage, then the ones in the scene. A question names its own.
+  const asked = need.job === 'chat' || need.job === 'plan' || need.job === 'lines'
+  // Only an author's own words point at chapters. “The silver ring” in a scene is a ring, not the chapter named after it.
+  const aim = { ...aimOf(project, need.text, chapter), ...(!asked && { chapters: [], kinds: [] }) }
+  const scene = at && need.job !== 'plan' ? [...at.scene.who, ...namedIn(project.entities, need.page?.before ?? plain)] : []
+  const near = new Set(passage ? namedIn(project.entities, need.page ? lastWords(passage, 300) : passage) : aim.who)
+  const people = [...near].length ? [...near] : [...new Set(scene)]
+  const present = [...new Set([...near, ...scene])]
+
+  const base = new Map(
+    at ? contextFor(project, need.scene, 2000, need.page?.before).map(p => [p.id, p]) : [],
+  )
+  const from = (id: string, more: Omit<Piece, 'id' | 'name' | 'text'>, text = base.get(id)?.text) =>
+    text && add({ id, name: base.get(id)?.name ?? id, text, ...more })
+
+  /* What holds for the whole story. The same for every request, so it goes first and gets reused. */
+  add({
+    id: 'title', name: 'The book', tier: 'story', score: 1, must: true,
+    text: `${project.title}${project.genre ? ` (${project.genre})` : ''}${standing(project, related, past ? 'The page that is open is set in the past. People there know nothing of what comes later.' : '')}`,
+  })
+  from('style', { tier: 'story', score: 1, must: true })
+  from('rules', { tier: 'story', score: 1, must: true })
+  if (depth.cast !== 'names') {
+    from('overview', { tier: 'story', score: 0.75, brief: project.overview?.premise })
+    const settled = project.decisions.filter(d => d.status !== 'rejected')
+    // A long list is searched like everything else, so only what matters here is sent.
+    if (settled.length <= 12) from('decisions', { tier: 'story', score: 0.95, must: true })
+    else {
+      const best = findWords(memory.chunks.filter(c => c.kind === 'decision'), `${need.text} ${passage}`, 8).map(f => f.chunk.source)
+      const some = settled.filter((d, i) => i < 4 || best.includes(d.id))
+      from('decisions', { tier: 'found', score: 0.95, must: true }, list(some.map(decided)))
+    }
+  }
+
+  /* The books it belongs with. Their people come with the people below. */
+  if (depth.cast !== 'names') {
+    const here = new Set(project.entities.map(e => e.name.toLowerCase()))
+    for (const { book, way } of books) {
+      const rules = book.entities.filter(e => e.kind === 'lore' && !here.has(e.name.toLowerCase()))
+      add({
+        id: `rules:${book.id}`, name: `Rules of this world, from “${book.title}”`, tier: 'story', score: 0.5,
+        text: list(rules.map(e => `${e.name}: ${profile(e, true) || e.name}`)),
+      }, 'It is the same world')
+      if (!depth.before || (way === 'before' && editing)) continue
+      const sums = chaptersOf(book).map((c, i) => c.summary && `Chapter ${i + 1}: ${c.summary}`)
+      add({
+        id: `summaries:${book.id}`, name: way === 'after' ? `What happened before this book, in “${book.title}”` : `What happens after this book, in “${book.title}”`,
+        tier: 'story', score: 0.6, text: list(sums), ...(sums.length > 6 && { brief: list(sums.slice(-5)).slice(0, 4_000) }),
+      }, 'So the books fit together')
+    }
+  }
+
+  /* The people and the place. Those in the passage in full, the others in a line. */
+  const cast = project.entities.filter(e => present.includes(e.id))
+  if (depth.cast === 'names') {
+    add({ id: 'names', name: 'Names, spelled right', tier: 'scene', score: 0.9, text: cast.filter(e => near.has(e.id)).map(e => e.name).join(', ') })
+  } else {
+    for (const e of cast) {
+      const id = e.kind === 'character' ? `who-${e.id}` : at?.scene.place === e.name ? 'place' : `lore-${e.id}`
+      const full = [profile(e, false, past), list(project.facts.filter(f => f.entity === e.id && f.status === 'canon' && !(editing && ((locate(project, f.scene)?.chapterNo ?? 0) > chapter || isLater(locate(project, f.scene)?.chapterNo)))).map(f => f.text))]
+        .filter(Boolean).join('\n')
+      const close = near.has(e.id)
+      const brief = profile(e, true, past)
+      const detailed = close && (depth.cast === 'full' || !editing)
+      add({
+        id, name: `${e.name} [${e.id}]`, tier: near.size && !close ? 'found' : 'scene',
+        text: detailed ? full : brief || full, ...(detailed && brief !== full && { brief }),
+        score: close ? 0.96 : id === 'place' ? 0.8 : 0.45,
+      }, close ? 'They are in it' : 'They are in this scene')
+    }
+    // The rules of a world hold everywhere.
+    project.entities.filter(e => e.kind === 'lore' && !present.includes(e.id)).forEach(e =>
+      add({ id: `lore-${e.id}`, name: `${e.name} [${e.id}]`, tier: 'story', score: 0.55, text: profile(e, false, past), brief: profile(e, true, past) }))
+    // How two people stand to each other matters more than either of them alone.
+    const bonds = memory.chunks.filter(c => c.kind === 'bond' && c.who.every(w => present.includes(w)) && !off.some(o => c.who.some(w => o === `who-${w}`)))
+    add({ id: 'bonds', name: 'How they stand to each other', tier: 'scene', score: 0.94, text: list(bonds.map(b => b.body)) }, 'Both of them are here')
+  }
+
+  /* What is still to come. */
+  const later = memory.chunks.filter(c => (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' && !(c.pastOnly && !past))
+  if (depth.future === 'warn') {
+    const close = new Set(findWords(later, `${passage} ${need.text}`, 6).map(f => f.chunk.id))
+    // One about nobody here can't slip out, so it isn't mentioned. One about nobody at all might.
+    const matters = later.filter(c =>
+      (isHidden(c, chapter) || isAhead(c, chapter) || c.chapter === chapter) &&
+      (c.chapter === chapter || close.has(c.id) || c.who.some(w => present.includes(w)) || (!c.who.length && c.kind === 'secret')))
+    const lines = (kind: ChunkKind, id: string) =>
+      off.includes(id) ? '' : list(matters.filter(c => c.kind === kind).sort((a, b) => ordered(b) - ordered(a)).map(c => warning(project, c, chapter, present)))
+    add({ id: 'intents', name: 'Secrets to keep', tier: 'scene', score: 1, must: true, text: lines('secret', 'intents') }, 'So nothing slips out early')
+    add({ id: 'plan', name: 'Still to come', tier: 'scene', score: 1, must: true, text: lines('plan', 'plan') }, 'So this fits what happens later')
+  } else if (depth.future === 'open' && need.job === 'plan') {
+    // Planning starts from the plan itself, all of it, shortened when the story is long.
+    const line = (c: Chunk) => `[${c.source}] ${warning(project, c, chapter, [])}`
+    add({ id: 'plan', name: 'Your plan', tier: 'story', score: 0.97, text: off.includes('plan') ? '' : list([...later].sort((a, b) => ordered(a) - ordered(b)).map(line)) })
+    const no = [...(project.plans ?? []).filter(p => p.status === 'rejected').map(p => p.text), ...project.decisions.filter(d => d.status === 'rejected').map(decided)]
+    add({ id: 'ruled-out', name: 'Ruled out by the author', tier: 'story', score: 0.9, text: list(no.slice(-30)) })
+  }
+
+  /* What has happened. Chapters far back only by their summaries. */
+  if (depth.before) {
+    const sums = memory.chunks.filter(c => c.kind === 'summary' && (depth.future === 'open' || (c.chapter ?? 0) < chapter))
+    const some = depth.before === 'all' ? sums : sums.slice(-depth.before)
+    // Told earlier isn't always happened earlier.
+    const when = (n: number) => !goesBothWays(project.follows) || Boolean(chapters[n - 1]?.past) === past ? '' : past ? ' (set later, nobody here knows it yet)' : ' (set in the past)'
+    const text = (all: Chunk[]) => list(all.map(c => `Chapter ${c.chapter}${when(c.chapter!)}: ${c.body}`))
+    const closest = [...sums].sort((a, b) => Math.abs(a.chapter! - chapter) - Math.abs(b.chapter! - chapter)).slice(0, 6).sort((a, b) => a.chapter! - b.chapter!)
+    add({ id: 'summaries', name: 'What happens in each chapter', tier: need.job === 'plan' ? 'story' : 'scene', score: 0.85, text: text(some), ...(some.length > 6 && { brief: text(closest).slice(0, 4_000) }) })
+  }
+  if (editing && depth.cast !== 'names') from('threads', { tier: 'scene', score: 0.5 })
+
+  /* The page. */
+  if (at && depth.around) {
+    if (need.page) {
+      from('before', { tier: 'scene', score: 0.8 })
+      from('now', { tier: 'scene', score: 1, must: true })
+      if (!off.includes('now'))
+        add({ id: 'after', name: 'What comes after the new lines', tier: 'scene', score: 0.9, text: firstWords(need.page.after.trim(), 200) })
+    } else {
+      const text = need.job === 'chat' ? lastWords(plain, depth.around) : surroundings(plain, need.text, depth.around)
+      add({ id: 'now', name: need.job === 'chat' ? 'The scene that is open' : 'Around the passage', tier: need.job === 'chat' ? 'scene' : 'found', score: 1, must: need.job !== 'chat', text: text && labelled(project, at.scene, text) })
+    }
+  }
+
+  /* What has to be looked up. */
+  if (depth.found && !off.includes(PASSAGES)) {
+    const short = !editing && remember(project).chunks.reduce((n, c) => n + (c.kind === 'prose' ? countWords(c.body) : 0), 0) <= 3_000
+    const text = need.job === 'lines' ? `${need.text} ${lastWords(passage, 200)}` : need.text
+    const looked = { ...need, text }
+    const hits = search ? await quick(search({ text, people, kinds: depth.kinds, near: chapter }), []) : []
+    const sent = new Set(pieces.map(p => p.id))
+    const ranked = rank(project, looked, depth, people, aim, hits, talks, chapter, unknown)
+    if (short) {
+      // A story this small is quicker to read than to search. What the question is about still comes first, for an AI
+      // that can't hold even this much.
+      const best = new Map<string, (typeof ranked)[number]>()
+      ranked.filter(r => r.chunk.kind === 'prose' && r.score > (best.get(r.chunk.source)?.score ?? 0)).forEach(r => best.set(r.chunk.source, r))
+      chaptersOf(project).forEach((c, i) => c.scenes
+        .filter(s => !(s.id === need.scene && need.job === 'chat') && !(s.id === need.scene && off.includes('now')))
+        .forEach(s => {
+          const hit = best.get(s.id)
+          add({
+            id: `scene:${s.id}`, name: `Chapter ${i + 1}, “${s.title}” [${s.id}]`, tier: 'found', text: toParagraphs(s.html).join('\n'),
+            score: hit ? hit.score * 0.93 : 0.2 / (1 + Math.abs(i + 1 - chapter)),
+          }, hit?.why ?? 'Your story is short, so all of it was read')
+        }))
+    }
+    ranked
+      .filter(({ chunk: c }) => !(short && c.kind === 'prose'))
+      // Already there in another form.
+      .filter(({ chunk: c }) => !(c.kind === 'summary' && sent.has('summaries') && !aim.chapters.includes(c.chapter!)))
+      .filter(({ chunk: c }) => !(c.kind === 'bond' && sent.has('bonds') && c.who.every(w => present.includes(w))))
+      .filter(({ chunk: c }) => !((c.kind === 'plan' || c.kind === 'secret') && need.job === 'plan'))
+      .filter(({ chunk: c }) => !(c.kind === 'decision' && sent.has('decisions') && c.status === 'canon'))
+      .filter(({ chunk: c }) => ![`who-${c.source}`, `lore-${c.source}`].some(id => sent.has(id)))
+      .filter(({ chunk: c }) => !(c.kind === 'fact' && c.who.some(w => sent.has(`who-${w}`) && near.has(w)) && c.status === 'canon'))
+      .filter(({ chunk: c }) => !((c.kind === 'secret' && off.includes('intents')) || (c.kind === 'plan' && off.includes('plan'))))
+      .sort((a, b) => ordered(a.chunk) - ordered(b.chunk))
+      .forEach(({ chunk: c, score, why }) =>
+        add({
+          id: c.id, name: heading(project, c), tier: 'found', score: score * 0.93,
+          text: (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' ? warning(project, c, chapter, present) : c.body,
+          ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
+        }, why))
+  }
+  if (depth.books && !off.includes(PASSAGES))
+    for (const one of books) {
+      await ready(one.book)
+      rankBook(one, project, need, depth, people)
+        .filter(({ chunk: c }) => !(c.kind === 'summary' && pieces.some(p => p.id === `summaries:${one.book.id}`)))
+        .sort((a, b) => ordered(a.chunk) - ordered(b.chunk))
+        .forEach(({ chunk: c, score, why }) =>
+          add({
+            id: `${one.book.id}/${c.id}`.slice(0, 200), name: bookHeading(one, c).slice(0, 400), tier: 'found', score: score * 0.75, text: c.body,
+            ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
+          }, why))
+    }
+  return { pieces: pieces.slice(0, 300), whole: memory.letters, why }
+}

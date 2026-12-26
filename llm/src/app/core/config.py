@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     # ENVIRONMENT=development. Leave it off on a shared server, where localhost isn't the writer's computer.
     ALLOW_LOCAL_AI: Optional[bool] = None
 
+    # Tokens a model on the writer's own computer is trusted to read. Ollama's own default is about this much, and
+    # it silently drops what is over. Raise it together with OLLAMA_CONTEXT_LENGTH.
+    LOCAL_CONTEXT_TOKENS: int = 4096
+    # Prices for models that gateway/models.py doesn't list, as JSON. See there.
+    MODEL_PRICING_JSON: str = ""
+
     # Saving writers' keys to their accounts. SEAL_KEYS encrypts them: see core/sealing.py.
     SUPABASE_URL: str = ""
     SEAL_KEYS: SecretStr = SecretStr("")

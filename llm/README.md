@@ -38,7 +38,11 @@ By default, the API listens on [http://localhost:8000](http://localhost:8000). I
 ```json
 {
   "task": "lines",
-  "context": "The parts of the story the co-writer may read",
+  "text": "",
+  "pieces": [
+    { "id": "style", "name": "Your writing style", "text": "- Tense: Past", "tier": "story", "score": 1, "must": true }
+  ],
+  "whole": 180000,
   "ais": [
     {
       "provider": "gemini",
@@ -53,7 +57,7 @@ By default, the API listens on [http://localhost:8000](http://localhost:8000). I
 }
 ```
 
-`task` is `chat`, `lines` or `rewrite`. `resting` says for how many seconds a key should be left alone, by model, with `*` for all of them. `src/app/schemas/writer.py` lists every field.
+`task` is `chat`, `lines`, `rewrite`, `plan`, `check`, `summary` or `read`. `pieces` is what the story remembers about it, most relevant by `score`; `whole` is how many letters all of it has. The server sends what fits the model and the job, see [Story Memory](../docs/story-memory.md). `resting` says for how many seconds a key should be left alone, by model, with `*` for all of them. `src/app/schemas/writer.py` lists every field.
 
 The answer is one JSON event per line:
 
@@ -61,14 +65,19 @@ The answer is one JSON event per line:
 | --- | --- |
 | `{"type":"failed","provider","key","model","reason","state","rest"}` | A key or model didn't work, and how long to rest it. Adds `"outage":true` when the whole AI can't be reached |
 | `{"type":"using","provider","key","model"}` | Who is answering |
+| `{"type":"read","sent","left","tokens","budget","window"}` | What of the story was sent, and what was left out and why |
 | `{"type":"text","text"}` | The next words |
 | `{"type":"restart"}` | Drop the words so far; another AI starts over |
-| `{"type":"done","cut"}` | Finished. `cut` means the length limit ended it |
+| `{"type":"done","cut","usage"}` | Finished. `cut` means the length limit ended it. `usage` has the tokens read, reused, written and saved, and the cost if the price is known |
 | `{"type":"error"}` | Nothing could answer |
 
 A request with a `sealed` key also needs the writer's Supabase token, as `Authorization: Bearer <token>`. A missing, bad or expired token gets 401. If this server can't check tokens or open keys, it answers 503. A sealed key that can't be opened counts as a wrong key, with the reason `unreadable_key`, and the next key takes over.
 
 Ollama and LM Studio are reached from this server, so they only work when it runs on the writer's own computer. That is allowed while `ENVIRONMENT=development`, or with `ALLOW_LOCAL_AI=true`, and only for addresses on this computer.
+
+### Searching by meaning
+
+`POST /api/writer/embed` turns up to 32 `texts` into vectors of 1,024 numbers with the writer's own key. `purpose` is `query` or `passage`. It works with OpenAI, Gemini, Mistral and Ollama, and stores nothing.
 
 ### Saved keys
 
@@ -153,7 +162,7 @@ src/app/
 ├── intent/       # Rule-based intent detection
 ├── rag/          # Ingestion, chunking, retrieval, and context building
 ├── schemas/      # API request and response models
-└── services/     # Chat orchestration and co-writer prompts
+└── services/     # Chat orchestration, co-writer prompts, and fitting the story to a model
 knowledge/        # Documents indexed by the RAG pipeline
 tests/            # Backend tests
 ```

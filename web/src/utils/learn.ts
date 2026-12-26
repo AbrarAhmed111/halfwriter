@@ -1,9 +1,19 @@
+import type { Made } from './ais'
 import { nameTest } from './names'
 import { toParagraphs, uid } from './text'
-import type { Entity, EntityKind, Project, StoryEvent, ThreadStatus } from './types'
+import type {
+  Entity,
+  EntityKind,
+  Project,
+  StoryEvent,
+  ThreadStatus,
+} from './types'
 
 /** The parts of a story that reading it can fill in. */
-export type Draft = Pick<Project, 'parts' | 'entities' | 'events' | 'threads' | 'genre'>
+export type Draft = Pick<
+  Project,
+  'parts' | 'entities' | 'events' | 'threads' | 'genre'
+>
 
 export const blankDraft = (): Draft => ({
   parts: [],
@@ -27,7 +37,9 @@ const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'] as const
 const STATUSES: ThreadStatus[] = ['active', 'unresolved', 'dormant', 'resolved']
 
 const line = (value: unknown, max = 600) =>
-  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+  typeof value === 'string'
+    ? value.replace(/\s+/g, ' ').trim().slice(0, max)
+    : ''
 const list = (value: unknown, max = 8) =>
   Array.isArray(value)
     ? value
@@ -36,9 +48,14 @@ const list = (value: unknown, max = 8) =>
         .slice(0, max)
     : []
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const namesOf = (e: Pick<Entity, 'name' | 'aliases'>) => [e.name, ...e.aliases]
+const namesOf = (e: Pick<Entity, 'name' | 'aliases' | 'from'>) => [
+  e.name,
+  ...e.aliases,
+  ...(e.from ?? []).flatMap(l => [l.name, ...l.aliases]),
+]
 
-const chaptersIn = (draft: Draft) => draft.parts.flatMap(p => p.chapters).filter(c => !c.archived)
+const chaptersIn = (draft: Draft) =>
+  draft.parts.flatMap(p => p.chapters).filter(c => !c.archived)
 
 /** Reads a reply, one find a line. Skips what isn't one. */
 export function readFinds(text: string): Find[] {
@@ -57,7 +74,10 @@ export function readFinds(text: string): Find[] {
 
 /** Notes which chapters and scenes each entry is in. Changes the draft it is given. */
 export function settle(draft: Draft, only: Entity[] = draft.entities) {
-  const tests = only.map(entity => ({ entity, test: nameTest(namesOf(entity)) }))
+  const tests = only.map(entity => ({
+    entity,
+    test: nameTest(namesOf(entity)),
+  }))
   const places = draft.entities
     .filter(e => e.kind === 'location')
     .map(e => ({ name: e.name, test: new RegExp(nameTest(namesOf(e)), 'gu') }))
@@ -68,9 +88,12 @@ export function settle(draft: Draft, only: Entity[] = draft.entities) {
       const text = toParagraphs(scene.html).join('\n')
       for (const { entity, test } of tests) {
         const here = test.test(text)
-        if (here && entity.appears[entity.appears.length - 1] !== c + 1) entity.appears.push(c + 1)
-        if (entity.kind !== 'character') scene.who = scene.who.filter(id => id !== entity.id)
-        else if (here && !scene.who.includes(entity.id)) scene.who.push(entity.id)
+        if (here && entity.appears[entity.appears.length - 1] !== c + 1)
+          entity.appears.push(c + 1)
+        if (entity.kind !== 'character')
+          scene.who = scene.who.filter(id => id !== entity.id)
+        else if (here && !scene.who.includes(entity.id))
+          scene.who.push(entity.id)
       }
       if (scene.place) continue
       const most = places
@@ -83,12 +106,16 @@ export function settle(draft: Draft, only: Entity[] = draft.entities) {
 
 /**
  * Adds what the co-writer noticed. Changes the draft it is given. Fills gaps and adds
- * entries, but `mine` keeps everything the writer may have edited since.
+ * entries, but `mine` keeps everything the writer may have edited since. `ai` is who noticed.
  */
 export function learn(
   draft: Draft,
   finds: Find[],
-  { dropped = [] as string[], mine = false } = {},
+  {
+    dropped = [],
+    mine = false,
+    ai,
+  }: { dropped?: string[]; mine?: boolean; ai?: Made } = {},
 ) {
   const chapters = chaptersIn(draft)
   const chapterNo = (value: unknown) => {
@@ -108,7 +135,9 @@ export function learn(
         (n, i, all) => all.findIndex(m => same(m, n)) === i,
       )
       if (names.some(n => dropped.some(d => same(d, n)))) continue
-      let entity = find([name]) ?? (kind === 'character' ? find(names) : undefined)
+      const by = ai && { ai }
+      let entity =
+        find([name]) ?? (kind === 'character' ? find(names) : undefined)
       const role = line(f.role, 80)
       const summary = line(f.summary)
       if (!entity) {
@@ -121,6 +150,7 @@ export function learn(
           summary,
           traits: list(f.traits),
           appears: [],
+          ...by,
         }
         draft.entities.push(entity)
         entity = draft.entities[draft.entities.length - 1]
@@ -129,7 +159,11 @@ export function learn(
         entity.role = role || entity.role
         entity.summary = summary || entity.summary
         entity.traits = list(f.traits)
+        Object.assign(entity, by)
       } else {
+        // What the writer wrote stays theirs, so only a gap that gets filled counts.
+        if ((!entity.role && role) || (!entity.summary && summary))
+          Object.assign(entity, by)
         entity.role ||= role
         entity.summary ||= summary
         if (!entity.traits.length) entity.traits = list(f.traits)
@@ -137,17 +171,22 @@ export function learn(
       for (const n of names) if (!find([n])) entity.aliases.push(n)
       changed.add(entity)
     } else if (f.kind === 'story') {
-      if (!draft.genre || draft.genre === 'Imported') draft.genre = line(f.genre, 40)
+      if (!draft.genre || draft.genre === 'Imported')
+        draft.genre = line(f.genre, 40)
     } else if (f.kind === 'chapter') {
       const chapter = chapters[chapterNo(f.n) - 1]
       if (chapter && !chapter.summary) chapter.summary = line(f.summary)
     } else if (f.kind === 'question') {
       const beats = (Array.isArray(f.beats) ? f.beats : [])
-        .map(b => ({ chapter: chapterNo(b?.chapter), text: line(b?.text, 200) }))
+        .map(b => ({
+          chapter: chapterNo(b?.chapter),
+          text: line(b?.text, 200),
+        }))
         .filter(b => b.chapter && b.text)
         .sort((a, b) => a.chapter - b.chapter)
       const name = line(f.name, 80)
-      if (!name || !beats.length || draft.threads.some(t => same(t.name, name))) continue
+      if (!name || !beats.length || draft.threads.some(t => same(t.name, name)))
+        continue
       draft.threads.push({
         id: uid('thread'),
         name,
@@ -155,6 +194,7 @@ export function learn(
         status: STATUSES.find(s => s === f.status) ?? 'active',
         beats,
         note: '',
+        ...(ai && { ai }),
       })
     } else if (f.kind === 'event') {
       const title = line(f.title, 100)
@@ -173,6 +213,7 @@ export function learn(
         chapter,
         who: list(f.who).flatMap(n => find([n])?.id ?? []),
         place: line(f.place, 80),
+        ...(ai && { ai }),
       }
       draft.events.push(event)
     }

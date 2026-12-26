@@ -8,6 +8,7 @@ import {
   isConnected,
   keyState,
   MAX_KEYS,
+  rearranged,
   restLabel,
   routeFor,
   switchNote,
@@ -64,6 +65,36 @@ describe('what is sent to the server', () => {
         { id: 'a', secret: 'sk-a', resting: {} },
         { id: 'b', secret: 'sk-b', resting: {} },
       ],
+    })
+  })
+
+  it('lets the others take over in the order the writer chose', () => {
+    const route = routeFor(all, 'gemini', false, NOW, ['ollama', 'gemini', 'gone', 'anthropic'])
+    expect(route.map(a => a.provider)).toEqual(['gemini', 'ollama', 'anthropic'])
+    // One connected later comes last.
+    expect(routeFor(all, 'gemini', false, NOW, ['ollama']).map(a => a.provider)).toEqual([
+      'gemini',
+      'ollama',
+      'anthropic',
+    ])
+  })
+
+  it('gives the top AI’s jobs to the new one there, and leaves the other jobs alone', () => {
+    const models = { writing: 'gemini', analysis: 'anthropic', continuity: 'openai', embedding: 'gemini' }
+    const prefs = { models, order: [], localOnly: false }
+    expect(rearranged(all, prefs, ['ollama', 'gemini', 'anthropic'])).toEqual({
+      order: ['ollama', 'gemini', 'anthropic'],
+      models: { writing: 'ollama', analysis: 'anthropic', continuity: 'ollama', embedding: 'gemini' },
+    })
+  })
+
+  it('keeps the place of AIs that are off while only local ones may be used', () => {
+    const mine = { ...all, lmstudio: { keys: [], address: 'localhost:1234', model: 'm' } }
+    const models = { writing: 'gemini', analysis: 'gemini', continuity: 'gemini', embedding: 'gemini' }
+    const prefs = { models, order: ['gemini', 'ollama', 'anthropic', 'lmstudio'], localOnly: true }
+    expect(rearranged(mine, prefs, ['lmstudio', 'ollama'])).toEqual({
+      order: ['gemini', 'lmstudio', 'anthropic', 'ollama'],
+      models,
     })
   })
 

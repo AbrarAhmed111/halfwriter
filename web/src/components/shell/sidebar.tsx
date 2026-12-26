@@ -10,9 +10,11 @@ import {
   PanelLeft,
   PenLine,
   Search,
+  Settings2,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { StorySettings } from '@/components/story/story-settings'
 import { Progress } from '@/components/ui/bits'
 import { Bump, Tick, useLinger } from '@/components/ui/done'
 import { Menu } from '@/components/ui/overlay'
@@ -51,6 +53,11 @@ export function Sidebar({ project }: { project: Project }) {
   const { sidebar } = usePrefs()
   const drawer = useStore(s => s.desk.drawer)
   const path = usePlace()
+  const [editing, setEditing] = useState(false)
+  const settings = () => {
+    app(desk.drawerSet(false))
+    setEditing(true)
+  }
 
   useEffect(() => {
     app(desk.drawerSet(false))
@@ -77,15 +84,26 @@ export function Sidebar({ project }: { project: Project }) {
           sidebar ? 'visible w-[18rem]' : 'invisible w-2',
         )}
       >
-        <Contents project={project} />
+        <Contents project={project} onSettings={settings} />
       </aside>
-      {drawer && <Drawer project={project} onClose={() => app(desk.drawerSet(false))} />}
+      {drawer && (
+        <Drawer project={project} onSettings={settings} onClose={() => app(desk.drawerSet(false))} />
+      )}
+      <StorySettings project={editing ? project : null} onClose={() => setEditing(false)} />
     </>
   )
 }
 
 /** The menu over the page. It keeps the keyboard inside and gives it back on closing. */
-function Drawer({ project, onClose }: { project: Project; onClose: () => void }) {
+function Drawer({
+  project,
+  onSettings,
+  onClose,
+}: {
+  project: Project
+  onSettings: () => void
+  onClose: () => void
+}) {
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -117,13 +135,13 @@ function Drawer({ project, onClose }: { project: Project; onClose: () => void })
         onKeyDown={stay}
         className="slide-in absolute inset-y-0 left-0 max-w-[calc(100vw-3rem)] overflow-hidden bg-desk shadow-pop outline-none"
       >
-        <Contents project={project} />
+        <Contents project={project} onSettings={onSettings} />
       </aside>
     </div>
   )
 }
 
-function Contents({ project }: { project: Project }) {
+function Contents({ project, onSettings }: { project: Project; onSettings: () => void }) {
   const app = useApp()
   const router = useRouter()
   const path = usePlace()
@@ -141,7 +159,7 @@ function Contents({ project }: { project: Project }) {
       label: 'Story',
       slug: 'bible',
       icon: BookOpen,
-      on: ['bible', 'timeline', 'threads', 'voice'],
+      on: ['bible', 'plan', 'talk', 'timeline', 'threads', 'voice', 'memory', 'import'],
       count: project.facts.filter(f => f.status === 'proposed').length,
       means: 'new things noticed',
       look: 'bg-pencil-wash text-pencil',
@@ -175,6 +193,11 @@ function Contents({ project }: { project: Project }) {
               onSelect: () => router.push(`/projects/${p.id}/write`),
             })),
             'divider' as const,
+            {
+              label: 'Story settings',
+              icon: <Settings2 />,
+              onSelect: onSettings,
+            },
             {
               label: 'All stories',
               icon: <LibraryBig />,

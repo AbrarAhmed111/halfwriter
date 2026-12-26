@@ -2,6 +2,8 @@ import { Extension } from '@tiptap/core'
 import { Fragment, Slice, type Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { iconNode } from '@/utils/aiIcons'
+import type { Made } from '@/utils/ais'
 
 /**
  * Everything the co-writer shows inside the manuscript is a decoration. The
@@ -11,6 +13,7 @@ export interface Ghost {
   pos: number
   text: string
   done: boolean
+  ai?: Made
 }
 
 export interface Candidate {
@@ -18,6 +21,7 @@ export interface Candidate {
   to: number
   text: string
   done: boolean
+  ai?: Made
 }
 
 interface Range {
@@ -120,13 +124,25 @@ export function dryingWords(doc: Node, { from, to }: Range) {
   return words
 }
 
+/** Puts the words in, with the icon of the AI that wrote them in front. */
+function fill(el: HTMLElement, text: string, ai?: Made) {
+  const icon = ai && text.trim() && iconNode(ai)
+  if (!icon) {
+    el.textContent = text
+    return
+  }
+  // After any line break, so the icon stands beside the first word.
+  const start = text.length - text.trimStart().length
+  el.append(text.slice(0, start), icon, text.slice(start))
+}
+
 const ghostNode = (ghost: Ghost) => () => {
   const wrap = document.createElement('span')
   wrap.className = `ghost${ghost.done ? '' : ' pencil-caret'}`
   wrap.contentEditable = 'false'
   // Set here because Tiptap’s own rule for uneditable parts beats the stylesheet.
   wrap.style.whiteSpace = 'pre-line'
-  wrap.textContent = ghost.text
+  fill(wrap, ghost.text, ghost.ai)
   return wrap
 }
 
@@ -136,7 +152,7 @@ const candidateNode = (candidate: Candidate) => () => {
   el.contentEditable = 'false'
   el.dataset.candidate = ''
   el.style.whiteSpace = 'pre-line'
-  el.textContent = ` ${candidate.text}`
+  fill(el, ` ${candidate.text}`, candidate.ai)
   return el
 }
 

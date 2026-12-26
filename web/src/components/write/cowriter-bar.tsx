@@ -2,14 +2,17 @@
 
 import { ArrowUp, Lightbulb, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Button } from '@/components/ui/button'
 import { Keys } from '@/components/ui/bits'
 import type { Idea } from '@/utils/cowriter'
+import type { Made } from '@/utils/ais'
 import { cn } from '@/utils/text'
 
 export interface Offer {
   kind: 'lines' | 'change'
   done: boolean
+  ai?: Made
 }
 
 /** The co-writer’s sign: a blue caret. It blinks while the co-writer is writing. */
@@ -36,6 +39,7 @@ export const Caret = ({
  */
 export function CowriterBar({
   offer,
+  slip,
   ideas,
   blank,
   chatting,
@@ -47,6 +51,8 @@ export function CowriterBar({
   onDrop,
 }: {
   offer: Offer | null
+  /** Something to look at before keeping what is offered. */
+  slip?: string | null
   ideas: Idea[]
   blank: boolean
   /** The chat is open beside the page, so the bar doesn’t repeat its input. */
@@ -121,6 +127,15 @@ export function CowriterBar({
         </section>
       )}
 
+      {offer?.done && slip && (
+        <p
+          role="status"
+          className="pop-in pointer-events-auto mb-2.5 max-w-[36rem] rounded-lg bg-draft-wash px-4 py-2.5 text-sm font-semibold text-draft shadow-pop"
+        >
+          {slip}
+        </p>
+      )}
+
       {offer ? (
         <div
           role="group"
@@ -129,6 +144,7 @@ export function CowriterBar({
           onMouseDown={hold}
         >
           <Caret busy={!offer.done} className="ml-3" />
+          <AiMark made={offer.ai} className="ml-1.5" />
           <span
             role="status"
             className={cn('px-2 font-semibold', offer.done && 'max-sm:sr-only')}

@@ -3,8 +3,10 @@
 import { ChevronDown } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import { Origins } from '@/components/story/origins'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Empty } from '@/components/ui/bits'
 import { burst } from '@/components/ui/burst'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -44,7 +46,8 @@ export default function PlotPage() {
       </StoryPage>
     )
 
-  const gap = (t: Thread) => now - t.beats[t.beats.length - 1].chapter
+  // One from a story bible may not have come up on the page yet. It can't be forgotten before that.
+  const gap = (t: Thread) => (t.beats.length ? now - t.beats[t.beats.length - 1].chapter : 0)
   const open = threads.filter(t => t.status !== 'resolved')
   const groups = [
     {
@@ -137,6 +140,7 @@ function Question({
         <span className="min-w-0 flex-1">
           <span className={cn('block text-md font-semibold', done && 'text-ink-2')}>
             {thread.name}
+            <AiMark made={thread.ai} className="ml-2 align-[-0.15em]" />
           </span>
           <span className="mt-0.5 block text-ink-2">{thread.question}</span>
           {quiet > 0 && (
@@ -185,15 +189,18 @@ function Question({
               </li>
             ))}
           </ol>
-          <div className="mt-2 flex gap-3 rounded bg-pencil-wash px-4 py-3">
-            <Caret className="mt-[3px]" />
-            <p>
-              {thread.note}
-              {thread.payoff &&
-                !done &&
-                ` You plan to answer it in chapter ${thread.payoff}.`}
-            </p>
-          </div>
+          {(thread.note || (thread.payoff && !done)) && (
+            <div className="mt-2 flex gap-3 rounded bg-pencil-wash px-4 py-3">
+              <Caret className="mt-[3px]" />
+              <p>
+                {thread.note}
+                {thread.payoff &&
+                  !done &&
+                  ` You plan to answer it in chapter ${thread.payoff}.`}
+              </p>
+            </div>
+          )}
+          <Origins project={project} id={thread.id} className="mt-3" />
           <Button
             className="mt-4"
             onClick={e => {

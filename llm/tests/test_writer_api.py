@@ -96,7 +96,8 @@ async def test_the_next_key_takes_over_and_the_browser_is_told(provider):
         {"type": "using", "provider": "gemini", "key": "id-b", "model": "main"},
         {"type": "text", "text": "A map"},
         {"type": "text", "text": "maker."},
-        {"type": "done", "cut": False},
+        {"type": "done", "cut": False, "usage": {
+            "input": 7, "output": 3, "cached": 0, "context": 0, "saved": 0, "cost": None}},
     ]
 
 
@@ -205,7 +206,8 @@ async def test_requests_that_make_no_sense_are_refused():
 
 
 def prompt(**body):
-    return prompt_for(WriterRequest(ais=[ai("gemini", "a")], **body))
+    made = prompt_for(WriterRequest(ais=[ai("gemini", "a")], **body))
+    return "\n\n".join(made.system), made.messages, made.max_tokens
 
 
 def test_prompts_carry_the_job():
@@ -220,6 +222,26 @@ def test_prompts_carry_the_job():
     system, messages, _ = prompt(task="chat", text="Why?", history=[
         {"role": "user", "content": "Who?"}, {"role": "assistant", "content": "Emily."}])
     assert [m["content"] for m in messages] == ["Who?", "Emily.", "Why?"]
+
+
+def test_planning_says_what_to_do_with_a_no():
+    system, messages, _ = prompt(task="plan", text="naa", history=[
+        {"role": "user", "content": "How should it end?"}, {"role": "assistant", "content": "She dies."}])
+    assert '"naa"' in system and "Don't defend, repeat, reword or adjust it" in system
+    assert "Never reply with only @@ lines" in system
+    assert [m["content"] for m in messages] == ["How should it end?", "She dies.", "naa"]
+
+
+def test_the_plan_stays_out_of_the_prose_but_not_out_of_the_chat():
+    for task in ("lines", "rewrite"):
+        system = prompt(task=task, text="It was cold.", context="## Your plan\nJohn dies.")[0]
+        assert "John dies." in system and "Never reveal, hint at or bring forward" in system
+    system = prompt(task="chat", text="How does John die?", context="## Your plan\nJohn dies.")[0]
+    assert "talk about them openly" in system and "Never reveal, hint at or bring forward" not in system
+
+
+def test_a_rewrite_adds_nothing_to_the_plot():
+    assert "Never add events, characters or facts" in prompt(task="rewrite", action="expand", text="It was cold.")[0]
 
 
 def test_a_long_passage_gets_room_for_a_longer_version():
@@ -402,7 +424,109 @@ async def test_an_unreachable_ai_is_reported_as_an_outage(monkeypatch):
 
 def test_reading_a_story_asks_for_one_find_a_line():
     request = WriterRequest(task="read", context="Kevin left.", ais=[ai("gemini", "a")])
-    system, messages, max_tokens = prompt_for(request)
+    (system,), messages, max_tokens, *_ = prompt_for(request)
     assert "one JSON object per line" in system and '"kind":"person"' in system
     assert "Kevin left." in messages[0]["content"] and "Kevin left." not in system
     assert max_tokens == 8000
+
+
+async def test_the_story_is_fitted_and_the_browser_is_told(provider):
+    provider.answers = {"a": ["Well."]}
+    pieces = [{"id": "rules", "name": "Rules", "text": "No adverbs.", "tier": "story", "must": True},
+              {"id": "p1", "name": "Chapter 2", "text": "word " * 20_000, "score": 0.9}]
+    events = await ask(ai("gemini", "a"), task="chat", text="Who?", pieces=pieces, whole=400_000)
+    read, done = events[1], events[-1]
+    assert read["type"] == "read" and [s["id"] for s in read["sent"]] == ["rules"]
+    assert read["left"] == [{"id": "p1", "why": "room"}]
+    assert done["usage"]["context"] == read["tokens"] and done["usage"]["saved"] > 20_000
+
+
+async def test_a_backup_with_a_smaller_window_gets_a_request_that_fits(provider, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ALLOW_LOCAL_AI", True)
+    provider.answers = {"a": EMPTY, "local": ["Well."]}
+    pieces = [{"id": f"p{i}", "name": f"Part {i}", "text": f"w{i} " * 900, "score": 0.5} for i in range(8)]
+    await ask({**ai("gemini", "a"), "model": "gemini-3.5-flash-lite"},
+              {"provider": "ollama", "model": "m", "address": f"127.0.0.1:{provider.port}"},
+              task="plan", text="What next?", pieces=pieces)
+    big, small = (len(json.dumps(c["body"]["messages"])) for c in provider.calls)
+    assert small < 4096 * 3.6 < big
+
+
+async def test_claude_is_told_what_to_keep_ready(provider):
+    provider.answers = {"a": ["Well."]}
+    pieces = [{"id": "rules", "name": "Rules", "text": "No adverbs.", "tier": "story", "must": True}]
+    await ask({**ai("anthropic", "a"), "model": "claude-opus-5-6"}, task="rewrite", action="polish", text="Hi", pieces=pieces)
+    body = provider.calls[0]["body"]
+    assert "No adverbs." in body["system"][0]["text"] and body["system"][0]["cache_control"]["type"] == "ephemeral"
+    assert "cache_control" not in body["system"][-1]
+    assert body["output_config"] == {"effort": "low"}
+
+
+async def embed(ai, texts=("One", "Two"), token=None, **more):
+    return await post("/api/writer/embed", {"ai": ai, "texts": list(texts), **more}, token)
+
+
+async def test_vectors_come_back_one_length_and_in_order(provider):
+    provider.answers = {"a": EMPTY, "b": 768}
+    reply = (await embed(ai("gemini", "a", "b"))).json()
+    assert reply["model"] == "gemini/gemini-embedding-001" and reply["tokens"] == 5
+    assert [len(v) for v in reply["vectors"]] == [1024, 1024]
+    assert sum(x * x for x in reply["vectors"][1]) == pytest.approx(1, abs=1e-3) and reply["vectors"][1][-1] == 0
+    assert [(f["key"], f["reason"]) for f in reply["failures"]] == [("id-a", "out_of_balance")]
+    assert provider.calls[1]["body"]["dimensions"] == 1024
+
+
+async def test_an_ai_that_cant_make_vectors_is_refused(provider):
+    assert (await embed(ai("anthropic", "a"))).status_code == 422
+    assert (await embed(ai("gemini", "a"), [" "])).status_code == 422
+    assert not provider.calls
+
+
+async def test_vectors_with_a_saved_key_need_a_sign_in(provider, token, seal_keys):
+    seal_keys(MASTER)
+    provider.answers = {"a": 1024}
+    ai = sealed_ai("mistral", sealed_for("mistral"))
+    assert (await embed(ai)).status_code == 401
+    assert (await embed(ai, token=token(sub="writer-b"))).json()["vectors"] == []
+    assert len((await embed(ai, token=token())).json()["vectors"]) == 2
+
+
+async def test_a_key_that_may_not_make_vectors_can_still_write(provider):
+    provider.answers = {"a": (401, {"error": {"message": "You have insufficient permissions for this operation. "
+                                                         "Missing scopes: model.request."}})}
+    [failure] = (await embed(ai("openai", "a"))).json()["failures"]
+    assert (failure["reason"], failure["state"]) == ("model_or_endpoint_not_found", "missing")
+
+
+async def test_vectors_that_are_too_long_are_not_cut(provider):
+    provider.answers = {"a": 3072}
+    reply = (await embed(ai("mistral", "a"))).json()
+    assert reply["vectors"] == [] and reply["failures"][0]["reason"] == "invalid_output"
+
+
+async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(provider, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ALLOW_LOCAL_AI", True)
+    provider.answers = {"local": ["They walk down."]}
+    text = "START " + "word " * 11_000 + "END"
+    await ask({"provider": "ollama", "model": "m", "address": f"127.0.0.1:{provider.port}"}, task="summary", text=text)
+    asked = json.dumps(provider.calls[0]["body"]["messages"])
+    assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
+
+
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict")])
+def test_importing_a_story_bible_sends_only_what_it_was_handed(task, said):
+    system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
+    assert said in system
+    assert messages == [{"role": "user", "content": "Kevin may betray Mara."}]
+    assert answer == 8000
+
+
+async def test_a_model_that_cannot_hold_the_whole_text_is_passed_over(provider, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ALLOW_LOCAL_AI", True)
+    monkeypatch.setattr(get_settings(), "LOCAL_CONTEXT_TOKENS", 4096)
+    provider.answers = {"local": ["half"], "a": ["{}"]}
+    small = ai("ollama", address=f"127.0.0.1:{provider.port}")
+    first, *rest = await ask(small, ai("gemini", "a"), task="bible", context="Kevin waits. " * 1500)
+    assert (first["provider"], first["reason"]) == ("ollama", "bad_request")
+    assert {"type": "text", "text": "{}"} in rest
+    assert {"type": "text", "text": "half"} in await ask(small, task="bible", context="Kevin waits.")

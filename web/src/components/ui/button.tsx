@@ -1,6 +1,7 @@
 'use client'
 
 import { cva, type VariantProps } from 'class-variance-authority'
+import { LoaderCircle } from 'lucide-react'
 import Link from 'next/link'
 import { forwardRef, type ButtonHTMLAttributes, type ComponentProps } from 'react'
 import { cn } from '@/utils/text'
@@ -32,15 +33,32 @@ type Looks = VariantProps<typeof button>
 
 export const Button = forwardRef<
   HTMLButtonElement,
-  ButtonHTMLAttributes<HTMLButtonElement> & Looks
->(function Button({ look, size, className, type = 'button', ...rest }, ref) {
+  ButtonHTMLAttributes<HTMLButtonElement> &
+    Looks & {
+      /** Shows a spinner and takes no clicks, while what it started is still going on. */
+      busy?: boolean
+    }
+>(function Button(
+  { look, size, className, type = 'button', busy, disabled, children, ...rest },
+  ref,
+) {
   return (
     <button
       ref={ref}
       type={type}
       className={cn(button({ look, size }), className)}
+      disabled={busy || disabled}
+      aria-busy={busy || undefined}
       {...rest}
-    />
+    >
+      {busy && (
+        <LoaderCircle
+          aria-hidden
+          className={cn('shrink-0 animate-spin', size === 'lg' ? 'h-[18px] w-[18px]' : 'h-4 w-4')}
+        />
+      )}
+      {children}
+    </button>
   )
 })
 

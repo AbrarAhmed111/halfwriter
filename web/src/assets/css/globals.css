@@ -348,6 +348,17 @@
   text-decoration-color: rgb(var(--pencil));
   text-decoration-thickness: 1.5px;
 }
+[data-theme='dark'] .ai-icon-black {
+  /* Black turns white, and any colour comes back to itself. */
+  filter: invert(1) hue-rotate(180deg);
+}
+.ai-icon-inline {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin: 0 0.35em 0 0;
+  vertical-align: -0.1em;
+}
 .manuscript .candidate {
   color: rgb(var(--pencil));
 }
