@@ -2,10 +2,10 @@ import {
   BOOKS, contextFor, decided, firstWords, labelled, lastWords, list, PASSAGES, words,
 } from '@/components/write/context'
 import { chaptersOf, countWords, locate, toParagraphs, toPlain } from '@/utils/text'
-import type { Project } from '@/utils/types'
+import { goesBothWays, isPast, sideOf, type Related as Relation } from '@/store/series'
+import type { Project, Way } from '@/utils/types'
 import { aimOf } from './ask'
 import { namedIn, profile, remember, type Chunk, type ChunkKind } from './chunks'
-import type { Related } from './earlier'
 import { isAhead, isHidden, warning } from './guard'
 import { findWords, overlap, ready } from './search'
 
@@ -106,11 +106,24 @@ const HERE = '[…the passage goes here…]'
 
 const places = { by_words: 'It uses the same words', by_meaning: 'It is about the same thing', by_people: 'The same people are in it', by_links: 'It is tied to someone here' } as const
 
-/** Where this book stands, said even when the other one is gone. */
-const standing = ({ follows }: Project) =>
-  !follows ? '' : follows.way === 'after'
-    ? `\nIt comes after “${follows.title}”. What happened there has happened.`
-    : `\nIt comes before “${follows.title}”. Nothing that happens there has happened yet.`
+/** A book of the same series, as seen from one chapter. */
+type Related = Relation<Way>
+
+/** Where this book stands, said even when the other ones are gone. */
+function standing(project: Project, related: Relation[], here: string) {
+  const { follows } = project
+  if (!follows) return ''
+  const past = chaptersOf(project).flatMap((c, i) => (isPast(project, c) ? [i + 1] : []))
+  const all = related.length ? related.map(r => ({ title: r.book.title, way: r.way })) : [follows]
+  return [
+    ...all.map(({ title, way }) => way === 'after'
+      ? `It comes after “${title}”. What happened there has happened.`
+      : way === 'before'
+        ? `It comes before “${title}”. Nothing that happens there has happened yet.`
+        : `It takes place both before and after “${title}”. ${past.length ? `Set before it: chapter ${past.join(', ')}. The others are set after it.` : 'No chapter is marked as set before it yet.'}`),
+    here,
+  ].filter(Boolean).map(l => `\n${l}`).join('')
+}
 
 /** The part of a scene around a passage. The passage itself is sent once, not twice. */
 function surroundings(scene: string, passage: string, around: number) {
@@ -134,13 +147,13 @@ interface Ranked {
  * Merges what was found by words, by meaning, by people and by ties, then ranks it for this work: chapters the
  * question points at, scenes the same people share, and what is nearby in the story. Drops repeats.
  */
-function rank(project: Project, need: Need, depth: Depth, people: string[], aim: ReturnType<typeof aimOf>, hits: Hit[], talks: Chunk[], chapter: number): Ranked[] {
+function rank(project: Project, need: Need, depth: Depth, people: string[], aim: ReturnType<typeof aimOf>, hits: Hit[], talks: Chunk[], chapter: number, later: (c: Chunk) => boolean): Ranked[] {
   const memory = remember(project)
   const kinds = new Set(depth.kinds)
   const all = talks.length && kinds.has('talk') ? [...memory.chunks, ...talks] : memory.chunks
   const byId = new Map(talks.map(t => [t.id, t]))
   const open = all.filter(c => {
-    if (!kinds.has(c.kind) || c.source === need.scene) return false
+    if (!kinds.has(c.kind) || c.source === need.scene || later(c)) return false
     if (need.off.some(id => id === `who-${c.source}` || id === `lore-${c.source}`)) return false
     // An editor sees no later page: words from it could slip into this one.
     return depth.future === 'open' || !(isAhead(c, chapter) || isHidden(c, chapter) || c.status === 'proposed' || c.status === 'rejected')
@@ -262,7 +275,7 @@ const answers = new WeakMap<Project, Map<string, Promise<Gathered>>>()
  * Finds what the story knows that matters to this piece of work. Asking the same thing about an unchanged story
  * costs nothing the second time.
  */
-export function gather(project: Project, need: Need, search?: Search, talks: Chunk[] = [], books: Related[] = []): Promise<Gathered> {
+export function gather(project: Project, need: Need, search?: Search, talks: Chunk[] = [], books: Relation[] = []): Promise<Gathered> {
   const key = JSON.stringify([need, Boolean(search), talks.length, talks[talks.length - 1]?.id, books.map(b => [versionOf(b.book), b.way])])
   const kept = answers.get(project) ?? new Map<string, Promise<Gathered>>()
   answers.set(project, kept)
@@ -274,7 +287,7 @@ export function gather(project: Project, need: Need, search?: Search, talks: Chu
   return answer
 }
 
-async function collect(project: Project, need: Need, search: Search | undefined, talks: Chunk[], related: Related[]): Promise<Gathered> {
+async function collect(project: Project, need: Need, search: Search | undefined, talks: Chunk[], related: Relation[]): Promise<Gathered> {
   const depth = depths[need.job]
   const at = locate(project, need.scene)
   await ready(project)
@@ -282,7 +295,17 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   const pieces: Piece[] = []
   const why: Record<string, string> = {}
   const { off } = need
-  const books = off.includes(BOOKS) ? [] : related
+  const chapters = chaptersOf(project)
+  // Planning is about the whole book, wherever it was left open.
+  const past = need.job !== 'plan' && isPast(project, at?.chapter)
+  const books: Related[] = off.includes(BOOKS) ? [] : related.map(r => ({ ...r, way: sideOf(r.way, past) }))
+  const isLater = (n?: number) => past && Boolean(n) && !chapters[n! - 1]?.past
+  /** What a chapter in the past can't know: the rest of this book, and secrets that are only secrets there. */
+  const unknown = (c: Chunk) => {
+    if (c.pastOnly) return !past
+    if (depth.future === 'open' || !past) return false
+    return isLater(c.chapter) || (c.id.startsWith('entry:') && Boolean(project.entities.find(e => e.id === c.source)?.from?.some(l => l.way === 'both')))
+  }
   const add = (piece: Piece, reason = '') => {
     if (!piece.text.trim() || off.includes(piece.id)) return
     pieces.push(piece)
@@ -311,7 +334,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   /* What holds for the whole story. The same for every request, so it goes first and gets reused. */
   add({
     id: 'title', name: 'The book', tier: 'story', score: 1, must: true,
-    text: `${project.title}${project.genre ? ` (${project.genre})` : ''}${standing(project)}`,
+    text: `${project.title}${project.genre ? ` (${project.genre})` : ''}${standing(project, related, past ? 'The page that is open is set in the past. People there know nothing of what comes later.' : '')}`,
   })
   from('style', { tier: 'story', score: 1, must: true })
   from('rules', { tier: 'story', score: 1, must: true })
@@ -352,10 +375,10 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   } else {
     for (const e of cast) {
       const id = e.kind === 'character' ? `who-${e.id}` : at?.scene.place === e.name ? 'place' : `lore-${e.id}`
-      const full = [profile(e), list(project.facts.filter(f => f.entity === e.id && f.status === 'canon' && !(editing && (locate(project, f.scene)?.chapterNo ?? 0) > chapter)).map(f => f.text))]
+      const full = [profile(e, false, past), list(project.facts.filter(f => f.entity === e.id && f.status === 'canon' && !(editing && ((locate(project, f.scene)?.chapterNo ?? 0) > chapter || isLater(locate(project, f.scene)?.chapterNo)))).map(f => f.text))]
         .filter(Boolean).join('\n')
       const close = near.has(e.id)
-      const brief = profile(e, true)
+      const brief = profile(e, true, past)
       const detailed = close && (depth.cast === 'full' || !editing)
       add({
         id, name: `${e.name} [${e.id}]`, tier: near.size && !close ? 'found' : 'scene',
@@ -365,14 +388,14 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     }
     // The rules of a world hold everywhere.
     project.entities.filter(e => e.kind === 'lore' && !present.includes(e.id)).forEach(e =>
-      add({ id: `lore-${e.id}`, name: `${e.name} [${e.id}]`, tier: 'story', score: 0.55, text: profile(e), brief: profile(e, true) }))
+      add({ id: `lore-${e.id}`, name: `${e.name} [${e.id}]`, tier: 'story', score: 0.55, text: profile(e, false, past), brief: profile(e, true, past) }))
     // How two people stand to each other matters more than either of them alone.
     const bonds = memory.chunks.filter(c => c.kind === 'bond' && c.who.every(w => present.includes(w)) && !off.some(o => c.who.some(w => o === `who-${w}`)))
     add({ id: 'bonds', name: 'How they stand to each other', tier: 'scene', score: 0.94, text: list(bonds.map(b => b.body)) }, 'Both of them are here')
   }
 
   /* What is still to come. */
-  const later = memory.chunks.filter(c => (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon')
+  const later = memory.chunks.filter(c => (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' && !(c.pastOnly && !past))
   if (depth.future === 'warn') {
     const close = new Set(findWords(later, `${passage} ${need.text}`, 6).map(f => f.chunk.id))
     // One about nobody here can't slip out, so it isn't mentioned. One about nobody at all might.
@@ -395,7 +418,9 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   if (depth.before) {
     const sums = memory.chunks.filter(c => c.kind === 'summary' && (depth.future === 'open' || (c.chapter ?? 0) < chapter))
     const some = depth.before === 'all' ? sums : sums.slice(-depth.before)
-    const text = (all: Chunk[]) => list(all.map(c => `Chapter ${c.chapter}: ${c.body}`))
+    // Told earlier isn't always happened earlier.
+    const when = (n: number) => !goesBothWays(project.follows) || Boolean(chapters[n - 1]?.past) === past ? '' : past ? ' (set later, nobody here knows it yet)' : ' (set in the past)'
+    const text = (all: Chunk[]) => list(all.map(c => `Chapter ${c.chapter}${when(c.chapter!)}: ${c.body}`))
     const closest = [...sums].sort((a, b) => Math.abs(a.chapter! - chapter) - Math.abs(b.chapter! - chapter)).slice(0, 6).sort((a, b) => a.chapter! - b.chapter!)
     add({ id: 'summaries', name: 'What happens in each chapter', tier: need.job === 'plan' ? 'story' : 'scene', score: 0.85, text: text(some), ...(some.length > 6 && { brief: text(closest).slice(0, 4_000) }) })
   }
@@ -421,7 +446,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     const looked = { ...need, text }
     const hits = search ? await quick(search({ text, people, kinds: depth.kinds, near: chapter }), []) : []
     const sent = new Set(pieces.map(p => p.id))
-    const ranked = rank(project, looked, depth, people, aim, hits, talks, chapter)
+    const ranked = rank(project, looked, depth, people, aim, hits, talks, chapter, unknown)
     if (short) {
       // A story this small is quicker to read than to search. What the question is about still comes first, for an AI
       // that can't hold even this much.

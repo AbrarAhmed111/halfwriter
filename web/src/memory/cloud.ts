@@ -45,7 +45,7 @@ export function memoryCloud(user_id: string) {
       for (const some of parts(chunks, BATCH)) {
         const { data, error } = await supabase
           .from('story_memory')
-          .upsert(some.map(({ first, last, ...c }) => ({
+          .upsert(some.map(({ first, last, pastOnly: _, ...c }) => ({
             chapter: null, scene: null, reveal: null, ...c, user_id, story_id,
             first_paragraph: first ?? null, last_paragraph: last ?? null,
           })))

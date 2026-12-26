@@ -8,7 +8,7 @@ import { keyKeeper } from './keyKeeper'
 import { keys } from './keys'
 import { library, type LibraryState } from './librarySlice'
 import { memory } from './memorySlice'
-import { rehome } from './rehome'
+import { rehome } from './series'
 import type created from './store'
 import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
 import { dropStrayTalks, openTalks, strayTalks } from './talks'
@@ -264,6 +264,11 @@ export async function bringStrays() {
     added.forEach(id => store!.dispatch(library.projectRemoved(id)))
     return false
   }
+  const account = user
+  if (account)
+    void import('@/bible/shelf')
+      .then(shelf => shelf.moveImports(ids, account))
+      .catch(error => console.error('Story bibles stayed in this browser:', error))
   const saved = readBrowser()
   strays.forEach(({ id }) => delete saved.library?.projects[id])
   dropStrayTalks(strays.map(s => s.id))

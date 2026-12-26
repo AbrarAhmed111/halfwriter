@@ -1,8 +1,10 @@
 'use client'
 
+import { FileUp } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Page } from '@/components/shell/page'
+import { LinkButton } from '@/components/ui/button'
 import { cn } from '@/utils/text'
 import type { Project } from '@/utils/types'
 
@@ -39,7 +41,14 @@ export function StoryPage({
   return (
     <Page
       title="Story"
-      actions={actions}
+      actions={
+        <>
+          <LinkButton href={`/projects/${project.id}/import`}>
+            <FileUp className="h-[18px] w-[18px]" /> Import story bible
+          </LinkButton>
+          {actions}
+        </>
+      }
       className="max-w-4xl"
       tabs={
         <nav

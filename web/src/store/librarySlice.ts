@@ -1,8 +1,9 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { emptyProject, seedProjects } from '@/data'
 import type { Made } from '@/utils/ais'
+import { wayTo } from './series'
 import { countWords, toPlain, uid } from '@/utils/text'
-import { learn, type Find } from '@/utils/learn'
+import { learn, settle, type Find } from '@/utils/learn'
 import type {
   Chapter,
   Decision,
@@ -25,6 +26,14 @@ export interface LibraryState {
 }
 
 const initialState: LibraryState = { projects: seedProjects() }
+
+/** One record of a story as it was and as it is now. Undefined on either side when there is none. */
+export interface Put {
+  list: 'entities' | 'plans' | 'decisions' | 'threads' | 'events' | 'rules' | 'overview' | 'origins'
+  id: string
+  was?: unknown
+  now?: unknown
+}
 
 type In<T = object> = PayloadAction<{ project: string } & T>
 
@@ -106,7 +115,7 @@ const librarySlice = createSlice({
       if (project) learn(project, payload.finds, { dropped: payload.dropped, mine: true, ai: payload.ai })
     },
     /** Connects a book to another one, or to none. What other books say comes and goes with it. */
-    linked(state, { payload }: In<{ follows?: Follows }>) {
+    linked(state, { payload }: In<{ follows?: Follows; past?: string[] }>) {
       const project = state.projects[payload.project]
       const { follows } = payload
       const same = follows && project.follows?.book === follows.book
@@ -115,8 +124,14 @@ const librarySlice = createSlice({
       for (const e of project.entities) {
         if (!same) delete e.from
         // Brought up to date from the other book next, unless it is gone.
-        else e.from?.forEach((l, i) => (l.way = i && follows.way === 'after' ? l.way : follows.way))
+        else e.from?.forEach(l => (l.way = wayTo(follows, l.book)))
       }
+      const { past } = payload
+      if (past)
+        for (const c of project.parts.flatMap(p => p.chapters)) {
+          if (past.includes(c.id)) c.past = true
+          else delete c.past
+        }
     },
     /** People, places and things of other books that turned up in this one. See memory/earlier.ts. */
     carried(state, { payload }: In<{ entities: Entity[]; seen: Record<string, string[]> }>) {
@@ -212,7 +227,7 @@ const librarySlice = createSlice({
     },
     chapterEdited(
       state,
-      { payload }: In<{ chapter: string; change: Partial<Pick<Chapter, 'title' | 'archived' | 'goal' | 'summary' | 'summaryOf'>> }>,
+      { payload }: In<{ chapter: string; change: Partial<Pick<Chapter, 'title' | 'archived' | 'past' | 'goal' | 'summary' | 'summaryOf'>> }>,
     ) {
       const project = state.projects[payload.project]
       const found = findChapter(project, payload.chapter)
@@ -233,6 +248,40 @@ const librarySlice = createSlice({
       const [chapter] = from.part.chapters.splice(from.index, 1)
       const shift = from.part.id === to.id && from.index < payload.index ? 1 : 0
       to.chapters.splice(payload.index - shift, 0, chapter)
+    },
+
+    /** Several records at once, of any kind. The same call the other way round takes them back. */
+    recordsPut(state, { payload }: In<{ puts: Put[] }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      const renamed: Entity[] = []
+      for (const { list, id, was, now } of payload.puts) {
+        if (list === 'overview' || list === 'origins') {
+          const map = (project[list] ??= {}) as Record<string, unknown>
+          if (now === undefined) delete map[id]
+          else map[id] = now
+          continue
+        }
+        const records = (project[list] ??= []) as { id: string }[]
+        const index = records.findIndex(r => r.id === id)
+        if (now === undefined) {
+          if (index >= 0) records.splice(index, 1)
+          if (list !== 'entities') continue
+          for (const scene of project.parts.flatMap(p => p.chapters).flatMap(c => c.scenes))
+            if (scene.who.includes(id)) scene.who = scene.who.filter(w => w !== id)
+          continue
+        }
+        const names = (e?: unknown) => e && [(e as Entity).name, ...(e as Entity).aliases].join('\n')
+        const other = list === 'entities' && names(was) !== names(now)
+        // A copy, because where it appears is filled in below and the one that came can't be changed.
+        const record = (other ? { ...(now as Entity) } : now) as { id: string }
+        if (index >= 0) records[index] = record
+        else records.push(record)
+        if (other) renamed.push(record as Entity)
+      }
+      if (renamed.length) settle(project, renamed)
+      const when = (e: Project['events'][number]) => e.year * 4 + ['Winter', 'Spring', 'Summer', 'Autumn'].indexOf(e.season)
+      if (payload.puts.some(p => p.list === 'events')) project.events.sort((a, b) => when(a) - when(b))
     },
 
     factPut(state, { payload }: In<{ fact: Fact }>) {

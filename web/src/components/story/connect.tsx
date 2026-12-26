@@ -1,25 +1,29 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Segmented } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
 import { notifyDone } from '@/components/ui/toast'
 import { useApp, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { connectable, goesBothWays, relatedBooks, seriesOf, wayTo } from '@/store/series'
 import store from '@/store/store'
-import { cn } from '@/utils/text'
-import type { Follows, Project, Way } from '@/utils/types'
+import { alike } from '@/store/sync'
+import { chaptersOf, cn } from '@/utils/text'
+import type { Chapter, Follows, Project, Stand } from '@/utils/types'
 
-const ways: { id: Way; label: string }[] = [
+const ways: { id: Stand; label: string }[] = [
   { id: 'after', label: 'It comes after' },
   { id: 'before', label: 'It comes before' },
+  { id: 'both', label: 'Both' },
 ]
 
-export const followsOf = (book: Pick<Project, 'id' | 'title'>, way: Way): Follows => ({ book: book.id, title: book.title, way })
+export const followsOf = (book: Pick<Project, 'id' | 'title'>, way: Stand): Follows => ({ book: book.id, title: book.title, way })
 
+const says: Record<Stand, string> = { after: 'Comes after', before: 'Comes before', both: 'Goes before and after' }
 /** How a book stands to the one it belongs with, in a few words. */
-export const standingOf = ({ way, title }: Follows) => `${way === 'after' ? 'Comes after' : 'Comes before'} “${title}”`
+export const standingOf = ({ way, title }: Follows) => `${says[way]} “${title}”`
 
 const listed = (names: string[]) => {
   const some = names.slice(0, 3)
@@ -27,20 +31,99 @@ const listed = (names: string[]) => {
   return some.length ? `${some.join(', ')} and ${last}` : last
 }
 
-/** Picks a book to connect to, and which of the two comes first. */
-export function BookPick({
+type Named = Pick<Chapter, 'id' | 'title'>
+
+/** Where a story stands to every book of a series, and which of its chapters go back before them. */
+export function Standings({
   books,
   value,
   onChange,
-  label,
+  chapters = [],
+  past,
+  onPast,
+  asked,
 }: {
-  books: Pick<Project, 'id' | 'title'>[]
+  books: Record<string, Project>
+  value: Follows
+  onChange: (value: Follows) => void
+  chapters?: Named[]
+  /** Chapters set before the other book. */
+  past?: string[]
+  onPast?: (past: string[]) => void
+  /** The nearest book was asked about already. */
+  asked?: boolean
+}) {
+  const further = relatedBooks({ id: '', follows: value }, books).slice(1).map(r => r.book).reverse()
+  const rows: Pick<Project, 'id' | 'title'>[] = [...further, ...(asked ? [] : [{ id: value.book, title: value.title }])]
+  return (
+    <>
+      {rows.map(b => (
+        <div key={b.id} className="mt-4">
+          {rows.length + Number(Boolean(asked)) > 1 && <p className="mb-1.5 font-medium">{b.title}</p>}
+          <Segmented
+            label={`How does this story stand to ${b.title}?`}
+            value={wayTo(value, b.id)}
+            onChange={way =>
+              onChange(b.id === value.book ? { ...value, way } : { ...value, rest: { ...value.rest, [b.id]: way } })
+            }
+            options={ways}
+          />
+        </div>
+      ))}
+      {goesBothWays(value) &&
+        (chapters.length && past && onPast ? (
+          <fieldset className="mt-5">
+            <legend className="font-medium">Which chapters are set before it?</legend>
+            <ul className="-mx-2 mt-1 max-h-56 overflow-y-auto">
+              {chapters.map((c, i) => (
+                <li key={c.id}>
+                  <label className="flex cursor-pointer items-center gap-3 rounded px-2 py-1.5 hover:bg-ink/[0.05]">
+                    <input
+                      type="checkbox"
+                      checked={past.includes(c.id)}
+                      onChange={() => onPast(past.includes(c.id) ? past.filter(id => id !== c.id) : [...past, c.id])}
+                      className="h-5 w-5 shrink-0 accent-[rgb(var(--pencil))]"
+                    />
+                    <span className="tnum w-5 shrink-0 text-sm text-ink-3">{i + 1}</span>
+                    <span className="truncate">{c.title}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : (
+          <p className="mt-3 text-sm text-ink-3">
+            As you write, mark the chapters set before it from the menu next to each chapter.
+          </p>
+        ))}
+    </>
+  )
+}
+
+/** Picks a book or a series to connect to, and how the story stands to it. */
+export function BookPick({
+  project,
+  value,
+  onChange,
+  label,
+  chapters,
+  past,
+  onPast,
+}: {
+  /** The story being connected, once there is one. */
+  project?: Project
   value?: Follows
   onChange: (value?: Follows) => void
   label: string
+  chapters?: Named[]
+  past?: string[]
+  onPast?: (past: string[]) => void
 }) {
+  const projects = useStore(s => s.library.projects)
+  const books = connectable(projects, project)
+  const all = books.map(b => ({ id: b.id, title: b.title, name: seriesOf(b, projects).map(s => s.title).join(', ') }))
   // The other book may be gone. It still has to be there to be let go of.
-  const all = value && !books.some(b => b.id === value.book) ? [...books, { id: value.book, title: value.title }] : books
+  if (value && !all.some(b => b.id === value.book)) all.push({ id: value.book, title: value.title, name: value.title })
   return (
     <div>
       <label className="block font-medium">
@@ -50,26 +133,18 @@ export function BookPick({
           value={value?.book ?? ''}
           onChange={e => {
             const book = all.find(b => b.id === e.target.value)
-            onChange(book && followsOf(book, value?.way ?? 'after'))
+            onChange(book && followsOf(book, 'after'))
           }}
         >
           <option value="">No, it stands alone</option>
           {all.map(b => (
             <option key={b.id} value={b.id}>
-              {b.title}
+              {b.name}
             </option>
           ))}
         </select>
       </label>
-      {value && (
-        <Segmented
-          label="Which comes first?"
-          className="mt-3"
-          value={value.way}
-          onChange={way => onChange({ ...value, way })}
-          options={ways}
-        />
-      )}
+      {value && <Standings {...{ books: projects, value, onChange, chapters, past, onPast }} />}
     </div>
   )
 }
@@ -80,12 +155,14 @@ export function SameWorld({
   names,
   value,
   onChange,
+  children,
 }: {
   title: string
   names: string[]
   /** Undefined until answered. */
-  value?: Way | 'none'
-  onChange: (value: Way | 'none') => void
+  value?: Stand | 'none'
+  onChange: (value: Stand | 'none') => void
+  children?: ReactNode
 }) {
   return (
     <section className="rise mt-6 rounded-xl bg-pencil-wash p-5">
@@ -110,6 +187,7 @@ export function SameWorld({
           </button>
         ))}
       </div>
+      {children}
     </section>
   )
 }
@@ -127,29 +205,32 @@ function ConnectForm({ project, onClose }: { project: Project; onClose: () => vo
   const app = useApp()
   const projects = useStore(s => s.library.projects)
   const [value, setValue] = useState(project.follows)
-  const [books, setBooks] = useState<Project[]>()
-  useEffect(() => {
-    let here = true
-    import('@/memory/earlier').then(({ connectable }) => here && setBooks(connectable(projects, project)))
-    return () => void (here = false)
-  }, [projects, project])
+  const chapters = chaptersOf(project)
+  const was = { follows: project.follows, past: chapters.filter(c => c.past).map(c => c.id) }
+  const [past, setPast] = useState(was.past)
 
-  if (books && !books.length && !project.follows)
-    return <p className="text-md text-ink-2">There is no other book to connect it to yet.</p>
+  if (!project.follows && !connectable(projects, project).length) {
+    const next = Object.values(projects).find(b => b.follows?.book === project.id)
+    return (
+      <p className="text-md text-ink-2">
+        {next ? `“${next.title}” is already connected to this book.` : 'There is no other book to connect it to yet.'}
+      </p>
+    )
+  }
   return (
     <form
       onSubmit={e => {
         e.preventDefault()
         onClose()
-        const was = project.follows
-        if (value?.book === was?.book && value?.way === was?.way) return
-        app(library.linked({ project: project.id, follows: value }))
-        notifyDone(value ? standingOf(value) : `Let go of “${was!.title}”`, () =>
-          app(library.linked({ project: project.id, follows: was })),
+        const now = { follows: value, past }
+        if (alike(now, was)) return
+        app(library.linked({ project: project.id, ...now }))
+        notifyDone(value ? standingOf(value) : `Let go of “${was.follows!.title}”`, () =>
+          app(library.linked({ project: project.id, ...was })),
         )
       }}
     >
-      <BookPick label={`Does “${project.title}” continue another book?`} books={books ?? []} value={value} onChange={setValue} />
+      <BookPick label={`Does “${project.title}” belong with another book?`} {...{ project, value, chapters, past }} onChange={setValue} onPast={setPast} />
       <p className="mt-4 text-sm text-ink-3">
         People, places and things from that book join this one when you mention them. The other book never changes.
       </p>
@@ -157,7 +238,7 @@ function ConnectForm({ project, onClose }: { project: Project; onClose: () => vo
         <Button look="quiet" onClick={onClose}>
           Cancel
         </Button>
-        <Button look="primary" type="submit" disabled={!books}>
+        <Button look="primary" type="submit">
           Save
         </Button>
       </div>
@@ -172,7 +253,7 @@ const PAUSE = 1_500
 export function Carries({ id, follows }: { id: string; follows: Follows }) {
   const app = useApp()
   const projects = useStore(s => s.library.projects)
-  const link = `${follows.book} ${follows.way}`
+  const link = JSON.stringify([follows.book, follows.way, follows.rest])
   const looked = useRef('')
   useEffect(() => {
     let here = true

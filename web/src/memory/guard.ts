@@ -1,3 +1,4 @@
+import { isPast } from '@/store/series'
 import { findNames } from '@/utils/names'
 import { firstName, locate, toPlain } from '@/utils/text'
 import type { Project } from '@/utils/types'
@@ -76,6 +77,7 @@ export function slips(project: Project, sceneId: string, before: string, after: 
   // A name on its own gives nothing away, and is reported above.
   const names = new Set(project.entities.flatMap(e => termsOf([e.name, ...e.aliases].join(' '))))
   for (const chunk of remember(project).chunks) {
+    if (chunk.pastOnly && !isPast(project, at.chapter)) continue
     if (chunk.status !== 'canon' || !isHidden(chunk, at.chapterNo)) continue
     const telling = [...new Set(termsOf(chunk.body))].filter(t => !names.has(t))
     const said = telling.filter(t => fresh.has(t))

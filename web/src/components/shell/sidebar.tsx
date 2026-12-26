@@ -159,7 +159,7 @@ function Contents({ project, onSettings }: { project: Project; onSettings: () =>
       label: 'Story',
       slug: 'bible',
       icon: BookOpen,
-      on: ['bible', 'plan', 'talk', 'timeline', 'threads', 'voice', 'memory'],
+      on: ['bible', 'plan', 'talk', 'timeline', 'threads', 'voice', 'memory', 'import'],
       count: project.facts.filter(f => f.status === 'proposed').length,
       means: 'new things noticed',
       look: 'bg-pencil-wash text-pencil',

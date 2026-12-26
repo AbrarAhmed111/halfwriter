@@ -9,6 +9,7 @@ import { library } from '@/store/librarySlice'
 import { cn, firstName } from '@/utils/text'
 import type { Plan, PlanKind, Project } from '@/utils/types'
 import { Editable } from './editable'
+import { Origins } from './origins'
 import { Standings } from './parts'
 
 export const kinds: { id: PlanKind; name: string }[] = [
@@ -190,6 +191,7 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
             <p className="text-sm font-semibold">Why?</p>
             <Editable label="Why" placeholder="Only you and your co-writer see this" value={plan.why ?? ''} onSave={why => set({ why })} />
           </div>
+          <Origins project={project} id={plan.id} />
         </div>
       )}
     </li>

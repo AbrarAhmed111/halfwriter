@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Ellipsis,
   FilePlus2,
+  History,
   Pencil as PencilIcon,
   Plus,
   Trash2,
@@ -15,6 +16,7 @@ import { Menu, type MenuItem } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { goesBothWays, isPast } from '@/store/series'
 import store from '@/store/store'
 import { chaptersOf, cn } from '@/utils/text'
 import type { Chapter, Part, Project, Scene } from '@/utils/types'
@@ -163,6 +165,16 @@ export function Chapters({ project }: { project: Project }) {
         disabled: index === shown.length - 1,
         onSelect: () => move(part.chapters.indexOf(shown[index + 1]) + 1),
       },
+      ...(goesBothWays(project.follows)
+        ? [
+            {
+              label: chapter.past ? 'Not set in the past' : `Set before “${project.follows!.title}”`,
+              icon: <History />,
+              onSelect: () =>
+                app(library.chapterEdited({ ...at, chapter: chapter.id, change: { past: !chapter.past } })),
+            },
+          ]
+        : []),
       'divider',
       {
         label: 'Remove chapter',
@@ -335,6 +347,12 @@ export function Chapters({ project }: { project: Project }) {
                             </span>
                             <span className="truncate">{chapter.title}</span>
                           </span>
+                          {isPast(project, chapter) && (
+                            <span title="Set in the past" className="shrink-0 text-ink-3">
+                              <History aria-hidden className="h-3.5 w-3.5" />
+                              <span className="sr-only">Set in the past</span>
+                            </span>
+                          )}
                           {chapter.scenes.some(s => troubled.has(s.id)) && (
                             <span
                               title="Something here doesn’t match"

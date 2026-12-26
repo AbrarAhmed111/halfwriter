@@ -23,6 +23,8 @@ export interface Chapter {
   summaryOf?: string
   goal: number
   archived?: boolean
+  /** Set before the other book, in a story that goes on both sides of it. See isPast in store/series.ts. */
+  past?: boolean
   scenes: Scene[]
 }
 
@@ -45,15 +47,19 @@ export interface Relationship {
   since: string
 }
 
-/** Whether a book's story comes after or before that of another book. */
+/** Whether a story comes after or before that of another book. */
 export type Way = 'after' | 'before'
+/** The same for a whole book, which can go on both sides. Its chapters say which. */
+export type Stand = Way | 'both'
 
 /** The book this one belongs with. */
 export interface Follows {
   book: string
   /** Kept, so the link still has a name when that book is deleted. */
   title: string
-  way: Way
+  way: Stand
+  /** Where it stands to the books further back in the series, when that differs from `way`. */
+  rest?: Record<string, Stand>
   /** Entries of other books, as “book/entry”, that only share a name with someone here. */
   apart?: string[]
 }
@@ -63,7 +69,7 @@ export interface Layer {
   book: string
   title: string
   /** Where this book stands to that one. */
-  way: Way
+  way: Stand
   /** The entry in that book. */
   id: string
   name: string
@@ -289,6 +295,18 @@ export interface Project {
   plans?: Plan[]
   /** Set when it is a sequel or a prequel. */
   follows?: Follows
+  /** Where a record came from, by its id, when a story bible told it. */
+  origins?: Record<string, Origin[]>
+}
+
+/** The place in a document that something in the story came from. */
+export interface Origin {
+  /** The import, and the change the author approved. */
+  import: string
+  proposal: string
+  doc: string
+  section: string
+  quote?: string
 }
 
 export interface Answer {

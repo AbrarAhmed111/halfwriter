@@ -1,3 +1,4 @@
+import { sideOf } from '@/store/series'
 import { nameTest } from '@/utils/names'
 import { chaptersOf, firstName, locate, toParagraphs, writtenChapters } from '@/utils/text'
 import type { Entity, EntityKind, Knower, Layer, Project, Scene, Talk } from '@/utils/types'
@@ -28,6 +29,8 @@ export interface Chunk {
   /** Readers learn it in this chapter. 0 is never. Undefined means it is no secret. */
   reveal?: number
   knows: Knower[]
+  /** Only a secret in chapters set before the other book. */
+  pastOnly?: boolean
   /** Changes when anything above does. */
   stamp: string
 }
@@ -211,10 +214,13 @@ const kindOf: Record<EntityKind, ChunkKind> = {
 
 const join = (lines: (string | false | undefined)[]) => lines.filter(Boolean).join('\n')
 
-/** What the notes say about someone or something. `short` keeps only what tells them apart. */
-export function profile(e: Entity, short = false) {
+/**
+ * What the notes say about someone or something. `short` keeps only what tells them apart. `past` is for a chapter
+ * set before the other book.
+ */
+export function profile(e: Entity, short = false, past = false) {
   // Only what is behind them. What a later book tells is kept as a secret, below.
-  const before = (e.from ?? []).filter(l => l.way === 'after')
+  const before = (e.from ?? []).filter(l => sideOf(l.way, past) === 'after')
   if (short)
     return join([
       [e.role || before[0]?.role, e.summary || before[0]?.summary].filter(Boolean).join('. ').replace(/\.\.\s/g, '. ') ||
@@ -232,16 +238,16 @@ export function profile(e: Entity, short = false) {
     ...(e.knows ?? []).map(k => `Knows: ${k}`),
     ...(e.unaware ?? []).map(k => `Doesn’t know: ${k}`),
     before.length > 0 && 'From the books before this one. Where they differ, what is above is right:',
-    ...(e.from ?? []).map(l => layerText(l, person)),
+    ...(e.from ?? []).map(l => layerText(l, person, past)),
   ])
 }
 
-function layerText(l: Layer, person: boolean) {
+function layerText(l: Layer, person: boolean, past: boolean) {
   const nature = [
     l.traits.length > 0 && `${person ? 'Traits' : 'Details'}: ${l.traits.join(', ')}`,
     l.speech && `Talks like this: ${l.speech}`,
   ]
-  if (l.way === 'before') return join([...nature, l.past && `Before “${l.title}” begins: ${l.past}`])
+  if (sideOf(l.way, past) === 'before') return join([...nature, l.past && `Before “${l.title}” begins: ${l.past}`])
   return join([
     `In “${l.title}”: ${[l.role, l.summary].filter(Boolean).join('. ').replace(/\.\.\s/g, '. ') || l.name}`,
     ...nature,
@@ -302,11 +308,11 @@ export function remember(project: Project): Memory {
     }
     // A prequel may not tell what the book after it does. One at a time, so a rewrite is checked against each.
     for (const l of e.from ?? []) {
-      if (l.way !== 'before') continue
+      if (l.way === 'after') continue
       const told = [[l.role, l.summary].filter(Boolean).join('. '), l.wants && `Wants: ${l.wants}`, ...l.bonds.map(b => `${l.name} ${b}`), ...l.known]
       for (const text of told)
         if (text) add('secret', `later:${e.id}:${stampOf(l.book + text)}`, e.id, `Later, in “${l.title}”`, text, {
-          who: [e.id, ...namedIn(entities, text)], reveal: 0,
+          who: [e.id, ...namedIn(entities, text)], reveal: 0, ...(l.way === 'both' && { pastOnly: true }),
         })
     }
     // How someone changes later on is as much a secret as any plot.

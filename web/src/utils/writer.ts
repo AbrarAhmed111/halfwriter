@@ -16,7 +16,7 @@ export type Job =
   | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare'; context: string }
   | { task: 'summary'; text: string }
   | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; read: Gathered; avoid: string[] }
 

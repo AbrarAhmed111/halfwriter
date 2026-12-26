@@ -2,6 +2,7 @@
 
 import { ChevronDown, MessageCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Origins } from '@/components/story/origins'
 import { AddLine, Block, Item, Standings } from '@/components/story/parts'
 import { AddPlan, PlanItem } from '@/components/story/plan-item'
 import { StoryPage } from '@/components/story/story-page'
@@ -52,18 +53,21 @@ export default function PlanPage() {
       <Block title="The whole story" hint="Your co-writer reads this every time, so you never have to explain it again.">
         <div className="space-y-5">
           {about.map(a => (
-            <label key={a.id} className="block">
-              <span className="font-semibold">{a.label}</span>
-              <textarea
-                rows={2}
-                className="field mt-1.5 text-md leading-relaxed"
-                placeholder={a.hint}
-                value={project.overview?.[a.id] ?? ''}
-                onChange={e =>
-                  app(library.projectEdited({ ...at, change: { overview: { ...project.overview, [a.id]: e.target.value } } }))
-                }
-              />
-            </label>
+            <div key={a.id}>
+              <label className="block">
+                <span className="font-semibold">{a.label}</span>
+                <textarea
+                  rows={2}
+                  className="field mt-1.5 text-md leading-relaxed"
+                  placeholder={a.hint}
+                  value={project.overview?.[a.id] ?? ''}
+                  onChange={e =>
+                    app(library.projectEdited({ ...at, change: { overview: { ...project.overview, [a.id]: e.target.value } } }))
+                  }
+                />
+              </label>
+              <Origins project={project} id={`overview:${a.id}`} className="mt-1.5" />
+            </div>
           ))}
         </div>
       </Block>
@@ -116,6 +120,7 @@ export default function PlanPage() {
               <span className="flex-1" id={d.id}>
                 <span className={cn('block text-md', d.status === 'rejected' && 'text-ink-3 line-through')}>{d.text}</span>
                 {d.reason && <span className="block text-ink-2">{d.reason}</span>}
+                <Origins project={project} id={d.id} className="mt-1" />
               </span>
               <Standings
                 label={d.text}

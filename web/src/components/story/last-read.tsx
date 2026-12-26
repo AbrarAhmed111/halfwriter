@@ -15,6 +15,10 @@ const jobs: Record<string, string> = {
   check: 'Checked a passage',
   summary: 'Summed up a chapter',
   read: 'Read your story',
+  bible: 'Read a story bible',
+  match: 'Matched names',
+  veil: 'Looked for secrets', sift: 'Sorted a story bible',
+  compare: 'Compared a story bible',
   ...Object.fromEntries(actions.map(a => [a.id, a.label])),
 }
 const reasons: Record<string, string> = {

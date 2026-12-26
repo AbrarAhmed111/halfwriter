@@ -33,4 +33,28 @@
   other book, so two devices that do the same work end up with the same story.
 - For a prequel, what the other book tells becomes hidden secrets in `remember`, so the existing warnings and the check
   after a rewrite cover it.
-- When the order of two books can't be known (a prequel of a sequel), the other book counts as still to come.
+- The writer says where a story stands to every book of its series. Until they do, it stands to all of them as it does
+  to the book it is connected to.
+
+## Three books and more
+
+**Why.** In a trilogy, the second book can be both a prequel and a sequel to the first, and the third can end it all. One
+answer for the whole second book would either give the first book away or hide it.
+
+**What they get**
+
+- A third answer, "Both". The writer ticks the chapters set before the other book, on import, in the connect window or
+  from a chapter's menu. All the others are set after it.
+- The co-writer follows the open chapter. In a chapter set before, the other book is still to come, and so are this
+  book's own later chapters. In the others, both are known.
+- A story in a series shows every earlier book, each with its own answer, and a card for each on a person's page.
+
+**Approaches**
+
+| What gets marked as set before? | Trade-off |
+| --- | --- |
+| **Chapters** (picked) | Quick to mark. A flashback inside a chapter can't be marked |
+| Scenes | Exact, but much more to mark |
+
+**How.** `Chapter.past` holds the mark, and `Follows.rest` the answers for books further back. `web/src/store/series.ts`
+turns both into "before" or "after" for one chapter.

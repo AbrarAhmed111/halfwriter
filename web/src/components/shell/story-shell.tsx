@@ -21,6 +21,7 @@ const pages: Record<string, string> = {
   plan: 'Plan',
   talk: 'Talk',
   memory: 'Memory',
+  import: 'Import story bible',
   timeline: 'Timeline',
   threads: 'Plot',
   voice: 'Style',

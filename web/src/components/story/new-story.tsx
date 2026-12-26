@@ -57,7 +57,7 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
   const create = useNewStory()
   const [genre, setGenre] = useState('')
   const [title, setTitle] = useState('')
-  const books = Object.values(useStore(s => s.library.projects)).sort((a, b) => b.editedAt - a.editedAt)
+  const books = useStore(s => Object.keys(s.library.projects).length)
   const [follows, setFollows] = useState<Follows>()
   const [length, setLength] = useState<keyof typeof lengths>('book')
   const close = () => {
@@ -121,9 +121,9 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
               { id: 'book', label: 'Whole book' },
             ]}
           />
-          {books.length > 0 && (
+          {books > 0 && (
             <div className="mt-6">
-              <BookPick label="Does it continue one of your books?" books={books} value={follows} onChange={setFollows} />
+              <BookPick label="Does it belong with one of your books?" value={follows} onChange={setFollows} />
             </div>
           )}
           <div className="mt-8 flex items-center justify-between">

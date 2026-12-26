@@ -1,12 +1,12 @@
 import { describe, expect, it } from '@jest/globals'
 import reducer, { library } from '@/store/librarySlice'
-import { rehome } from '@/store/rehome'
+import { connectable, rehome, relatedBooks } from '@/store/series'
 import { toHtml } from '@/utils/text'
-import type { Entity, Project, Way } from '@/utils/types'
+import type { Entity, Project, Stand } from '@/utils/types'
 import { emptyProject } from '@/data'
 import { entry, novel } from '../__fixtures__/story'
 import { remember } from '../chunks'
-import { apartFrom, carry, connectable, guessBook, relatedBooks } from '../earlier'
+import { apartFrom, carry, guessBook } from '../earlier'
 import { gather, type JobId } from '../gather'
 import { slips } from '../guard'
 
@@ -21,7 +21,7 @@ const book = (id: string, text: string[], more: Partial<Project> = {}): Project 
     ...more,
   }
 }
-const after = (to: Project, way: Way = 'after') => ({ follows: { book: to.id, title: to.title, way } })
+const after = (to: Project, way: Stand = 'after') => ({ follows: { book: to.id, title: to.title, way } })
 const shelf = (...books: Project[]) => Object.fromEntries(books.map(b => [b.id, b]))
 const carried = (project: Project, ...books: Project[]) => {
   const got = carry(project, shelf(project, ...books))
@@ -79,13 +79,16 @@ describe('bringing people along', () => {
     expect(three.entities).toHaveLength(2)
   })
 
-  it('treats an unknown order as still to come, and survives a circle', () => {
+  it('stands to each book as the writer says, and survives a circle', () => {
     const two = book('two', [], after(first))
     const three = book('three', [], after(two, 'before'))
-    expect(relatedBooks(three, shelf(first, two, three)).map(r => r.way)).toEqual(['before', 'before'])
+    const ways = (book: Project) => relatedBooks(book, shelf(first, two, three)).map(r => r.way)
+    expect(ways(three)).toEqual(['before', 'before'])
+    expect(ways({ ...three, follows: { ...three.follows!, rest: { novel: 'after' } } })).toEqual(['before', 'after'])
     const loop = { ...first, ...after(three) }
     expect(relatedBooks(three, shelf(loop, two, three))).toHaveLength(2)
     expect(connectable(shelf(first, two, three), first)).toEqual([])
+    expect(connectable(shelf(first, two, three)).map(b => b.id)).toEqual(['three'])
   })
 })
 
@@ -129,6 +132,8 @@ describe('asking', () => {
     expect(guessBook('Two', [entry('character', 'John', '')], shelf(first))).toBeUndefined()
     const two = { ...first, id: 'two', title: 'Two', ...after(first) }
     expect(guessBook('Three', found, shelf(first, two))!.book.id).toBe('two')
+    // Even when the last book has fewer of them.
+    expect(guessBook('Three', found, shelf(first, { ...two, entities: [] }))!.book.id).toBe('two')
   })
 
   it('keeps out who the writer unticked', () => {
@@ -145,7 +150,7 @@ describe('asking', () => {
 })
 
 describe('what the co-writer is told', () => {
-  const tell = async (way: Way, job: JobId, text: string, off: string[] = []) => {
+  const tell = async (way: Stand, job: JobId, text: string, off: string[] = []) => {
     const two = carried(book('two', ['Then John opened the door, and there was Mara.'], after(first, way)), first)
     const { pieces } = await gather(two, { job, scene: 'two-c1s1', text, off }, undefined, [], relatedBooks(two, shelf(first)))
     return { two, pieces, text: pieces.map(p => `${p.name}\n${p.text}`).join('\n') }
@@ -177,5 +182,75 @@ describe('what the co-writer is told', () => {
     expect(pieces.find(p => p.id === 'intents')!.text).toContain('John drowns off the harbour wall')
     expect(slips(two, 'two-c1s1', line, `${line} He would have drowned by the harbour wall.`).map(s => s.kind)).toContain('secret')
     expect(remember(two).chunks.find(c => c.kind === 'person' && c.source === 'john')!.body).not.toContain('drowns')
+  })
+})
+
+describe('three books, the second before and after the first', () => {
+  // Chapter 1 goes on after the first book. Chapter 2 is years before it. Chapter 3 goes on again.
+  const page = (n: number, text: string) => ({
+    ...emptyProject('x', 'x', '').parts[0].chapters[0], id: `t${n}`, title: `Part ${n}`, summary: `Sum of ${n}.`, ...(n === 2 && { past: true }),
+    scenes: [{ ...emptyProject('x', 'x', '').parts[0].chapters[0].scenes[0], id: `t${n}s1`, html: toHtml([text]), words: 9 }],
+  })
+  const line = 'Then John opened the door, and there was Mara.'
+  const blank = book('two', [], after(first, 'both'))
+  const two = carried({
+    ...blank,
+    parts: [{ ...blank.parts[0], chapters: [page(1, 'Then John buried the harbour master, and Mara watched.'), page(2, line), page(3, line)] }],
+  }, first)
+  const ask = async (project: Project, scene: string, job: JobId, text: string, ...books: Project[]) => {
+    const { pieces } = await gather(project, { job, scene, text, off: [] }, undefined, [], relatedBooks(project, shelf(...books)))
+    return { pieces, text: pieces.map(p => `${p.name}\n${p.text}`).join('\n') }
+  }
+
+  it('hides the first book in a chapter set before it', async () => {
+    const { pieces, text } = await ask(two, 't2s1', 'dialogue', line, first)
+    expect(text).toContain('Set before it: chapter 2.')
+    expect(text).toContain('Never answers a question directly.')
+    expect(pieces.find(p => p.id === 'intents')!.text).toContain('John drowns')
+    pieces.filter(p => p.id !== 'intents').forEach(p => expect(p.text).not.toMatch(/drowns|in love|buried the harbour/))
+    expect(text).toContain('Chapter 1 (set later, nobody here knows it yet)')
+  })
+
+  it('knows it in the others, and remembers its own past', async () => {
+    const { pieces, text } = await ask(two, 't3s1', 'dialogue', line, first)
+    expect(text).toContain('John drowns off the harbour wall')
+    expect(pieces.some(p => p.id === 'intents')).toBe(false)
+    expect(text).toContain('Chapter 2 (set in the past): Sum of 2.')
+  })
+
+  it('checks a rewrite by its chapter', () => {
+    const slip = (scene: string) => slips(two, scene, line, `${line} He would have drowned by the harbour wall.`).some(s => s.kind === 'secret')
+    expect(slip('t2s1')).toBe(true)
+    expect(slip('t3s1')).toBe(false)
+  })
+
+  it('knows everything in the last book', async () => {
+    const three = carried(book('three', [line], after(two)), two, first)
+    const john = named(three, 'John Hale')!
+    expect(john.from!.map(l => [l.book, l.way])).toEqual([['two', 'after'], ['novel', 'after']])
+    expect(carry(three, shelf(three, two, first))).toBeNull()
+    const { pieces, text } = await ask(three, 'three-c1s1', 'dialogue', line, two, first)
+    expect(text).toContain('John drowns off the harbour wall')
+    expect(pieces.some(p => p.id === 'intents')).toBe(false)
+    const chat = await ask(three, 'three-c1s1', 'chat', 'Did John bury the harbour master before he met Mara?', two, first)
+    expect(chat.text).toContain('buried the harbour master')
+    expect(chat.text).toContain('mending a net')
+  })
+
+  it('finds people in the first book that the second never took over', () => {
+    const plain = { ...two, entities: two.entities.map(({ from: _, ...e }) => e) }
+    const three = carried(book('three', [line], after(two)), plain, first)
+    expect(named(three, 'John Hale')!.from!.map(l => l.book)).toEqual(['two', 'novel'])
+    expect(carry(three, shelf(three, plain, first))).toBeNull()
+  })
+
+  it('marks chapters, and takes that back', () => {
+    let state = { projects: shelf(two, first) }
+    const act = (past: string[]) => {
+      state = reducer(state, library.linked({ project: 'two', follows: two.follows, past }))
+      return state.projects.two.parts[0].chapters.filter(c => c.past).map(c => c.id)
+    }
+    expect(act(['t1', 't3'])).toEqual(['t1', 't3'])
+    expect(act(['t2'])).toEqual(['t2'])
   })
 })

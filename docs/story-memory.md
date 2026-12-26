@@ -91,7 +91,7 @@ so a hint in entirely different words can get past it. The original stays on the
 
 ## Sequels and prequels
 
-A story can be connected to another one it comes after or before (`Project.follows`). HalfWriter asks when a file is
+A story can be connected to another one it comes after, before, or both (`Project.follows`). HalfWriter asks when a file is
 brought in, and names the people both books share. It asks for a new story too, and "Part of a series" in a story's menu
 changes it later.
 
@@ -102,8 +102,12 @@ changes it later.
   that far. Its pages are looked up only for talking, planning and checking, by words and by people.
 - **In a prequel**, only traits, way of talking and past are sent as known. The rest becomes secrets that are never
   told, so the warnings and the check after a rewrite cover them.
-- **A series** reaches back through every book. When the order of two books can't be known, the other one counts as
-  still to come.
+- **Both** is for a book that goes on after another one and also back to before it. The author marks the chapters set
+  before it (`Chapter.past`), and the co-writer follows the open chapter. In a marked chapter the other book is still to
+  come, and so are this book's unmarked chapters. In the others, all of it is known. Planning isn't tied to a chapter and
+  sees everything. A flashback inside a chapter can't be marked.
+- **A series** reaches back through every book, and the author can say for each one where the story stands
+  (`Follows.rest`). Until they do, the answer for the nearest book counts for all of them. See `web/src/store/series.ts`.
 
 Pages of other books are not searched by meaning, and an answer names the book instead of linking to the page.
 

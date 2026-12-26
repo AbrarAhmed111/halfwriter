@@ -4,7 +4,7 @@ import { FileUp, LoaderCircle } from 'lucide-react'
 import { useRouter } from '@/components/shell/nav'
 import { useEffect, useRef, useState } from 'react'
 import { DeskBar } from '@/components/shell/desk-bar'
-import { BookPick, followsOf, SameWorld } from '@/components/story/connect'
+import { BookPick, followsOf, SameWorld, Standings } from '@/components/story/connect'
 import { Cover } from '@/components/story/cover'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -15,6 +15,7 @@ import { createNextState } from '@reduxjs/toolkit'
 import { anyConnected } from '@/store/aisSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { relatedBooks } from '@/store/series'
 import { wait } from '@/utils/cowriter'
 import {
   parseManuscript,
@@ -70,7 +71,6 @@ export default function ImportPage() {
   // Whether it belongs with one of the writer's other books. Undefined until they say.
   const [link, setLink] = useState<Follows | null>()
   const [guess, setGuess] = useState<Guess>()
-  const books = Object.values(projects).sort((a, b) => b.editedAt - a.editedAt)
   const { title, entities } = found ?? {}
   useEffect(() => {
     // Once answered, the question stays as it was.
@@ -80,6 +80,14 @@ export default function ImportPage() {
     return () => void (here = false)
   }, [title, entities, projects, link])
   const chapters = found?.parts.flatMap(p => p.chapters) ?? []
+  const pasts = {
+    chapters,
+    past: chapters.filter(c => c.past).map(c => c.id),
+    onPast: (past: string[]) =>
+      setFound(f => f && createNextState(f, draft => {
+        for (const c of draft.parts.flatMap(p => p.chapters)) c.past = past.includes(c.id)
+      })),
+  }
 
   const steps = found
     ? [
@@ -207,11 +215,10 @@ export default function ImportPage() {
     let id = slug
     for (let n = 2; projects[id]; n++) id = `${slug}-${n}`
     let follows = link ?? undefined
-    const other = follows && projects[follows.book]
-    if (follows && other && dropped.length) {
+    if (follows && dropped.length) {
       // Whoever was unticked here shouldn't come back from there.
       const { apartFrom } = await import('@/memory/earlier')
-      follows = { ...follows, apart: apartFrom(other, found.entities, dropped) }
+      follows = { ...follows, apart: relatedBooks({ id, follows }, projects).flatMap(r => apartFrom(r.book, found.entities, dropped)) }
     }
     app(library.projectPut({ ...toProject(found, id, dropped), ...(follows && { follows }) }))
     opened.current = { project: id, dropped }
@@ -417,14 +424,16 @@ export default function ImportPage() {
                 title={guess.book.title}
                 names={guess.names}
                 value={link === undefined ? undefined : link ? link.way : 'none'}
-                onChange={way => setLink(way === 'none' ? null : followsOf(guess.book, way))}
-              />
+                onChange={way => setLink(way === 'none' ? null : { ...link, ...followsOf(guess.book, way) })}
+              >
+                {link && <Standings asked books={projects} value={link} onChange={setLink} {...pasts} />}
+              </SameWorld>
             ) : (
-              books.length > 0 && (
+              Object.keys(projects).length > 0 && (
                 <div className="mt-6">
                   <BookPick
-                    label="Does it continue one of your books?"
-                    books={books}
+                    label="Does it belong with one of your books?"
+                    {...pasts}
                     value={link ?? undefined}
                     onChange={to => setLink(to ?? null)}
                   />

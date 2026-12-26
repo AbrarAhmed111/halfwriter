@@ -10,7 +10,8 @@ import type { Entity, Layer, Project } from '@/utils/types'
 /** What the other books say about someone, kept apart from what is new in this one. */
 export function Layers({ entity }: { entity: Entity }) {
   const projects = useStore(s => s.library.projects)
-  return entity.from?.map(l => (
+  // In the order of the series.
+  return entity.from && [...entity.from].reverse().map(l => (
     <LayerCard key={`${l.book}/${l.id}`} layer={l} person={entity.kind === 'character'} open={Boolean(projects[l.book]?.entities.some(e => e.id === l.id))} />
   ))
 }
@@ -28,7 +29,7 @@ function LayerCard({ layer: l, person, open }: { layer: Layer; person: boolean; 
     <section className="mt-6 rounded-xl bg-desk-soft p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="font-bold tracking-tight">
-          {l.way === 'after' ? 'From' : 'Later, in'} “{l.title}”
+          {l.way === 'before' ? 'Later, in' : 'From'} “{l.title}”
         </h2>
         {open && (
           <Link href={`/projects/${l.book}/bible?entry=${l.id}`} className="text-sm font-semibold text-pencil hover:underline">
@@ -36,8 +37,10 @@ function LayerCard({ layer: l, person, open }: { layer: Layer; person: boolean; 
           </Link>
         )}
       </div>
-      {l.way === 'before' && (
-        <p className="mt-1 text-sm text-ink-3">Your co-writer won’t give away what happens there.</p>
+      {l.way !== 'after' && (
+        <p className="mt-1 text-sm text-ink-3">
+          Your co-writer won’t give away what happens there{l.way === 'both' && ' in chapters set before it'}.
+        </p>
       )}
       {(l.role || l.summary) && (
         <p className="mt-2 text-md">
@@ -84,7 +87,7 @@ export function MatchByHand({ project, entity }: { project: Project; entity: Ent
           if (!other) return
           setBusy(true)
           const { layersOf } = await import('@/memory/earlier')
-          app(library.entityPut({ project: project.id, entity: { ...entity, from: layersOf(book, other, project.follows!.way) } }))
+          app(library.entityPut({ project: project.id, entity: { ...entity, from: layersOf(book, other, project.follows!) } }))
           setBusy(false)
         }}
       >

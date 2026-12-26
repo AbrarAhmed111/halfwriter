@@ -1,4 +1,5 @@
 import { namedIn, profile, remember } from '@/memory/chunks'
+import { isPast, sideOf } from '@/store/series'
 import type { Decision, Entity, Fact, Overview, Project, Scene } from '@/utils/types'
 import { chaptersOf, countWords, locate, plansOf, toPlain } from '@/utils/text'
 
@@ -33,8 +34,8 @@ const known = (facts: Fact[]) =>
   facts.filter(f => f.status === 'canon').map(f => `${f.text} [${f.scene}]`)
 
 /** Everything the story notes say about someone or something. */
-const about = (project: Project, e: Entity) =>
-  [profile(e), list(known(project.facts.filter(f => f.entity === e.id)))].filter(Boolean).join('\n')
+const about = (project: Project, e: Entity, past: boolean) =>
+  [profile(e, false, past), list(known(project.facts.filter(f => f.entity === e.id)))].filter(Boolean).join('\n')
 
 const names = (e: Entity, text: string) => namedIn([e], text).length > 0
 
@@ -74,6 +75,7 @@ export function contextFor(
   if (!at) return []
   const { scene, chapterNo, sceneNo, chapter } = at
   const chapters = chaptersOf(project)
+  const past = isPast(project, chapter)
   const plain = page ?? toPlain(scene.html)
   const pieces: Piece[] = []
   const add = (piece: Piece) => piece.text.trim() && pieces.push(piece)
@@ -142,12 +144,12 @@ export function contextFor(
       group: 'People and places',
       name: e.name,
       detail: e.mood ?? e.role,
-      text: about(project, e),
+      text: about(project, e, past),
     }),
   )
   const place = project.entities.find(e => e.kind === 'location' && e.name === scene.place)
   if (place)
-    add({ id: 'place', group: 'People and places', name: place.name, detail: place.role, text: about(project, place) })
+    add({ id: 'place', group: 'People and places', name: place.name, detail: place.role, text: about(project, place, past) })
   // The rules of a world hold everywhere. The rest matters where it is named.
   const told = chapter.scenes
     .slice(0, sceneNo)
@@ -162,16 +164,16 @@ export function contextFor(
         group: 'People and places',
         name: e.name,
         detail: e.role,
-        text: about(project, e),
+        text: about(project, e, past),
       }),
     )
 
-  const past = chapters.slice(0, chapterNo - 1).filter(c => c.summary)
+  const toldBefore = chapters.slice(0, chapterNo - 1).filter(c => c.summary)
   add({
     id: 'summaries',
     group: 'Story so far',
     name: 'What happened before',
-    detail: past.length ? `Chapters 1 to ${past.length}` : '',
+    detail: toldBefore.length ? `Chapters 1 to ${toldBefore.length}` : '',
     text: list(chapters.slice(0, chapterNo - 1).map((c, i) => c.summary && `Chapter ${i + 1}: ${c.summary}`)),
   })
   const threads = project.threads.filter(t => t.beats.some(b => b.chapter === chapterNo))
@@ -194,7 +196,7 @@ export function contextFor(
       id: BOOKS,
       group: 'Story so far',
       name: project.follows.title,
-      detail: project.follows.way === 'after' ? 'The book before this one' : 'The book after this one. It won’t give this away',
+      detail: sideOf(project.follows.way, past) === 'after' ? 'The book before this one' : 'The book after this one. It won’t give this away',
       text: '',
     })
 

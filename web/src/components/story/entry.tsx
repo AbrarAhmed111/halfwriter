@@ -17,6 +17,7 @@ import { ChapterStrip } from './chapter-strip'
 import { Chips, Editable } from './editable'
 import { Facts } from './facts'
 import { Layers, MatchByHand } from './layers'
+import { Origins } from './origins'
 import { AddLine } from './parts'
 import { StateTrackChart } from './state-track'
 
@@ -169,6 +170,7 @@ export function Entry({
           className="mt-5 text-lg"
         />
         <AiMark made={entity.ai} named says="Noticed by" className="mt-2" />
+        <Origins project={project} id={entity.id} className="mt-2" />
         <div className="mt-4">
           <Chips
             items={entity.traits}
