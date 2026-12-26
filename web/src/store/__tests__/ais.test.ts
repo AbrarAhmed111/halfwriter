@@ -8,11 +8,13 @@ import {
   isConnected,
   keyState,
   MAX_KEYS,
+  restLabel,
   routeFor,
   switchNote,
   type AiAccess,
   type Failure,
   type KeyRow,
+  type Rest,
 } from '@/utils/ais'
 import reducer, { ais as act, cleaned, type AisState } from '../aisSlice'
 
@@ -121,6 +123,39 @@ describe('keys over time', () => {
     expect(state.gemini!.keys[0].rests).toEqual({
       'gemini-2.5-flash-lite': { state: 'resting', until: NOW + 60_000 },
     })
+  })
+
+  it('rests every key of an AI that can’t be reached, without shortening a longer rest', () => {
+    const outage = { state: 'resting', rest: 60, reason: 'network_or_timeout', outage: true } as const
+    const wrong = key('d', { '*': { state: 'wrong', until: null } })
+    const state = failed(
+      { gemini: access(key('a'), key('b'), key('c', { '*': { state: 'empty', until: NOW + 90_000 } }), wrong) },
+      outage,
+    )
+    const minute = { '*': { state: 'resting', until: NOW + 60_000 } }
+    expect(state.gemini!.keys.map(k => k.rests)).toEqual([
+      minute,
+      minute,
+      { '*': { state: 'empty', until: NOW + 90_000 } },
+      wrong.rests,
+    ])
+  })
+
+  it('says until when a key rests', () => {
+    const now = new Date(2026, 11, 25, 13, 0).getTime()
+    const label = (state: Rest['state'], until: number | null, more = {}) =>
+      restLabel(key('a', { x: { state, until }, ...more }), now, 'en-US')?.replace(/\s/g, ' ') ?? null
+    expect(label('resting', now + 60_000)).toBe('Resting for a minute')
+    expect(label('resting', now + 7 * 60_000)).toBe('Resting until 1:07 PM')
+    expect(label('daily', now + 3_600_000)).toBe('Daily limit, next try at 2:00 PM')
+    expect(label('daily', now + 19 * 3_600_000)).toBe('Daily limit, next try tomorrow at 8:00 AM')
+    // Resting on both models: back as soon as the first one is
+    expect(label('resting', now + 9 * 60_000, { y: { state: 'resting', until: now + 5 * 60_000 } })).toBe(
+      'Resting until 1:05 PM',
+    )
+    expect(label('empty', now + 3_600_000)).toBeNull()
+    expect(label('wrong', null)).toBeNull()
+    expect(label('resting', now - 1)).toBeNull()
   })
 
   it('shows what is wrong until the rest is over', () => {

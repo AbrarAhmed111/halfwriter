@@ -92,9 +92,18 @@ const aisSlice = createSlice({
       if (key) key.rests = {}
     },
     keyFailed(state, action: PayloadAction<Failure & { now: number }>) {
-      const { provider, key: id, model, state: why, rest, now } = action.payload
+      const { provider, key: id, model, state: why, rest, outage, now } = action.payload
       const key = state[provider]?.keys.find(k => k.id === id)
       if (!key || !why) return
+      if (outage && rest !== null) {
+        const until = now + rest * 1000
+        for (const { rests } of state[provider]!.keys) {
+          const already = rests[EVERY_MODEL]
+          if (!already || (already.until !== null && already.until < until))
+            rests[EVERY_MODEL] = { state: why, until }
+        }
+        return
+      }
       const whole = why === 'empty' || why === 'wrong'
       key.rests[whole ? EVERY_MODEL : model] = {
         state: why,

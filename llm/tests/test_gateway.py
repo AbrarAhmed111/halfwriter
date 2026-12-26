@@ -3,9 +3,11 @@ The failover loop, run through the real SDKs against a fake provider on this com
 """
 
 import dataclasses
+import time
 
 import pytest
 
+from src.app.core.config import Settings
 from src.app.gateway import (
     PROVIDERS, Failed, Finished, GatewayUnavailableError, KeyAccess, LLMGateway, Restart, TextDelta, Using,
     deployments_of,
@@ -174,3 +176,94 @@ async def test_logs_never_hold_keys_or_text(provider, caplog):
     assert "invalid_api_key" in said
     for private in ("sk-secret", "Hello", "private line"):
         assert private not in said
+
+
+async def test_a_key_rests_for_as_long_as_the_provider_says(provider):
+    provider.answers = {"a": (*BUSY, {"Retry-After": "420"}), "b": ["b"]}
+    gateway = LLMGateway(ai("groq", provider, "a", "b"))
+    _, events = await run(gateway)
+    assert of(Failed, events)[0].rest == 420
+    assert gateway.deployments[0].cooldown_until == pytest.approx(time.time() + 420, abs=10)
+
+
+async def test_a_wait_never_brings_an_empty_key_back_early(provider):
+    provider.answers = {"a": (*EMPTY, {"Retry-After": "1"}), "b": ["b"]}
+    _, events = await run(LLMGateway(ai("openai", provider, "a", "b")))
+    assert of(Failed, events)[0].rest == 3600
+
+
+async def test_every_key_gets_a_try_however_many_there_are(provider):
+    secrets = [f"k{i}" for i in range(15)]
+    provider.answers = {**{s: BUSY for s in secrets}, "k14": ["Last one"]}
+    limit = Settings(_env_file=None).GATEWAY_MAX_ATTEMPTS
+    text, _ = await run(LLMGateway(ai("groq", provider, *secrets), max_attempts=limit))
+    assert text == "Last one"
+
+
+async def test_a_limit_on_tries_still_holds(provider):
+    provider.answers = {"a": BUSY, "b": BUSY, "c": ["c"]}
+    with pytest.raises(GatewayUnavailableError):
+        await run(LLMGateway(ai("groq", provider, "a", "b", "c"), max_attempts=2))
+    assert len(provider.calls) == 2
+
+
+def unreachable(*secrets):
+    gone = dataclasses.replace(PROVIDERS["groq"], base_url="http://127.0.0.1:9")
+    return deployments_of(gone, [KeyAccess(s, s) for s in secrets], "main", "other")
+
+
+async def test_an_outage_rests_every_key_of_that_ai_for_the_next_request_too(provider):
+    provider.answers = {"c": ["Here"]}
+    gateway = LLMGateway(unreachable("a", "b") + ai("mistral", provider, "c"))
+    await run(gateway)
+    text, events = await run(gateway)
+    assert text == "Here" and not of(Failed, events)
+
+
+async def test_an_outage_never_shortens_a_longer_rest_or_revives_a_wrong_key(provider):
+    provider.answers = {"d": ["Here"]}
+    down = unreachable("a", "b", "c")
+    down[1].mark_cooldown(5000, "daily_limit")
+    down[2].mark_disabled("invalid_api_key")
+    await run(LLMGateway(down + ai("mistral", provider, "d")))
+    assert down[1].cooldown_until > time.time() + 4000
+    assert (down[1].status, down[2].status) == ("quota_exhausted", "invalid")
+
+
+async def test_an_answer_that_breaks_off_leaves_the_other_keys_in(provider):
+    provider.answers = {"a": ["Half", None], "b": ["Whole"]}
+    gateway = LLMGateway(ai("groq", provider, "a", "b"))
+    await run(gateway)
+    assert [d.is_available for d in gateway.deployments] == [False, True]
+
+
+async def test_a_resting_key_that_answers_is_available_again(provider):
+    provider.answers = {"a": ["a"]}
+    [deployment] = ai("groq", provider, "a")
+    deployment.mark_cooldown(500, "rate_limit_or_quota")
+    await run(LLMGateway([deployment]))
+    assert (deployment.status, deployment.reason, deployment.is_available) == ("available", None, True)
+
+
+@pytest.mark.parametrize("answer, status", [
+    (BUSY, "rate_limited"),
+    (EMPTY, "quota_exhausted"),
+    ((429, {"error": {"message": "Rate limit reached on tokens per day (TPD)"}}), "quota_exhausted"),
+    (WRONG, "invalid"),
+    (DOWN, "temporarily_unavailable"),
+    ((404, {"error": {"message": "The model does not exist"}}), "temporarily_unavailable"),
+    ((400, {"error": {"message": "too long"}}), "available"),
+])
+async def test_each_key_says_what_is_wrong_with_it(provider, answer, status):
+    provider.answers = {"a": answer, "b": ["b"], ("b", "other"): ["b"]}
+    gateway = LLMGateway(ai("groq", provider, "a") + ai("mistral", provider, "b"))
+    await run(gateway)
+    assert [d.status for d in gateway.deployments] == [status, "available"]
+
+
+def test_a_key_is_available_again_once_its_rest_is_over(provider, monkeypatch):
+    [deployment] = ai("groq", provider, "a")
+    deployment.mark_cooldown(60, "rate_limit_or_quota")
+    later = time.time() + 61
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert (deployment.status, deployment.reason, deployment.available_again) == ("available", None, None)

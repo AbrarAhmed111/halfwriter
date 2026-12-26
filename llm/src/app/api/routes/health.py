@@ -36,6 +36,9 @@ async def health_check():
                     "name": d.name,
                     "provider": d.provider,
                     "model": d.default_model,
+                    "status": d.status,
+                    "reason": d.reason,
+                    "available_again": d.available_again,
                     "is_available": d.is_available,
                     "is_disabled": d.is_permanently_disabled,
                 }

@@ -15,6 +15,7 @@ dependencies = [
     "anthropic>=0.80.0",
     "cryptography>=43",
     "pyjwt[crypto]>=2.15.1",
+    "tzdata>=2024.1",
 ]
 
 [dependency-groups]

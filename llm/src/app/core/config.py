@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     RAG_CHUNK_OVERLAP: int = 100
 
     # Gateway
-    GATEWAY_MAX_ATTEMPTS: int = 10
+    # Most keys and models to try for one answer. 0: until nothing is left to try.
+    GATEWAY_MAX_ATTEMPTS: int = 0
     GATEWAY_TIMEOUT_SECONDS: float = 30.0
     # Comma-separated provider names, tried in this order.
     GATEWAY_PROVIDER_ORDER: str = "gemini,groq,openai,anthropic,mistral,cerebras,cohere,openrouter"

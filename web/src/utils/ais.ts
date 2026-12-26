@@ -124,6 +124,27 @@ export function keyState(key: ApiKey, now: number): KeyState {
   return severity.find(s => active.includes(s)) ?? (key.worked ? 'ok' : 'new')
 }
 
+const MINUTE = 60_000
+
+/** Until when a key rests, or null when that isn’t worth saying. */
+export function restLabel(key: ApiKey, now: number, locale?: string) {
+  const state = keyState(key, now)
+  if (state !== 'resting' && state !== 'daily') return null
+  const until = Math.min(
+    ...Object.values(key.rests)
+      .filter(r => r.state === state && !isOver(r, now))
+      .map(r => r.until ?? Infinity),
+  )
+  if (state === 'resting' && until - now <= 1.5 * MINUTE) return 'Resting for a minute'
+  const end = new Date(until)
+  const time = end.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  const today = end.toDateString() === new Date(now).toDateString()
+  // No rest is longer than a day.
+  return state === 'resting'
+    ? `Resting until ${today ? time : `tomorrow at ${time}`}`
+    : `Daily limit, next try ${today ? '' : 'tomorrow '}at ${time}`
+}
+
 /** Why this key can’t be added, or null when it can. */
 export function cantAdd(access: AiAccess | undefined, secret: string) {
   const next = secret.trim()
@@ -180,6 +201,8 @@ export interface Failure extends Used {
   reason: string
   state: Rest['state'] | null
   rest: number | null
+  /** The whole AI can’t be reached, so its other keys would fail too. */
+  outage?: boolean
 }
 
 const why = (f: Failure) =>

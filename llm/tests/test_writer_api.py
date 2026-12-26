@@ -392,3 +392,9 @@ async def test_a_malformed_master_key_stops_the_server(seal_keys):
     with pytest.raises(ValueError, match="SEAL_KEYS"):
         async with app.router.lifespan_context(app):
             pass
+
+
+async def test_an_unreachable_ai_is_reported_as_an_outage(monkeypatch):
+    monkeypatch.setitem(PROVIDERS, "groq", dataclasses.replace(PROVIDERS["groq"], base_url="http://127.0.0.1:9"))
+    failed, error = await ask(ai("groq", "a", "b"))
+    assert (failed["reason"], failed["outage"], error["type"]) == ("network_or_timeout", True, "error")
