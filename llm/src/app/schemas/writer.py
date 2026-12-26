@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator, model_validat
 
 from src.app.gateway import EMBEDDERS, MAX_KEYS_PER_PROVIDER, PROVIDERS
 
-Task = Literal["chat", "lines", "rewrite", "read", "plan", "check", "summary"]
+Task = Literal["chat", "lines", "rewrite", "read", "plan", "check", "summary", "bible", "match", "compare"]
 Action = Literal["polish", "rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
 Provider = Literal[tuple(PROVIDERS)]
 OnlineProvider = Literal[tuple(name for name, spec in PROVIDERS.items() if not spec.local)]
@@ -113,7 +113,7 @@ class WriterRequest(BaseModel):
     """A piece of work for the co-writer."""
     task: Task
     ais: List[WriterAi] = Field(..., min_length=1, max_length=len(PROVIDERS), description="In the order to try them")
-    context: str = Field("", max_length=400_000, description="The text to read, for `read`")
+    context: str = Field("", max_length=400_000, description="The text to work on, for `read`, `bible`, `match` and `compare`")
     pieces: List[Piece] = Field(
         default_factory=list, max_length=300, description="What the writer agreed to share of what the story remembers")
     whole: int = Field(0, ge=0, description="Letters in the whole story and its notes, to say how much was left out")

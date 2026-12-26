@@ -32,7 +32,7 @@ from src.app.gateway import (
     TextDelta, Using, cost_of, counter, deployments_of, embed, facts_of, local_base_url,
 )
 from src.app.schemas.writer import EmbedRequest, SealRequest, WriterAi, WriterRequest
-from src.app.services.writer_prompts import Prompt, prompt_for
+from src.app.services.writer_prompts import Prompt, fits, prompt_for
 
 logger = logging.getLogger("CoWriter")
 router = APIRouter(prefix="/writer", tags=["Co-writer"])
@@ -131,6 +131,13 @@ async def events(request: WriterRequest, writer: Optional[str]) -> AsyncIterator
     deployments, unusable = deployments_for(request.ais, writer)
     for event in unusable:
         yield event
+    # A model that can't hold the whole text would have to be sent half of it, so it isn't asked.
+    small = [d for d in deployments if not fits(
+        request, lambda text, d=d: counter.count(d.provider, d.default_model, text),
+        facts_of(d.provider, d.default_model).window)]
+    for deployment in small:
+        yield {"type": "failed", **_who(deployment), "reason": "bad_request", "state": None, "rest": 0}
+    deployments = [d for d in deployments if d not in small]
     asked: Dict[str, Any] = {}
 
     def ask_for(deployment: ProviderDeployment) -> Ask:

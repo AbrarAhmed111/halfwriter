@@ -511,3 +511,22 @@ async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(pr
     await ask({"provider": "ollama", "model": "m", "address": f"127.0.0.1:{provider.port}"}, task="summary", text=text)
     asked = json.dumps(provider.calls[0]["body"]["messages"])
     assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
+
+
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("compare", "verdict")])
+def test_importing_a_story_bible_sends_only_what_it_was_handed(task, said):
+    system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
+    assert said in system
+    assert messages == [{"role": "user", "content": "Kevin may betray Mara."}]
+    assert answer == 8000
+
+
+async def test_a_model_that_cannot_hold_the_whole_text_is_passed_over(provider, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ALLOW_LOCAL_AI", True)
+    monkeypatch.setattr(get_settings(), "LOCAL_CONTEXT_TOKENS", 4096)
+    provider.answers = {"local": ["half"], "a": ["{}"]}
+    small = ai("ollama", address=f"127.0.0.1:{provider.port}")
+    first, *rest = await ask(small, ai("gemini", "a"), task="bible", context="Kevin waits. " * 1500)
+    assert (first["provider"], first["reason"]) == ("ollama", "bad_request")
+    assert {"type": "text", "text": "{}"} in rest
+    assert {"type": "text", "text": "half"} in await ask(small, task="bible", context="Kevin waits.")
