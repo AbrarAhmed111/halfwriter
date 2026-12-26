@@ -112,9 +112,10 @@ describe('text tools', () => {
 
   it('splits an imported manuscript into chapters, scenes and names', () => {
     const found = parseManuscript('the-salt-letters.md', sampleManuscript)
+    const named = (kind: string) => found.entities.filter(e => e.kind === kind).map(e => e.name)
     expect(found.title).toBe('The Salt Letters')
-    expect(found.chapters.map(c => c.scenes.length)).toEqual([2, 1, 2, 1])
-    expect(found.people.map(p => p.name)).toEqual(expect.arrayContaining(['Wren', 'Halden', 'Tull', 'Ines']))
-    expect(found.places.map(p => p.name)).toContain('Carrow')
+    expect(found.parts.flatMap(p => p.chapters).map(c => c.scenes.length)).toEqual([2, 1, 2, 1])
+    expect(named('character')).toEqual(expect.arrayContaining(['Wren Abbot', 'Halden', 'Tull', 'Ines']))
+    expect(named('location')).toContain('Carrow')
   })
 })

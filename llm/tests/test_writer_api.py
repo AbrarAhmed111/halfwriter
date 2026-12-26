@@ -398,3 +398,11 @@ async def test_an_unreachable_ai_is_reported_as_an_outage(monkeypatch):
     monkeypatch.setitem(PROVIDERS, "groq", dataclasses.replace(PROVIDERS["groq"], base_url="http://127.0.0.1:9"))
     failed, error = await ask(ai("groq", "a", "b"))
     assert (failed["reason"], failed["outage"], error["type"]) == ("network_or_timeout", True, "error")
+
+
+def test_reading_a_story_asks_for_one_find_a_line():
+    request = WriterRequest(task="read", context="Kevin left.", ais=[ai("gemini", "a")])
+    system, messages, max_tokens = prompt_for(request)
+    assert "one JSON object per line" in system and '"kind":"person"' in system
+    assert "Kevin left." in messages[0]["content"] and "Kevin left." not in system
+    assert max_tokens == 8000

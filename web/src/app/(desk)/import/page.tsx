@@ -4,17 +4,34 @@ import { FileUp, LoaderCircle } from 'lucide-react'
 import { useRouter } from '@/components/shell/nav'
 import { useEffect, useRef, useState } from 'react'
 import { DeskBar } from '@/components/shell/desk-bar'
+import { Cover } from '@/components/story/cover'
 import { Avatar } from '@/components/ui/avatar'
 import { burst } from '@/components/ui/burst'
 import { Button } from '@/components/ui/button'
 import { Seal, Tick } from '@/components/ui/done'
-import { useApp, useStore } from '@/store/hooks'
+import { createNextState } from '@reduxjs/toolkit'
+import { anyConnected } from '@/store/aisSlice'
+import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { wait } from '@/utils/cowriter'
-import { parseManuscript, sampleManuscript, toProject, type Found } from '@/utils/import'
+import { parseManuscript, parseWord, sampleManuscript, toProject, type Found } from '@/utils/import'
+import { learn, type Find } from '@/utils/learn'
+import { readStory } from '@/utils/reading'
 import { cn, num } from '@/utils/text'
+import type { EntityKind } from '@/utils/types'
+import { WriterError } from '@/utils/writer'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`
+
+const groups: { kind: EntityKind; name: string; always?: boolean }[] = [
+  { kind: 'character', name: 'People', always: true },
+  { kind: 'location', name: 'Places', always: true },
+  { kind: 'item', name: 'Things' },
+  { kind: 'faction', name: 'Groups' },
+  { kind: 'lore', name: 'Rules of this world' },
+]
+const countOf = (found: Found, kind: EntityKind) =>
+  found.entities.filter(e => e.kind === kind).length
 
 export default function ImportPage() {
   const app = useApp()
@@ -28,20 +45,39 @@ export default function ImportPage() {
   const [step, setStep] = useState(0)
   const [found, setFound] = useState<Found | null>(null)
   const [dropped, setDropped] = useState<string[]>([])
+  // The writer's own AI reads along too, once they have one and haven't turned that off.
+  const prefs = usePrefs()
+  const connected = useStore(s => anyConnected(s.ais))
+  const reads = connected && prefs.autoRead
+  const [reading, setReading] = useState<'no' | 'reading' | 'done'>('no')
+  const [trouble, setTrouble] = useState('')
+  const stop = useRef<AbortController>()
+  /** Set once the story is open. What the AI still finds goes there. */
+  const opened = useRef<{ project: string; dropped: string[] } | null>(null)
+  const chapters = found?.parts.flatMap(p => p.chapters) ?? []
 
   const steps = found
     ? [
         ['Reading your story', plural(found.words, 'word')],
-        ['Finding chapters', plural(found.chapters.length, 'chapter')],
-        ['Finding scenes', plural(found.chapters.reduce((n, c) => n + c.scenes.length, 0), 'scene')],
-        ['Meeting the people', plural(found.people.length, 'person', 'people')],
-        ['Finding the places', plural(found.places.length, 'place')],
+        ['Finding chapters', plural(chapters.length, 'chapter')],
+        [
+          'Finding scenes',
+          plural(
+            chapters.reduce((n, c) => n + c.scenes.length, 0),
+            'scene',
+          ),
+        ],
+        ['Meeting the people', plural(countOf(found, 'character'), 'person', 'people')],
+        ['Finding the places', plural(countOf(found, 'location'), 'place')],
       ]
     : []
   const done = Boolean(found) && step >= steps.length
 
   useEffect(() => {
     document.title = 'Bring in your writing | HalfWriter'
+    return () => {
+      if (!opened.current) stop.current?.abort()
+    }
   }, [])
 
   const seal = useRef<HTMLSpanElement>(null)
@@ -49,17 +85,44 @@ export default function ImportPage() {
     if (done) burst(seal.current)
   }, [done])
 
-  const start = async (name: string, text: string) => {
-    const result = parseManuscript(name, text)
+  /** Runs on after the story is opened, so nobody has to wait for it. */
+  const read = async (story: Found) => {
+    const { signal } = (stop.current = new AbortController())
+    const late: Find[] = []
+    setReading('reading')
+    try {
+      await readStory(
+        story,
+        finds => {
+          if (opened.current) late.push(...finds)
+          else setFound(f => f && createNextState(f, draft => learn(draft, finds)))
+        },
+        signal,
+      )
+    } catch (error) {
+      if (!(error instanceof WriterError)) console.error('The story could not be read:', error)
+      setTrouble(
+        error instanceof WriterError ? error.message : 'Your co-writer couldn’t finish reading.',
+      )
+    }
+    if (signal.aborted) return
+    setReading('done')
+    if (opened.current && late.length) app(library.learned({ ...opened.current, finds: late }))
+  }
+
+  const start = async (name: string, result: Found, sample = false) => {
     if (!result.words) {
       setProblem('That file has no text in it. Try another one.')
       return
     }
     setProblem('')
+    setTrouble('')
+    setReading('no')
     setFile(name)
     setDropped([])
     setFound(result)
     setStep(0)
+    if (reads && !sample) void read(result)
     for (let i = 1; i <= 5; i++) {
       await wait(110)
       setStep(i)
@@ -69,24 +132,39 @@ export default function ImportPage() {
   const take = async (picked?: File) => {
     if (!picked) return
     setTries(n => n + 1)
-    if (!/\.(md|markdown|txt)$/i.test(picked.name)) {
+    const word = /\.docx$/i.test(picked.name)
+    if (!word && !/\.(md|markdown|txt)$/i.test(picked.name)) {
       setProblem(
-        /\.docx?$/i.test(picked.name)
-          ? 'Word files aren’t ready in this preview. In Word, choose Save As and pick Plain Text, then drop that file here.'
-          : 'I can’t read that kind of file yet. Try a text file (.txt or .md).',
+        /\.doc$/i.test(picked.name)
+          ? 'That’s an older kind of Word file. In Word, choose Save As and pick Word Document (.docx), then drop that file here.'
+          : 'I can’t read that kind of file yet. Try a Word file (.docx) or a text file (.txt or .md).',
       )
       return
     }
-    start(picked.name, await picked.text())
+    try {
+      start(
+        picked.name,
+        word ? await parseWord(picked) : parseManuscript(picked.name, await picked.text()),
+      )
+    } catch (error) {
+      console.error('The file could not be read:', error)
+      setProblem(
+        'I couldn’t open that file. It may be damaged or locked with a password. Try saving a new copy.',
+      )
+    }
   }
 
   const create = () => {
     if (!found) return
-    const slug = found.title.toLowerCase().replace(/[^\p{L}\d]+/gu, '-').replace(/^-|-$/g, '') || 'imported'
+    const slug =
+      found.title
+        .toLowerCase()
+        .replace(/[^\p{L}\d]+/gu, '-')
+        .replace(/^-|-$/g, '') || 'imported'
     let id = slug
     for (let n = 2; projects[id]; n++) id = `${slug}-${n}`
-    const keep = (list: Found['people']) => list.map(p => p.name).filter(n => !dropped.includes(n))
-    app(library.projectPut(toProject(found, id, keep(found.people), keep(found.places))))
+    app(library.projectPut(toProject(found, id, dropped)))
+    opened.current = { project: id, dropped }
     router.push(`/projects/${id}/write`)
   }
 
@@ -101,7 +179,11 @@ export default function ImportPage() {
         <p className="mt-2 max-w-[56ch] text-md text-ink-2">
           {done
             ? 'Untick anyone or anything that doesn’t belong. You can change it all later.'
-            : 'I’ll split it into chapters and get to know the people in it. Your file stays in this browser.'}
+            : 'I’ll split it into chapters and get to know the people and places in it.'}
+          {!found &&
+            (reads
+              ? ' Your connected AI reads it too, to describe them.'
+              : ' Nothing is sent to an AI.')}
         </p>
 
         {!found && (
@@ -131,8 +213,13 @@ export default function ImportPage() {
                 <FileUp className="h-7 w-7" />
               </span>
               <p className="mt-5 text-xl font-bold tracking-tight">Drop your story here</p>
-              <p className="mt-1 text-ink-3">A text file (.txt or .md)</p>
-              <Button look="primary" size="lg" className="mt-7" onClick={() => input.current?.click()}>
+              <p className="mt-1 text-ink-3">A Word file (.docx) or a text file (.txt or .md)</p>
+              <Button
+                look="primary"
+                size="lg"
+                className="mt-7"
+                onClick={() => input.current?.click()}
+              >
                 Choose a file
               </Button>
               <input
@@ -162,7 +249,13 @@ export default function ImportPage() {
               <button
                 type="button"
                 className="font-semibold text-pencil hover:underline"
-                onClick={() => start('the-salt-letters.md', sampleManuscript)}
+                onClick={() =>
+                  start(
+                    'the-salt-letters.md',
+                    parseManuscript('the-salt-letters.md', sampleManuscript),
+                    true,
+                  )
+                }
               >
                 Try it with an example story
               </button>
@@ -203,67 +296,105 @@ export default function ImportPage() {
 
         {found && done && (
           <div className="rise mt-8 rounded-2xl bg-paper p-6 shadow-sheet sm:p-8">
-            <input
-              aria-label="Name of your story"
-              value={found.title}
-              onChange={e => setFound({ ...found, title: e.target.value })}
-              className="-mx-2 w-[calc(100%+1rem)] rounded-sm bg-transparent px-2 text-2xl font-bold tracking-tight hover:bg-desk-soft focus:bg-desk-soft focus:outline-none"
-            />
-            <p className="tnum mt-1 text-ink-3">
-              {plural(found.chapters.length, 'chapter')}, {plural(found.words, 'word')}
-            </p>
-
-            {(
-              [
-                ['People', 'character', found.people],
-                ['Places', 'location', found.places],
-              ] as const
-            ).map(([name, kind, list]) => (
-              <section key={name} className="mt-8">
-                <h2 className="mb-1 text-lg font-bold tracking-tight">{name}</h2>
-                {list.length ? (
-                  <ul className="-mx-3">
-                    {list.map((p, i) => {
-                      const on = !dropped.includes(p.name)
-                      return (
-                        <li
-                          key={p.name}
-                          className="rise"
-                          style={{ animationDelay: `${120 + Math.min(i, 8) * 45}ms` }}
-                        >
-                          <label className="flex cursor-pointer items-center gap-4 rounded-lg px-3 py-2 hover:bg-desk-soft">
-                            <span className={cn(!on && 'opacity-40')}>
-                              <Avatar entity={{ kind, name: p.name }} />
-                            </span>
-                            <span
-                              className={cn('flex-1 text-md font-semibold', !on && 'text-ink-3')}
-                            >
-                              {p.name}
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={on}
-                              onChange={() =>
-                                setDropped(d => (on ? [...d, p.name] : d.filter(n => n !== p.name)))
-                              }
-                              className="h-5 w-5 accent-[rgb(var(--pencil))]"
-                            />
-                          </label>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                ) : (
-                  <p className="text-ink-3">None stood out. You can add them as you go.</p>
+            <div className="flex gap-6">
+              {found.art && (
+                <Cover
+                  project={{ id: '', title: found.title, cover: 'plain', art: found.art }}
+                  className="w-24 shrink-0 self-start sm:w-32"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <input
+                  aria-label="Name of your story"
+                  value={found.title}
+                  onChange={e => setFound({ ...found, title: e.target.value })}
+                  className="-mx-2 w-[calc(100%+1rem)] rounded-sm bg-transparent px-2 text-2xl font-bold tracking-tight hover:bg-desk-soft focus:bg-desk-soft focus:outline-none"
+                />
+                <label className="mt-1 flex items-center text-md text-ink-2">
+                  by
+                  <input
+                    aria-label="Name of the writer"
+                    value={found.author}
+                    placeholder="Your name"
+                    onChange={e => setFound({ ...found, author: e.target.value })}
+                    className="min-w-0 flex-1 rounded-sm bg-transparent px-1.5 hover:bg-desk-soft focus:bg-desk-soft focus:outline-none"
+                  />
+                </label>
+                <p className="tnum mt-2 text-ink-3">
+                  {plural(chapters.length, 'chapter')}, {plural(found.words, 'word')}
+                </p>
+                {reading === 'reading' && (
+                  <p role="status" className="mt-3 flex items-center gap-2 text-pencil">
+                    <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" />
+                    Your co-writer is still reading. You don’t have to wait.
+                  </p>
                 )}
-              </section>
-            ))}
+                {trouble && <p className="mt-3 text-ink-2">{trouble}</p>}
+              </div>
+            </div>
+
+            {groups.map(({ kind, name, always }) => {
+              const list = found.entities.filter(e => e.kind === kind)
+              if (!list.length && !always) return null
+              return (
+                <section key={kind} className="mt-8">
+                  <h2 className="mb-1 text-lg font-bold tracking-tight">{name}</h2>
+                  {list.length ? (
+                    <ul className="-mx-3">
+                      {list.map((p, i) => {
+                        const on = !dropped.includes(p.name)
+                        return (
+                          <li
+                            key={p.id}
+                            className="rise"
+                            style={{ animationDelay: `${120 + Math.min(i, 8) * 45}ms` }}
+                          >
+                            <label className="flex cursor-pointer items-center gap-4 rounded-lg px-3 py-2 hover:bg-desk-soft">
+                              <span className={cn(!on && 'opacity-40')}>
+                                <Avatar entity={{ kind, name: p.name }} />
+                              </span>
+                              <span className={cn('min-w-0 flex-1', !on && 'text-ink-3')}>
+                                <span className="block text-md font-semibold">{p.name}</span>
+                                {(p.role || p.summary) && (
+                                  <span className={cn('block truncate', on && 'text-ink-2')}>
+                                    {p.role || p.summary}
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                onChange={() =>
+                                  setDropped(d =>
+                                    on ? [...d, p.name] : d.filter(n => n !== p.name),
+                                  )
+                                }
+                                className="h-5 w-5 accent-[rgb(var(--pencil))]"
+                              />
+                            </label>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-ink-3">None stood out. You can add them as you go.</p>
+                  )}
+                </section>
+              )
+            })}
 
             <div className="mt-9 flex flex-wrap items-center gap-2">
               <Button look="primary" size="lg" onClick={create}>
                 Open my story
               </Button>
-              <Button look="quiet" size="lg" onClick={() => setFound(null)}>
+              <Button
+                look="quiet"
+                size="lg"
+                onClick={() => {
+                  stop.current?.abort()
+                  setFound(null)
+                }}
+              >
                 Use another file
               </Button>
             </div>

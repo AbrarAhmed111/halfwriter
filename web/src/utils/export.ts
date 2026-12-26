@@ -25,7 +25,8 @@ export function toMarkdown(project: Project, choice: Choice) {
       .join(choice.sceneTitles ? '\n\n' : '\n\n* * *\n\n')
     return `## ${no}. ${chapter.title}\n\n${scenes}`
   })
-  return `# ${project.title}\n\n${body.join('\n\n')}\n`
+  const by = project.author ? `by ${project.author}\n\n` : ''
+  return `# ${project.title}\n\n${by}${body.join('\n\n')}\n`
 }
 
 export const toText = (project: Project, choice: Choice) =>

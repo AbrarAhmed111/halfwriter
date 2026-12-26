@@ -172,7 +172,11 @@ export interface Project {
   id: string
   title: string
   genre: string
+  /** Who wrote it, when that is known. */
+  author?: string
   cover: CoverId
+  /** The book's own cover, as a small picture in a data address. */
+  art?: string
   target: number
   planned: number
   dailyGoal: number

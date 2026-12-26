@@ -13,6 +13,7 @@ const SAMPLE = 'the-ashen-crown'
 export type Job =
   | { task: 'chat'; text: string; context: string; history: { role: 'user' | 'assistant'; content: string }[] }
   | { task: 'lines'; context: string; idea?: string; avoid: string[] }
+  | { task: 'read'; context: string }
   | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; context: string; avoid: string[] }
 
 type WriterEvent =
@@ -107,7 +108,7 @@ export async function compose(
   const { localOnly, models } = desk.prefs
   if (localOnly && !aiList.some(a => a.start && isConnected(a.id, mine[a.id])))
     throw new WriterError(problems.local)
-  const route = routeFor(mine, job.task === 'chat' ? models.analysis : models.writing, localOnly)
+  const route = routeFor(mine, job.task === 'chat' || job.task === 'read' ? models.analysis : models.writing, localOnly)
   if (!route.length) throw new WriterError(failureMessage([]))
 
   let text = ''

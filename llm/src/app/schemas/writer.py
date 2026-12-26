@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator, model_validat
 
 from src.app.gateway import MAX_KEYS_PER_PROVIDER, PROVIDERS
 
-Task = Literal["chat", "lines", "rewrite"]
+Task = Literal["chat", "lines", "rewrite", "read"]
 Action = Literal["rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
 Provider = Literal[tuple(PROVIDERS)]
 OnlineProvider = Literal[tuple(name for name, spec in PROVIDERS.items() if not spec.local)]

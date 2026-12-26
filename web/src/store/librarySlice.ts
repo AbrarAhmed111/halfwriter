@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { emptyProject, seedProjects } from '@/data'
 import { countWords, toPlain, uid } from '@/utils/text'
+import { learn, type Find } from '@/utils/learn'
 import type {
   Chapter,
   Decision,
@@ -88,6 +89,11 @@ const librarySlice = createSlice({
     },
     projectPut(state, action: PayloadAction<Project>) {
       state.projects[action.payload.id] = action.payload
+    },
+    /** What the co-writer noticed in a story that is already open. The writer's own words win. */
+    learned(state, { payload }: In<{ finds: Find[]; dropped: string[] }>) {
+      const project = state.projects[payload.project]
+      if (project) learn(project, payload.finds, { dropped: payload.dropped, mine: true })
     },
     projectRemoved(state, action: PayloadAction<string>) {
       delete state.projects[action.payload]

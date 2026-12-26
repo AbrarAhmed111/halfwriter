@@ -1,118 +1,83 @@
 import { emptyProject } from '@/data'
-import type { Chapter, Entity, Project } from './types'
-import { countWords, toHtml, uid } from './text'
+import { blankDraft, settle, type Draft } from './learn'
+import { textBlocks, toBook, type Block, type Book } from './manuscript'
+import { findNames } from './names'
+import { countWords, toParagraphs } from './text'
+import type { Project } from './types'
 
-export interface Found {
+export interface Found extends Draft {
   title: string
-  chapters: Chapter[]
+  author: string
+  /** The picture on the front, as a data address. */
+  art?: string
   words: number
-  people: { name: string; count: number }[]
-  places: { name: string; count: number }[]
 }
 
-const HEADING = /^(?:#{1,3}\s+(.+)|((?:chapter|part|prologue|epilogue)\b.{0,60}))$/i
-const BREAK = /^(?:\*\s*\*\s*\*|\*{3,}|-{3,}|#|~{3,})$/
-const SKIP = new Set(
-  'The And But She Her His They Then There Their This That When What Where Which While With Without From For Into Its Was Were Had Has Have Did Does Yes Not Nobody Somebody Nothing Something Everything Chapter Part Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December'.split(
-    ' ',
-  ),
-)
+function found(book: Book): Found {
+  const paragraphs = book.parts
+    .flatMap(p => p.chapters)
+    .flatMap(c => c.scenes)
+    .flatMap(s => toParagraphs(s.html))
+  const draft: Found = {
+    ...blankDraft(),
+    title: book.title,
+    author: book.author,
+    parts: book.parts,
+    words: countWords(paragraphs.join(' ')),
+    entities: findNames(paragraphs),
+  }
+  settle(draft)
+  return draft
+}
 
 /** Splits Markdown or plain text into chapters and scenes, and lists its names. */
-export function parseManuscript(file: string, text: string): Found {
-  const lines = text.replace(/\r/g, '').split('\n')
-  let title = file.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ')
-  const chapters: { title: string; scenes: string[][] }[] = []
-  const chapter = (name: string) => chapters.push({ title: name, scenes: [[]] })
+export const parseManuscript = (file: string, text: string): Found =>
+  found(toBook(file, textBlocks(text)))
 
-  lines.forEach((raw, i) => {
-    const line = raw.trim()
-    if (!line) return
-    const heading = line.match(HEADING)
-    if (heading) {
-      const name = (heading[1] ?? heading[2]).trim()
-      const isTitle = /^#\s/.test(line) && !chapters.length && lines.slice(i + 1).some(l => /^##\s/.test(l))
-      if (isTitle) title = name
-      else chapter(name.replace(/^chapter\s+[\w-]+\s*[:.,]\s*/i, '') || name)
-      return
-    }
-    if (!chapters.length) chapter('Chapter one')
-    const { scenes } = chapters[chapters.length - 1]
-    if (BREAK.test(line)) {
-      if (scenes[scenes.length - 1].length) scenes.push([])
-    } else scenes[scenes.length - 1].push(line)
-  })
-
-  const counts = new Map<string, { count: number; mid: number; place: number }>()
-  for (const m of text.matchAll(/(\b\p{L}+\s+|[^\p{L}])(\p{Lu}\p{Ll}{2,})/gu)) {
-    const name = m[2]
-    if (SKIP.has(name)) continue
-    const seen = counts.get(name) ?? { count: 0, mid: 0, place: 0 }
-    seen.count++
-    if (/\p{L}\s+$/u.test(m[1])) seen.mid++
-    if (/^(in|at|to|from|near|toward|of|reached|left)\s+$/i.test(m[1])) seen.place++
-    counts.set(name, seen)
-  }
-  const names = [...counts]
-    .filter(([, c]) => c.count > 1 && c.mid > 0)
-    .sort((a, b) => b[1].count - a[1].count)
-  const isPlace = (c: { count: number; place: number }) => c.place / c.count >= 0.4
-  const list = (place: boolean) =>
-    names
-      .filter(([, c]) => isPlace(c) === place)
-      .slice(0, 24)
-      .map(([name, c]) => ({ name, count: c.count }))
-
-  return {
-    title,
-    words: countWords(chapters.flatMap(c => c.scenes.flat()).join(' ')),
-    people: list(false),
-    places: list(true),
-    chapters: chapters.map(c => ({
-      id: uid('chapter'),
-      title: c.title,
-      summary: '',
-      goal: 2400,
-      scenes: c.scenes
-        .filter((s, i) => s.length || i === 0)
-        .map((s, i) => ({
-          id: uid('scene'),
-          title: `Scene ${i + 1}`,
-          html: toHtml(s),
-          words: countWords(s.join(' ')),
-          place: '',
-          who: [],
-          when: '',
-          status: s.length ? ('done' as const) : ('outline' as const),
-        })),
-    })),
-  }
+/** The same for a Word file, with its cover and the writer's name. */
+export async function parseWord(file: File): Promise<Found> {
+  const { coverFrom, readDocx } = await import('./docx')
+  const { blocks, title, author, pictures } = await readDocx(file)
+  const result = found(toBook(file.name, blocks, { title, author }))
+  const heading = (b: Block) => Boolean(b.level && b.text)
+  const story = blocks.findIndex(heading)
+  // Without headings, only what stands above the first lines can be a cover.
+  const end = story < 0 ? blocks.findIndex(b => b.text) : story
+  result.art = await coverFrom(pictures.filter(p => p.before <= end).map(p => p.file))
+  return result
 }
 
-export function toProject(found: Found, id: string, people: string[], places: string[]): Project {
-  const base = emptyProject(id, found.title, 'Imported')
-  const has = (chapter: Chapter, name: string) => chapter.scenes.some(s => s.html.includes(name))
-  const entity = (name: string, kind: Entity['kind']): Entity => ({
-    id: uid(name.toLowerCase()),
-    kind,
-    name,
-    aliases: [],
-    role: '',
-    summary: '',
-    traits: [],
-    appears: found.chapters.flatMap((c, i) => (has(c, name) ? [i + 1] : [])),
-  })
-  const last = found.chapters[found.chapters.length - 1]
+/** The finished story, without the names the writer unticked. */
+export function toProject(found: Found, id: string, dropped: string[]): Project {
+  const { title, author, art, words, parts, genre, events, threads } = found
+  const base = emptyProject(id, title.trim() || 'Untitled story', genre || 'Imported')
+  const chapters = parts.flatMap(p => p.chapters)
+  const gone = new Set(found.entities.filter(e => dropped.includes(e.name)).map(e => e.id))
+  const lost = new Set(found.entities.filter(e => gone.has(e.id)).map(e => e.name))
+  const stay = (ids: string[]) => ids.filter(i => !gone.has(i))
   return {
     ...base,
-    target: Math.max(80_000, Math.ceil(found.words / 10_000) * 10_000),
-    planned: Math.max(30, found.chapters.length),
-    parts: [{ id: uid('part'), title: 'Part one', chapters: found.chapters }],
-    current: last?.scenes[last.scenes.length - 1]?.id ?? base.current,
-    entities: [
-      ...people.map(n => entity(n, 'character')),
-      ...places.map(n => entity(n, 'location')),
-    ],
+    ...(author.trim() && { author: author.trim() }),
+    ...(art && { art }),
+    target: Math.max(80_000, Math.ceil(words / 10_000) * 10_000),
+    planned: Math.max(30, chapters.length),
+    parts: parts.length
+      ? parts.map(p => ({
+          ...p,
+          chapters: p.chapters.map(c => ({
+            ...c,
+            scenes: c.scenes.map(s => ({
+              ...s,
+              who: stay(s.who),
+              place: lost.has(s.place) ? '' : s.place,
+            })),
+          })),
+        }))
+      : base.parts,
+    current: chapters[chapters.length - 1]?.scenes.slice(-1)[0]?.id ?? base.current,
+    entities: found.entities.filter(e => !gone.has(e.id)),
+    events: events.map(e => ({ ...e, who: stay(e.who) })),
+    threads,
   }
 }
 

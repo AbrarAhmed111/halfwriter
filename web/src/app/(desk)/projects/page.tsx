@@ -110,6 +110,7 @@ export default function StoriesPage() {
                       >
                         {p.title}
                       </Link>
+                      {p.author && <p className="truncate text-sm text-ink-2">{p.author}</p>}
                       <p className="tnum text-sm text-ink-3">{num(projectWords(p))} words</p>
                     </div>
                     <div className="relative z-10 -mr-2 -mt-1.5">
@@ -143,6 +144,7 @@ function Latest({ project, onRename }: { project: Project; onRename: (p: Project
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="text-2xl font-bold tracking-tight">{project.title}</h2>
+            {project.author && <p className="mt-1 text-ink-2">by {project.author}</p>}
             <p className="tnum mt-1 text-ink-3">
               Chapter {place?.chapterNo ?? 1}, {ago(project.editedAt)}
             </p>

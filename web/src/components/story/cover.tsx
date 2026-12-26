@@ -8,10 +8,19 @@ export function Cover({
   project,
   className,
 }: {
-  project: Pick<Project, 'id' | 'title' | 'cover'>
+  project: Pick<Project, 'id' | 'title' | 'cover' | 'art'>
   className?: string
 }) {
-  const { cover, id, title } = project
+  const { cover, id, title, art } = project
+  if (art)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- it is already small, and kept in the story
+      <img
+        src={art}
+        alt={`Cover of ${title}`}
+        className={cn('block aspect-[2/3] rounded-lg object-cover', className)}
+      />
+    )
   const words = title.split(' ')
   const plain = plains[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % plains.length]
   const lines =
