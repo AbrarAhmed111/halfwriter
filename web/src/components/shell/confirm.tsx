@@ -29,21 +29,37 @@ export function ConfirmPage() {
   }, [router])
 
   return (
-    <AuthShell>
+    <AuthShell
+      line={
+        failed
+          ? 'The key turned, but the lock didn’t.'
+          : 'She broke the seal and held the letter to the light.'
+      }
+      open={failed ? 10 : 60}
+    >
       {failed ? (
         <div role="alert">
-          <h1 className="text-3xl font-bold tracking-tight">This link didn’t work</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            This link didn’t work
+          </h1>
           <p className="mt-2 text-md text-ink-2">
-            It may be too old, or already used. Try signing in. If your email still needs
-            confirming, we can send you a new link from there.
+            It may be too old, or already used. Try signing in. If your email
+            still needs confirming, we can send you a new link from there.
           </p>
-          <LinkButton href="/signin" look="primary" size="lg" className="mt-7 w-full">
+          <LinkButton
+            href="/signin"
+            look="primary"
+            size="lg"
+            className="mt-7 w-full"
+          >
             Sign in
           </LinkButton>
         </div>
       ) : (
         <div role="status">
-          <h1 className="text-3xl font-bold tracking-tight">Confirming your email</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            Confirming your email
+          </h1>
           <p className="mt-2 text-md text-ink-2">This only takes a moment.</p>
         </div>
       )}

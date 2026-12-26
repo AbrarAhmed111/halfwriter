@@ -4,7 +4,6 @@ import deskReducer from './deskSlice'
 import importsReducer from './importSlice'
 import libraryReducer from './librarySlice'
 import memoryReducer from './memorySlice'
-import sampleReducer from './sample/SampleSlice'
 
 const rootReducer = combineReducers({
   library: libraryReducer,
@@ -12,7 +11,6 @@ const rootReducer = combineReducers({
   imports: importsReducer,
   ais: aisReducer,
   memory: memoryReducer,
-  sampleData: sampleReducer,
 })
 
 const store = configureStore({

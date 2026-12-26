@@ -28,6 +28,11 @@ const SORTS: [RegExp, ChunkKind[]][] = [
   [/\b(sound|voice|style|tone|dialogue)\b/i, ['style', 'person']],
 ]
 
+/** Words that are names too. Typed without a capital, they are taken for the word. */
+const PLAIN = new Set('will mark rose grace hope faith joy may june april august dawn summer autumn winter hunter art bill jack frank sky star old young man woman boy girl the king queen'.split(' '))
+/** The same words with capitals, because nobody types “who is jay” with care. */
+const spelled = (text: string) => text.replace(/\p{L}[\p{L}’']*/gu, w => (PLAIN.has(w) ? w : w[0].toUpperCase() + w.slice(1)))
+
 export function aimOf(project: Project, text: string, chapter: number): Aim {
   const last = chaptersOf(project).length
   const chapters = new Set<number>()
@@ -46,7 +51,7 @@ export function aimOf(project: Project, text: string, chapter: number): Aim {
     if (c.title.length > 5 && !/^chapter\b/i.test(c.title) && text.toLowerCase().includes(c.title.toLowerCase())) chapters.add(i + 1)
   })
   return {
-    who: namedIn(project.entities, text),
+    who: [...new Set([...namedIn(project.entities, text), ...namedIn(project.entities, spelled(text))])],
     chapters: [...chapters],
     kinds: [...new Set(SORTS.flatMap(([test, kinds]) => (test.test(text) ? kinds : [])))],
   }

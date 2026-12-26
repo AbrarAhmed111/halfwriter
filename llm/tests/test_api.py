@@ -12,7 +12,8 @@ from unittest.mock import patch, AsyncMock
 
 from src.app.main import app
 from src.app.gateway import PROVIDERS, GatewayResult, KeyAccess, deployments_of
-from src.app.services import gateway
+from src.app.rag import RAGPipeline
+from src.app.services import chat_service, gateway
 
 
 @pytest.fixture
@@ -91,10 +92,12 @@ async def test_chat_conversational_canned():
 
 
 @pytest.mark.asyncio
-async def test_chat_domain_query_via_gateway():
+async def test_chat_domain_query_via_gateway(tmp_path, monkeypatch):
     """Test POST /api/chat with technical query retrieves context and routes to gateway."""
+    (tmp_path / "guide.md").write_text("# Guide\n\nAuthenticate API requests with a Bearer token.\n", encoding="utf-8")
+    monkeypatch.setattr(chat_service, "rag", RAGPipeline(knowledge_dir=str(tmp_path)))
     mock_return = GatewayResult(
-        text="Apex Cloud API requests are authenticated by passing your API key in the Authorization header.",
+        text="API requests are authenticated by passing your API key in the Authorization header.",
         provider="Primary Mock Provider",
         model="mock-model",
         usage={"prompt_tokens": 40, "completion_tokens": 20, "total_tokens": 60},

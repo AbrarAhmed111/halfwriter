@@ -284,11 +284,11 @@ export default function SettingsPage() {
           {user === null && (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="font-medium">Start over with the example stories</p>
-                <p className="text-sm text-ink-3">Deletes everything you wrote here.</p>
+                <p className="font-medium">Delete all your stories</p>
+                <p className="text-sm text-ink-3">Removes everything you wrote in this browser.</p>
               </div>
               <Button look="danger" onClick={() => setResetting(true)}>
-                Start over
+                Delete everything
               </Button>
             </div>
           )}
@@ -297,8 +297,8 @@ export default function SettingsPage() {
 
       <Dialog open={resetting} onClose={() => setResetting(false)} title="Delete everything?">
         <p className="text-md text-ink-2">
-          This deletes all {num(Object.keys(projects).length)} stories in this browser and brings
-          back the examples. You can’t undo it.
+          This deletes all {num(Object.keys(projects).length)} stories in this browser. You can’t
+          undo it.
         </p>
         <div className="mt-7 flex justify-end gap-2">
           <Button look="quiet" onClick={() => setResetting(false)}>
@@ -307,9 +307,9 @@ export default function SettingsPage() {
           <Button
             look="danger"
             onClick={() => {
-              app(library.demoReset())
+              app(library.restored({ projects: {} }))
               setResetting(false)
-              notifyDone('The example stories are back')
+              notifyDone('Your stories are deleted')
             }}
           >
             Delete everything

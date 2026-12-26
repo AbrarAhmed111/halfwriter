@@ -32,11 +32,11 @@ export async function summarise(project: string, onStep: (left: number) => void,
     const text = textOf(chapter)
     const made = await compose(
       { task: 'summary', text: shortened(`Chapter: ${title}\n\n${text}`) },
-      { project, sample: () => '', onText: () => {}, signal },
+      { project, onText: () => {}, signal },
     )
     if (!made || !story()) return
     const summary = made.text.replace(/\s+/g, ' ').trim()
-    if (summary && !made.sample)
+    if (summary)
       store.dispatch(library.chapterEdited({ project, chapter: id, change: { summary, summaryOf: stampOf(text) } }))
   }
   onStep(0)

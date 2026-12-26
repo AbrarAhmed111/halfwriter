@@ -18,7 +18,7 @@ import { splitNotes } from '@/memory/notes'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { memory } from '@/store/memorySlice'
 import store from '@/store/store'
-import { answer, clip } from '@/utils/cowriter'
+import { clip } from '@/utils/cowriter'
 import { ago, cn, uid } from '@/utils/text'
 import type { Message, Note, Talk } from '@/utils/types'
 import { compose, WriterError } from '@/utils/writer'
@@ -99,7 +99,6 @@ export default function TalkPage() {
         }),
         {
           project: project.id,
-          sample: () => answer(project, q).text.join('\n'),
           onText: (soFar, ai) => show(soFar, { ai }),
           signal: control.signal,
         },

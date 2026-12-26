@@ -1,11 +1,10 @@
 import { describe, expect, it } from '@jest/globals'
-import { seedProjects } from '@/data'
 import { library } from '@/store/librarySlice'
 import reducer from '@/store/librarySlice'
 import { toHtml } from '@/utils/text'
 import { remember, rememberTalk, splitProse } from '../chunks'
 import { changes, chunksOf } from '../keeper'
-import { novel } from '../__fixtures__/story'
+import { longer, novel } from '../__fixtures__/story'
 
 const sentence = (topic: string, n: number) => Array.from({ length: n }, (_, i) => `${topic}${i % 7}`).join(' ')
 
@@ -36,7 +35,7 @@ describe('cutting prose', () => {
 
 describe('remembering a story', () => {
   it('gives every piece a name of its own, and says where it came from', () => {
-    for (const project of [novel(), ...Object.values(seedProjects())]) {
+    for (const project of [novel(), longer()]) {
       const { chunks } = remember(project)
       expect(new Set(chunks.map(c => c.id)).size).toBe(chunks.length)
       chunks.forEach(c => {

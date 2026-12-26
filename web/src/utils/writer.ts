@@ -4,19 +4,16 @@ import type { Gathered } from '@/memory/gather'
 import { memory, type Run } from '@/store/memorySlice'
 import store from '@/store/store'
 import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Made, type Used } from './ais'
-import { stream, type ActionId } from './cowriter'
+import type { ActionId } from './cowriter'
 
 // Not taken from axios.ts, which would add all of axios to the writing page.
 const server = process.env.NEXT_PUBLIC_BASE_URL
-
-/** The one story with ready-made replies, for trying the app before connecting an AI. */
-const SAMPLE = 'the-ashen-crown'
 
 export type Job =
   | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts'; context: string }
   | { task: 'summary'; text: string }
   | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; read: Gathered; avoid: string[] }
 
@@ -137,25 +134,17 @@ export async function compose(
   asked: Job | (() => Promise<Job>),
   {
     project,
-    sample,
     onText,
     signal,
-    pace,
   }: {
     project: string
-    sample: () => string
-    /** Also told which AI is writing. Ready-made replies come from none. */
+    /** Also told which AI is writing. */
     onText: (soFar: string, ai?: Made) => void
     signal: AbortSignal
-    pace?: number
   },
-): Promise<{ text: string; cut: boolean; sample: boolean; ai?: Made } | null> {
+): Promise<{ text: string; cut: boolean; ai?: Made } | null> {
   const { ais: mine, desk } = store.getState()
-  if (!anyConnected(mine)) {
-    if (project !== SAMPLE) throw new WriterError(problems.none)
-    const text = sample()
-    return (await stream(text, onText, signal, pace)) ? { text, cut: false, sample: true } : null
-  }
+  if (!anyConnected(mine)) throw new WriterError(problems.none)
   const { localOnly, models, order } = desk.prefs
   if (localOnly && !aiList.some(a => a.start && isConnected(a.id, mine[a.id])))
     throw new WriterError(problems.local)
@@ -214,7 +203,7 @@ export async function compose(
           break
         case 'done':
           if (event.usage && ai) note(project, job, ai, event.usage, given)
-          return { text: text.trimEnd(), cut: event.cut, sample: false, ai }
+          return { text: text.trimEnd(), cut: event.cut, ai }
         case 'error':
           throw new WriterError(failureMessage(failures))
       }

@@ -10,6 +10,7 @@ import { authMessage, confirmUrl } from '@/lib/auth'
 import { supabase } from '@/lib/supabaseClient'
 import { useUser } from '@/lib/useUser'
 import { cn } from '@/utils/text'
+import { Door, Written } from './door'
 import { Logo } from './logo'
 
 const copy = {
@@ -22,6 +23,16 @@ const copy = {
     other: 'New here?',
     link: 'Create an account',
     href: '/signup',
+    scene: {
+      idle: 'Someone was at the door.',
+      name: '',
+      email: '“Who’s there?” asked Marcus.',
+      password: '“Then you’ll know the word,” he said.',
+      error: '“No,” said Marcus. “Try again.”',
+      busy: 'He held the lantern a little higher.',
+      google: '“Somebody here can vouch for you,” he said.',
+      done: 'The door opened.',
+    },
   },
   up: {
     title: 'Create your account',
@@ -32,8 +43,22 @@ const copy = {
     other: 'Already have an account?',
     link: 'Sign in',
     href: '/signin',
+    scene: {
+      idle: 'There was one door she had never tried.',
+      name: '“What do we call you?” asked Marcus.',
+      email: '“And where do letters reach you?”',
+      password: '“Choose a word. Tell nobody.”',
+      error: '“That’s not quite right,” said Marcus.',
+      busy: 'He wrote it down in the book.',
+      google: '“Somebody here can vouch for you,” he said.',
+      done: 'The door opened.',
+    },
   },
 }
+
+type Moment = 'idle' | 'name' | 'email' | 'password' | 'error'
+
+const looksLikeEmail = (email: string) => /^\S+@\S+\.\S+$/.test(email)
 
 export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
   const router = useRouter()
@@ -42,6 +67,9 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
   const [tries, setTries] = useState(0)
   const [step, setStep] = useState<'action' | 'busy' | 'google' | 'done'>('action')
   const [unconfirmed, setUnconfirmed] = useState('')
+  // What the writer is doing in the form, which the scene beside it follows.
+  const [moment, setMoment] = useState<Moment>('idle')
+  const [filled, setFilled] = useState(0)
   const user = useUser()
   // Before the page has loaded, the browser would send the form itself and put
   // the password in the address. Nothing can be sent until we can do it properly.
@@ -65,6 +93,7 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
       if (left || !error) return
       setStep('action')
       setErrors({ form: authMessage(error) })
+      setMoment('error')
       setTries(n => n + 1)
       // Reloading should not bring the same error back.
       window.history.replaceState(null, '', window.location.pathname)
@@ -91,7 +120,7 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
     const next: Record<string, string> = {}
     if (kind === 'up' && !String(data.get('name')).trim())
       next.name = 'Add your name.'
-    if (!/^\S+@\S+\.\S+$/.test(email))
+    if (!looksLikeEmail(email))
       next.email = 'Enter an email address, like name@example.com.'
     if (!password) next.password = 'Enter your password.'
     if (kind === 'up' && password.length < 8)
@@ -102,6 +131,8 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
       e.currentTarget
         .querySelector<HTMLInputElement>(`[name=${Object.keys(next)[0]}]`)
         ?.focus()
+      // After the focus, which would otherwise have the last word.
+      setMoment('error')
       return
     }
     setStep('busy')
@@ -120,7 +151,10 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
     if (account.session) return
     setStep('action')
     if (!error || error.code === 'email_not_confirmed') setUnconfirmed(email)
-    else setErrors({ form: authMessage(error) })
+    else {
+      setErrors({ form: authMessage(error) })
+      setMoment('error')
+    }
   }
 
   // Google sends the writer back to /signin, where the effect above takes over.
@@ -134,10 +168,28 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
     if (!error) return
     setStep('action')
     setErrors({ form: authMessage(error) })
+    setMoment('error')
   }
 
+  const follow = (e: React.FormEvent<HTMLFormElement>) => {
+    const data = new FormData(e.currentTarget)
+    const ready = [
+      looksLikeEmail(String(data.get('email')).trim()),
+      String(data.get('password')).length >= (kind === 'up' ? 8 : 1),
+      ...(kind === 'up' ? [Boolean(String(data.get('name')).trim())] : []),
+    ]
+    setFilled(ready.filter(Boolean).length / ready.length)
+    setMoment((e.target as HTMLInputElement).name as Moment)
+  }
+
+  const scene = step === 'action' ? moment : step
+  const open = step === 'done' ? 112 : scene === 'error' ? 10 : 42 + filled * 36
+
   return (
-    <AuthShell>
+    <AuthShell
+      line={unconfirmed ? 'A letter was already on its way.' : text.scene[scene]}
+      open={open}
+    >
       {unconfirmed ? (
         <CheckEmail
           email={unconfirmed}
@@ -146,9 +198,31 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
         />
       ) : (
         <>
-          <h1 className="text-3xl font-bold tracking-tight">{text.title}</h1>
+          <h1 className="text-4xl font-bold tracking-[-0.03em]">{text.title}</h1>
           <p className="mt-2 text-md text-ink-2">{text.lead}</p>
-          <form noValidate method="post" onSubmit={submit} className="mt-7 space-y-4">
+          <Button
+            size="lg"
+            className="mt-8 w-full"
+            busy={step === 'google'}
+            disabled={step !== 'action'}
+            onClick={google}
+          >
+            {step !== 'google' && <GoogleIcon />}
+            Continue with Google
+          </Button>
+          <p className="my-6 flex items-center gap-4 text-ink-3 before:h-px before:flex-1 before:bg-line-strong/60 after:h-px after:flex-1 after:bg-line-strong/60">
+            or use your email
+          </p>
+          <form
+            noValidate
+            method="post"
+            onSubmit={submit}
+            onChange={follow}
+            onFocus={e => {
+              if (e.target instanceof HTMLInputElement) setMoment(e.target.name as Moment)
+            }}
+            className="space-y-4"
+          >
             {kind === 'up' && (
               <Field
                 name="name"
@@ -195,17 +269,7 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
               {text[step === 'google' ? 'action' : step]}
             </Button>
           </form>
-          <Button
-            size="lg"
-            className="mt-3 w-full"
-            busy={step === 'google'}
-            disabled={step !== 'action'}
-            onClick={google}
-          >
-            {step !== 'google' && <GoogleIcon />}
-            Continue with Google
-          </Button>
-          <p className="mt-6 border-t border-line pt-6 text-ink-2">
+          <p className="mt-6 text-ink-2">
             {text.other}{' '}
             <Link href={text.href} className="font-semibold text-pencil hover:underline">
               {text.link}
@@ -241,21 +305,45 @@ function GoogleIcon() {
   )
 }
 
-/** The page around every account form. */
-export function AuthShell({ children }: { children: ReactNode }) {
+/** The page around every account form: a door that opens as the writer fills it in. */
+export function AuthShell({
+  line,
+  open,
+  children,
+}: {
+  /** What the story beside the form says right now. */
+  line: string
+  /** How far the door stands open, in degrees. */
+  open: number
+  children: ReactNode
+}) {
   return (
-    <div className="flex min-h-dvh flex-col bg-desk px-5">
-      <header className="mx-auto flex h-[4.5rem] w-full max-w-6xl items-center sm:px-3">
-        <Link href="/" className="rounded-full">
+    <div className="grid min-h-dvh grid-rows-[auto_1fr] gap-x-5 bg-desk p-3 sm:p-5 lg:grid-cols-[1.1fr_1fr] lg:grid-rows-1">
+      <div className="relative isolate flex h-52 flex-col overflow-clip rounded-2xl bg-wall p-5 text-white sm:p-8 lg:sticky lg:top-5 lg:h-[calc(100dvh-2.5rem)] lg:min-h-[34rem] lg:p-12">
+        {/* The logo's ink and pencil, in colours that show on the wall. */}
+        <Link
+          href="/"
+          className="self-start rounded-full [--ink:255_255_255] [--pencil:var(--wall-soft)]"
+        >
           <Logo />
         </Link>
-      </header>
-      <main className="m-auto w-full max-w-md pb-20 pt-6">
-        <div className="rounded-2xl bg-paper p-7 shadow-sheet sm:p-9">
-          {children}
-        </div>
-        <div className="mt-6 text-center">
-          <LinkButton href="/projects" look="quiet" size="lg">
+        <p
+          key={line}
+          aria-hidden
+          className="mt-5 max-w-[60%] text-xl font-bold leading-[1.2] tracking-[-0.02em] sm:text-2xl lg:mt-14 lg:max-w-[13ch] lg:text-[clamp(2.5rem,4vw,3.75rem)] lg:leading-[1.06] lg:tracking-[-0.03em]"
+        >
+          <Written text={line} />
+        </p>
+        <div aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-[16%] bg-black/[0.14]" />
+        <Door
+          open={open}
+          className="!absolute bottom-[13%] right-7 -z-10 text-[0.42rem] sm:right-14 lg:right-[20%] lg:text-[min(1.05rem,2vh)]"
+        />
+      </div>
+      <main className="m-auto w-full max-w-[26rem] px-2 py-10">
+        {children}
+        <div className="mt-8 border-t border-line-strong/60 pt-5">
+          <LinkButton href="/projects" look="quiet" size="lg" className="-ml-6 max-sm:-ml-4">
             Skip this and start writing
           </LinkButton>
         </div>
@@ -343,6 +431,7 @@ function Field({
   label,
   error,
   tries,
+  type,
   ...rest
 }: {
   name: string
@@ -351,19 +440,34 @@ function Field({
   /** Counts submits, so the same mistake twice still gets noticed twice. */
   tries: number
 } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, setShown] = useState(false)
+  const secret = type === 'password'
   return (
     <div>
       <label htmlFor={name} className="mb-1.5 block font-medium">
         {label}
       </label>
-      <input
-        id={name}
-        name={name}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${name}-error` : undefined}
-        className={`field h-12 text-md ${error ? 'border-proof' : ''}`}
-        {...rest}
-      />
+      <div className="relative">
+        <input
+          id={name}
+          name={name}
+          type={shown ? 'text' : type}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${name}-error` : undefined}
+          className={cn('field h-12 text-md', secret && 'pr-20', error && 'border-proof')}
+          {...rest}
+        />
+        {secret && (
+          <button
+            type="button"
+            aria-label={shown ? 'Hide password' : 'Show password'}
+            onClick={() => setShown(s => !s)}
+            className="absolute inset-y-1 right-1 rounded-sm px-3.5 font-semibold text-ink-2 hover:text-ink"
+          >
+            {shown ? 'Hide' : 'Show'}
+          </button>
+        )}
+      </div>
       {error && (
         <p
           key={tries}

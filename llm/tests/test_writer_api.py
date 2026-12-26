@@ -240,6 +240,14 @@ def test_the_plan_stays_out_of_the_prose_but_not_out_of_the_chat():
     assert "talk about them openly" in system and "Never reveal, hint at or bring forward" not in system
 
 
+def test_the_chat_can_change_the_notes_when_the_page_can_carry_it_out():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    system = prompt(task="chat", text="jay is jahanzaib khan", pieces=[entries])[0]
+    assert '@@ {"do":"merge"' in system and "[jay] Jay (person)" in system
+    assert "@@" not in prompt(task="chat", text="Who is Jay?")[0]
+    assert '"do":' not in prompt(task="check", text="Jay left.", pieces=[entries])[0]
+
+
 def test_a_rewrite_adds_nothing_to_the_plot():
     assert "Never add events, characters or facts" in prompt(task="rewrite", action="expand", text="It was cold.")[0]
 
@@ -513,8 +521,8 @@ async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(pr
     assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
 
 
-@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict")])
-def test_importing_a_story_bible_sends_only_what_it_was_handed(task, said):
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("conflicts", "continuity")])
+def test_importing_and_checking_send_only_what_they_were_handed(task, said):
     system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
     assert said in system
     assert messages == [{"role": "user", "content": "Kevin may betray Mara."}]

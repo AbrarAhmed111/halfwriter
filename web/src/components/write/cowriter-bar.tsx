@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Button } from '@/components/ui/button'
 import { Keys } from '@/components/ui/bits'
-import type { Idea } from '@/utils/cowriter'
 import type { Made } from '@/utils/ais'
 import { cn } from '@/utils/text'
 
@@ -53,12 +52,12 @@ export function CowriterBar({
   offer: Offer | null
   /** Something to look at before keeping what is offered. */
   slip?: string | null
-  ideas: Idea[]
+  ideas: string[]
   blank: boolean
   /** The chat is open beside the page, so the bar doesn’t repeat its input. */
   chatting: boolean
   focus: boolean
-  onWrite: (idea?: Idea) => void
+  onWrite: (idea?: string) => void
   onAsk: (question: string) => void
   onKeep: () => void
   onAnother: () => void
@@ -109,7 +108,7 @@ export function CowriterBar({
           </p>
           {ideas.map(i => (
             <button
-              key={i.idea}
+              key={i}
               type="button"
               onMouseDown={hold}
               onClick={() => {
@@ -118,7 +117,7 @@ export function CowriterBar({
               }}
               className="group flex w-full items-center gap-3 rounded px-3.5 py-2.5 text-left text-md font-medium transition-colors hover:bg-pencil-wash hover:text-pencil"
             >
-              {i.idea}
+              {i}
               <span className="ml-auto shrink-0 text-sm font-semibold opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 coarse:hidden">
                 Write it
               </span>

@@ -20,7 +20,6 @@ import { wait } from '@/utils/cowriter'
 import {
   parseManuscript,
   parseWord,
-  sampleManuscript,
   toProject,
   type Found,
 } from '@/utils/import'
@@ -156,7 +155,7 @@ export default function ImportPage() {
       if (opened.current) app(library.learned({ ...opened.current, ...more }))
   }
 
-  const start = async (name: string, result: Found, sample = false) => {
+  const start = async (name: string, result: Found) => {
     if (!result.words) {
       setProblem('That file has no text in it. Try another one.')
       return
@@ -171,7 +170,7 @@ export default function ImportPage() {
     setGuess(undefined)
     setFound(result)
     setStep(0)
-    if (reads && !sample) void read(result)
+    if (reads) void read(result)
     for (let i = 1; i <= 5; i++) {
       await wait(110)
       setStep(i)
@@ -305,22 +304,6 @@ export default function ImportPage() {
                 {problem}
               </p>
             )}
-            <p className="mt-6 text-md text-ink-2">
-              Just looking?{' '}
-              <button
-                type="button"
-                className="font-semibold text-pencil hover:underline"
-                onClick={() =>
-                  start(
-                    'the-salt-letters.md',
-                    parseManuscript('the-salt-letters.md', sampleManuscript),
-                    true,
-                  )
-                }
-              >
-                Try it with an example story
-              </button>
-            </p>
           </>
         )}
 
@@ -368,7 +351,6 @@ export default function ImportPage() {
                   project={{
                     id: '',
                     title: found.title,
-                    cover: 'plain',
                     art: found.art,
                   }}
                   className="w-24 shrink-0 self-start sm:w-32"

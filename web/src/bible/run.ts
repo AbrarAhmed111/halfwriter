@@ -197,8 +197,6 @@ export async function goOn(id: string, { again = false } = {}) {
   const ask = async (task: 'bible' | 'match' | 'veil' | 'sift' | 'compare', context: string) => {
     const answer = await compose({ task, context }, {
       project, signal, onText: () => {},
-      // The example story has no ready-made reply for this.
-      sample: () => { throw new WriterError('Connect an AI in Settings first.') },
     })
     if (!answer || signal.aborted) throw new Stopped()
     if (answer.ai && !run.ai) say({ ai: answer.ai })
@@ -410,7 +408,6 @@ export async function compareAgain(id: string, proposal: Proposal, answer = prop
   try {
     const reply = await compose({ task: 'compare', context: batch.context }, {
       project: doc.project, signal, onText: () => {},
-      sample: () => { throw new WriterError('Connect an AI in Settings first.') },
     })
     if (!reply || !docOf(id)) return
     if (missing(batch, reply.text).length) throw new WriterError('The co-writer gave no clear answer. Try again.')

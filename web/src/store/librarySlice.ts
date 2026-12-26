@@ -1,17 +1,19 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import { emptyProject, seedProjects } from '@/data'
+import { emptyProject } from '@/data'
 import type { Made } from '@/utils/ais'
 import { wayTo } from './series'
 import { countWords, toPlain, uid } from '@/utils/text'
 import { learn, settle, type Find } from '@/utils/learn'
 import type {
   Chapter,
+  Checked,
   Decision,
   Entity,
   Fact,
   FactStatus,
   Follows,
   Intent,
+  Issue,
   IssueStatus,
   Plan,
   Project,
@@ -25,11 +27,11 @@ export interface LibraryState {
   projects: Record<string, Project>
 }
 
-const initialState: LibraryState = { projects: seedProjects() }
+const initialState: LibraryState = { projects: {} }
 
 /** One record of a story as it was and as it is now. Undefined on either side when there is none. */
 export interface Put {
-  list: 'entities' | 'plans' | 'decisions' | 'threads' | 'events' | 'rules' | 'overview' | 'origins'
+  list: 'entities' | 'plans' | 'decisions' | 'threads' | 'events' | 'rules' | 'facts' | 'intents' | 'overview' | 'origins' | 'follows' | 'scenes'
   id: string
   was?: unknown
   now?: unknown
@@ -95,9 +97,6 @@ const librarySlice = createSlice({
     received(state, { payload }: PayloadAction<{ put: Project[]; drop: string[] }>) {
       payload.put.forEach(p => (state.projects[p.id] = p))
       payload.drop.forEach(id => delete state.projects[id])
-    },
-    demoReset(state) {
-      state.projects = seedProjects()
     },
     projectAdded(
       state,
@@ -256,8 +255,9 @@ const librarySlice = createSlice({
       if (!project) return
       const renamed: Entity[] = []
       for (const { list, id, was, now } of payload.puts) {
-        if (list === 'overview' || list === 'origins') {
-          const map = (project[list] ??= {}) as Record<string, unknown>
+        if (list === 'scenes') continue
+        if (list === 'overview' || list === 'origins' || list === 'follows') {
+          const map = ((project[list] as object | undefined) ??= {}) as Record<string, unknown>
           if (now === undefined) delete map[id]
           else map[id] = now
           continue
@@ -271,7 +271,7 @@ const librarySlice = createSlice({
             if (scene.who.includes(id)) scene.who = scene.who.filter(w => w !== id)
           continue
         }
-        const names = (e?: unknown) => e && [(e as Entity).name, ...(e as Entity).aliases].join('\n')
+        const names = (e?: unknown) => e && [(e as Entity).kind, (e as Entity).name, ...(e as Entity).aliases].join('\n')
         const other = list === 'entities' && names(was) !== names(now)
         // A copy, because where it appears is filled in below and the one that came can't be changed.
         const record = (other ? { ...(now as Entity) } : now) as { id: string }
@@ -280,6 +280,9 @@ const librarySlice = createSlice({
         if (other) renamed.push(record as Entity)
       }
       if (renamed.length) settle(project, renamed)
+      // Last, because the names on the page have just had their say about who is in a scene.
+      for (const { list, id, now } of payload.puts)
+        if (list === 'scenes' && now) Object.assign(findScene(project, id)?.scene ?? {}, now)
       const when = (e: Project['events'][number]) => e.year * 4 + ['Winter', 'Spring', 'Summer', 'Autumn'].indexOf(e.season)
       if (payload.puts.some(p => p.list === 'events')) project.events.sort((a, b) => when(a) - when(b))
     },
@@ -317,6 +320,13 @@ const librarySlice = createSlice({
       project.entities = project.entities.filter(e => e.id !== payload.id)
     },
 
+    issuesFound(state, { payload }: In<{ issues: Issue[] }>) {
+      state.projects[payload.project]?.issues.push(...payload.issues)
+    },
+    storyChecked(state, { payload }: In<{ checked: Checked }>) {
+      const project = state.projects[payload.project]
+      if (project) project.checked = payload.checked
+    },
     issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
       const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)
       if (issue) issue.status = payload.status

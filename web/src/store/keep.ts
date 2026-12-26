@@ -1,4 +1,3 @@
-import { seedProjects } from '@/data'
 import { notify } from '@/components/ui/toast'
 import { accountKey, readSaved, STORAGE_KEY, writeSaved } from '@/utils/storage'
 import type { Project } from '@/utils/types'
@@ -10,7 +9,7 @@ import { library, type LibraryState } from './librarySlice'
 import { memory } from './memorySlice'
 import { rehome } from './series'
 import type created from './store'
-import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
+import { createSync, freeId, type Shelf, type Sync } from './sync'
 import { dropStrayTalks, openTalks, strayTalks } from './talks'
 
 type Store = typeof created
@@ -35,7 +34,23 @@ let talkCloud: typeof import('@/memory/cloud').talkCloud
 /** False means surely signed out, which saves waiting for the client to say so. */
 const maybeSignedIn = () => Object.keys(localStorage).some(key => /^sb-.+-auth-token/.test(key))
 
-const readBrowser = () => readSaved<Partial<Saved>>(STORAGE_KEY) ?? {}
+// The app used to come with three example stories. A browser may still hold them. These are
+// their chapters as they shipped, so one the writer changed is kept.
+const examples: Record<string, number> = {
+  'the-ashen-crown': 546350942,
+  'the-hollow-city': -22546670,
+  'untitled-thriller': 619919593,
+}
+export const untouchedExample = ({ id, parts }: Project) =>
+  Object.hasOwn(examples, id) &&
+  [...JSON.stringify(parts)].reduce((sum, c) => (Math.imul(sum, 31) + c.charCodeAt(0)) | 0, 0) === examples[id]
+
+function readBrowser() {
+  const saved = readSaved<Partial<Saved>>(STORAGE_KEY) ?? {}
+  const projects = saved.library?.projects ?? {}
+  Object.values(projects).filter(untouchedExample).forEach(p => delete projects[p.id])
+  return saved
+}
 const stories = () => store!.getState().library.projects
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms))
 
@@ -76,8 +91,7 @@ async function show(next: string | null) {
   store!.dispatch(desk.offlineSet(false))
 
   if (!next) {
-    const saved = readBrowser().library
-    store!.dispatch(saved ? library.restored(saved) : library.demoReset())
+    store!.dispatch(library.restored({ projects: readBrowser().library?.projects ?? {} }))
     talks = openTalks(store!, null)
     begin()
     return
@@ -240,13 +254,8 @@ export async function signOut() {
   return sent
 }
 
-/** Stories written here while signed out. Examples nobody touched don't count. */
-export function strayStories(): Project[] {
-  const examples = seedProjects()
-  return Object.values(readBrowser().library?.projects ?? {}).filter(
-    p => !alike(p.parts, examples[p.id]?.parts),
-  )
-}
+/** Stories written here while signed out. */
+export const strayStories = (): Project[] => Object.values(readBrowser().library?.projects ?? {})
 
 /** Moves those stories into the account. They leave the browser once the account has them. */
 export async function bringStrays() {

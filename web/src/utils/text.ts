@@ -16,7 +16,7 @@ const ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 }
 
-const escape = (text: string) =>
+export const escape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export const toHtml = (paragraphs: string[]) =>

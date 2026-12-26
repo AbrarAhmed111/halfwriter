@@ -38,6 +38,8 @@ export interface DeskState {
   palette: boolean
   saving: 'saved' | 'saving'
   engine: 'ready' | 'reading' | 'writing'
+  /** Stories an AI is checking right now, and how many parts of each it has read. */
+  checks: Record<string, { done: number; total: number } | undefined>
   chats: Record<string, Message[]>
   /** Passage to scroll to once its scene is open. */
   jump: { scene: string; text: string } | null
@@ -81,6 +83,7 @@ const initialState: DeskState = {
   palette: false,
   saving: 'saved',
   engine: 'ready',
+  checks: {},
   chats: {},
   jump: null,
   quoted: '',
@@ -117,6 +120,9 @@ const deskSlice = createSlice({
     },
     engineSet(state, action: PayloadAction<DeskState['engine']>) {
       state.engine = action.payload
+    },
+    checkSet(state, action: PayloadAction<{ project: string; check?: { done: number; total: number } }>) {
+      state.checks[action.payload.project] = action.payload.check
     },
     jumpSet(state, action: PayloadAction<DeskState['jump']>) {
       state.jump = action.payload

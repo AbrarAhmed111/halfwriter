@@ -88,13 +88,13 @@ def test_context_builder_formatting():
     assert "Deploy stateless functions" in context_block
 
 
-def test_rag_pipeline_end_to_end():
+def test_rag_pipeline_end_to_end(tmp_path):
     """Verify RAG pipeline loads knowledge documents and builds prompt context."""
-    from src.app.core.config import get_settings
-    settings = get_settings()
-
+    (tmp_path / "guide.md").write_text(
+        "# Guide\n\n## Authentication\nAuthenticate API requests with a Bearer token.\n", encoding="utf-8"
+    )
     pipeline = RAGPipeline(
-        knowledge_dir=settings.resolved_knowledge_path,
+        knowledge_dir=str(tmp_path),
         top_k=2,
         chunk_size=400,
         chunk_overlap=50,
@@ -105,5 +105,5 @@ def test_rag_pipeline_end_to_end():
     prompt, sources = pipeline.build_prompt_context("How do I authenticate API requests?")
     assert "AI Knowledge Assistant" in prompt
     assert "[RETRIEVED DOCUMENTATION CONTEXT]" in prompt
-    assert len(sources) >= 1
+    assert sources == ["guide.md"]
 

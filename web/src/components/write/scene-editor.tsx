@@ -18,13 +18,7 @@ import { desk } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
-import {
-  ideasFor,
-  revise,
-  wait,
-  type ActionId,
-  type Idea,
-} from '@/utils/cowriter'
+import { ideasFor, wait, type ActionId } from '@/utils/cowriter'
 import type { Made } from '@/utils/ais'
 import { pageFont } from '@/utils/fonts'
 import { countWords, locate, scenesOf, toPlain, type Place } from '@/utils/text'
@@ -88,11 +82,9 @@ export function SceneEditor({
   /** The suggestion on the page, and the ones turned down before it. */
   const last = useRef<{
     action?: ActionId
-    idea?: Idea
-    attempt: number
+    idea?: string
     avoid: string[]
-  }>({ attempt: 0, avoid: [] })
-  const ghostStep = useRef(0)
+  }>({ avoid: [] })
   const saveTimer = useRef<ReturnType<typeof setTimeout>>()
   const readTimer = useRef<ReturnType<typeof setTimeout>>()
   const pointerDown = useRef(false)
@@ -284,9 +276,7 @@ export function SceneEditor({
   /** Does a job, putting the words on the page as they come. */
   const work = async (
     job: () => Promise<Job>,
-    sample: () => string,
     show: (text: string, done: boolean, ai?: Made) => void,
-    pace?: number,
   ) => {
     if (!editor) return
     running.current?.abort()
@@ -299,8 +289,6 @@ export function SceneEditor({
     try {
       const made = await compose(job, {
         project: project.id,
-        sample,
-        pace,
         signal: run.signal,
         // The page can change underneath, which leaves no place for the rest.
         onText: (soFar, ai) =>
@@ -312,7 +300,7 @@ export function SceneEditor({
           'That passage is too long to change at once. Pick a shorter one.',
         )
       show(tidy(made.text), true, made.ai)
-      if (!made.sample) void look(tidy(made.text))
+      void look(tidy(made.text))
     } catch (error) {
       if (run.signal.aborted || editor.isDestroyed) return
       mark(editor.view, { ghost: null, candidate: null })
@@ -349,10 +337,10 @@ export function SceneEditor({
       })
   }
 
-  const offerLines = async (idea?: Idea, avoid: string[] = []) => {
+  const offerLines = async (idea?: string, avoid: string[] = []) => {
     if (!editor) return
     setSelection(null)
-    last.current = { idea, attempt: 0, avoid }
+    last.current = { idea, avoid }
     // “Next” means after the last line, unless the author put the caret somewhere.
     const { empty, from } = editor.state.selection
     if (empty && from <= 1)
@@ -368,20 +356,6 @@ export function SceneEditor({
       const ends = $to.parentOffset === $to.parent.content.size
       return ends && /\s$/.test(previous) ? '' : ' '
     }
-    const sample = () => {
-      const plain = doc.textBetween(0, doc.content.size, '\n')
-      const lines = ideasFor(scene.id, !plain.trim()).map(i => i.line)
-      const picked = idea && !avoid.length
-      if (picked) ghostStep.current = lines.indexOf(idea.line)
-      let line = lines[ghostStep.current % lines.length]
-      for (
-        let i = 0;
-        !picked && i < lines.length && plain.includes(line.slice(0, 40));
-        i++
-      )
-        line = lines[++ghostStep.current % lines.length]
-      return line
-    }
     const page = {
       before: doc.textBetween(0, pos, '\n\n'),
       after: doc.textBetween(pos, doc.content.size, '\n\n'),
@@ -390,11 +364,10 @@ export function SceneEditor({
     await work(
       async () => ({
         task: 'lines',
-        read: await bring(story, { job: 'lines', scene: scene.id, text: idea?.idea ?? '', page }),
-        idea: idea?.idea,
+        read: await bring(story, { job: 'lines', scene: scene.id, text: idea ?? '', page }),
+        idea,
         avoid,
       }),
-      sample,
       (text, done, ai) => {
         mark(editor.view, {
           ghost: { pos, text: lead(text) + text, done, ai },
@@ -408,19 +381,13 @@ export function SceneEditor({
   const offerCandidate = async (
     action: ActionId,
     { from, to }: { from: number; to: number },
-    attempt = 0,
     avoid: string[] = [],
   ) => {
     if (!editor || action === 'ask') return
     setSelection(null)
     setConflict(null)
-    last.current = { action, attempt, avoid }
+    last.current = { action, avoid }
     const source = editor.state.doc.textBetween(from, to, '\n')
-    const sample = () =>
-      source
-        .split('\n')
-        .map(p => (p.trim() ? revise(action, p, attempt) : p))
-        .join('\n')
     const story = fresh()
     await work(
       async () => ({
@@ -430,7 +397,6 @@ export function SceneEditor({
         read: await bring(story, { job: action, scene: scene.id, text: source }),
         avoid,
       }),
-      sample,
       (text, done, ai) => {
         mark(editor.view, {
           candidate: { from, to, text, done, ai },
@@ -439,7 +405,6 @@ export function SceneEditor({
         })
         reveal('[data-candidate]')
       },
-      0.8,
     )
   }
 
@@ -447,14 +412,13 @@ export function SceneEditor({
   const another = () => {
     if (!editor) return
     const { ghost, candidate } = pencil(editor.state)
-    const { action, idea, attempt, avoid } = last.current
+    const { action, idea, avoid } = last.current
     const offered = candidate ?? ghost
     const tried = offered?.done
       ? [...avoid, offered.text.trim()].slice(-10)
       : avoid
     if (candidate && action)
-      return offerCandidate(action, candidate, attempt + 1, tried)
-    if (ghost) ghostStep.current++
+      return offerCandidate(action, candidate, tried)
     return ghost ? offerLines(idea, tried) : offerLines()
   }
 
@@ -500,7 +464,6 @@ export function SceneEditor({
           'Kept the co-writer’s lines',
           ghost.ai,
         )
-        ghostStep.current++
       } else if (offered?.done) {
         settleText(
           offered,
@@ -679,8 +642,6 @@ export function SceneEditor({
     }
   }
 
-  // Sample chapters count their full length but ship with their first lines only.
-  const excerpt = scene.words - countWords(toPlain(scene.html)) > 60
   const all = scenesOf(project)
   const index = all.findIndex(s => s.id === scene.id)
   const nameOf = (s: Scene) =>
@@ -763,12 +724,6 @@ export function SceneEditor({
             )}
           </div>
 
-          {excerpt && (
-            <p className="mt-8 text-sm text-ink-3">
-              This is a sample story, so only the start of this scene is here.
-            </p>
-          )}
-
           <nav
             aria-label="Previous and next"
             className="mt-16 flex justify-between gap-6 border-t border-line pt-6 text-base font-medium"
@@ -849,7 +804,7 @@ export function SceneEditor({
       <CowriterBar
         offer={offer}
         slip={slip}
-        ideas={ideasFor(scene.id, blank)}
+        ideas={ideasFor(blank)}
         blank={blank}
         chatting={prefs.panel === 'chat'}
         focus={focus}

@@ -153,6 +153,17 @@ export interface Issue {
   canon: string
   fix: string
   status: IssueStatus
+  /** The AI that found it. */
+  ai?: Made
+}
+
+export interface Checked {
+  at: number
+  /** Stands for the prose as it was read, to tell whether it has changed since. */
+  stamp: string
+  /** Conflicts that couldn't be shown, because their words weren't quoted as written. */
+  lost?: number
+  ai?: Made
 }
 
 export type ThreadStatus = 'active' | 'unresolved' | 'dormant' | 'resolved'
@@ -262,15 +273,12 @@ export interface StyleBible {
   sample: string
 }
 
-export type CoverId = 'crown' | 'city' | 'thriller' | 'plain'
-
 export interface Project {
   id: string
   title: string
   genre: string
   /** Who wrote it, when that is known. */
   author?: string
-  cover: CoverId
   /** The book's own cover, as a small picture in a data address. */
   art?: string
   target: number
@@ -283,6 +291,8 @@ export interface Project {
   entities: Entity[]
   facts: Fact[]
   issues: Issue[]
+  /** The last time an AI read the whole story for conflicts. */
+  checked?: Checked
   threads: Thread[]
   events: StoryEvent[]
   snapshots: Snapshot[]
@@ -327,6 +337,19 @@ export interface Message {
   refs?: string[]
   /** What it suggested remembering. Nothing here counts until the author says so. */
   notes?: Note[]
+  /** What it changed in the story's notes, because the author asked. */
+  done?: Done[]
+  /** The author took those changes back. */
+  undone?: boolean
+}
+
+/** One change an answer made, or couldn't make. */
+export interface Done {
+  /** As the co-writer asked for it. */
+  ask: string
+  /** In words for the author. */
+  text: string
+  failed?: boolean
 }
 
 /** Something a conversation came up with, waiting for the author. */

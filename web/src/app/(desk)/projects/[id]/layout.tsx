@@ -6,7 +6,7 @@ import { StoryShell } from '@/components/shell/story-shell'
  * That lets Next load them before they are clicked. An id it hasn’t seen is built once,
  * then kept.
  */
-export const generateStaticParams = () => [{ id: 'the-ashen-crown' }]
+export const generateStaticParams = () => []
 
 export default function StoryLayout({ children }: { children: ReactNode }) {
   return <StoryShell>{children}</StoryShell>

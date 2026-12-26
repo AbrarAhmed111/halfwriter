@@ -1,6 +1,5 @@
 'use client'
 
-import { m } from 'framer-motion'
 import { Ellipsis, Library, Plus, Settings2, Trash2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
@@ -13,10 +12,8 @@ import { NewStory, useNewStory } from '@/components/story/new-story'
 import { StorySettings } from '@/components/story/story-settings'
 import { Progress } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
-import { Tick } from '@/components/ui/done'
 import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
-import { recentDays } from '@/data'
 import { personOf } from '@/lib/auth'
 import { useUser } from '@/lib/useUser'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
@@ -124,7 +121,6 @@ export default function StoriesPage() {
                 </li>
               ))}
             </ul>
-            <Week project={latest} />
           </>
         )}
       </main>
@@ -231,76 +227,5 @@ function StoryMenu({ project, onSettings, onConnect }: MenuProps) {
         </button>
       }
     />
-  )
-}
-
-/** Words written on each of the last seven days. */
-function Week({ project }: { project: Project }) {
-  const days = [...recentDays, project.today].slice(-7)
-  const max = Math.max(...days, project.dailyGoal)
-  const total = days.reduce((sum, d) => sum + d, 0)
-  const met = project.today >= project.dailyGoal
-  return (
-    <section className="mt-16 rounded-2xl bg-paper p-6 shadow-sheet sm:p-8">
-      <h2 className="text-xl font-bold tracking-tight">
-        You wrote <span className="tnum">{num(total)}</span> words this week
-      </h2>
-      <div className="tnum mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <p
-          className={cn(
-            'flex items-center gap-1.5 text-ink-2',
-            met && 'font-medium text-good',
-          )}
-        >
-          {met && <Tick />}
-          {met
-            ? 'You reached your goal today.'
-            : `${num(project.dailyGoal - project.today)} more to reach today’s goal.`}
-        </p>
-        <p className="flex items-center gap-2 text-sm text-ink-3">
-          <span aria-hidden className="w-5 border-t border-dashed border-ink-3" />
-          {num(project.dailyGoal)} a day
-        </p>
-      </div>
-      <m.ol
-        initial="low"
-        whileInView="full"
-        viewport={{ once: true, amount: 0.4 }}
-        className="mt-7 flex gap-2 sm:gap-4"
-      >
-        {days.map((d, i) => {
-          const date = new Date()
-          date.setDate(date.getDate() - (days.length - 1 - i))
-          const today = i === days.length - 1
-          const name = today ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'short' })
-          return (
-            <li key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 text-sm">
-              <span className="tnum text-ink-2 max-sm:text-xs">{d ? num(d) : 'Rest'}</span>
-              <span aria-hidden className="relative flex h-28 w-full items-end justify-center">
-                {/* The day’s goal, drawn across the gaps so it reads as one line. */}
-                <span
-                  className="absolute -inset-x-1 border-t border-dashed border-ink-3/60 sm:-inset-x-2"
-                  style={{ bottom: `${(project.dailyGoal / max) * 100}%` }}
-                />
-                <m.span
-                  variants={{ low: { scaleY: 0 }, full: { scaleY: 1 } }}
-                  transition={{
-                    duration: 0.6,
-                    delay: i * 0.05,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  className={cn(
-                    'relative w-full max-w-14 origin-bottom rounded-sm',
-                    today ? 'bg-key' : 'bg-line-strong',
-                  )}
-                  style={{ height: `${(d / max) * 100}%` }}
-                />
-              </span>
-              <span className={cn('text-ink-3', today && 'font-semibold text-ink')}>{name}</span>
-            </li>
-          )
-        })}
-      </m.ol>
-    </section>
   )
 }

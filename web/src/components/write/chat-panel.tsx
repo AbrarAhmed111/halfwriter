@@ -1,15 +1,16 @@
 'use client'
 
-import { ArrowUp, Ellipsis, Eraser, Eye, Square, X } from 'lucide-react'
+import { ArrowUp, Check, Ellipsis, Eraser, Eye, Square, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
 import { AiMark } from '@/components/ui/ai-mark'
 import { LinkButton } from '@/components/ui/button'
 import { Dialog, Menu } from '@/components/ui/overlay'
+import { notifyDone } from '@/components/ui/toast'
 import { desk } from '@/store/deskSlice'
 import { useApp, useStore } from '@/store/hooks'
-import store from '@/store/store'
-import { answer, clip, suggestions } from '@/utils/cowriter'
+import store, { type AppDispatch } from '@/store/store'
+import { clip, suggestions } from '@/utils/cowriter'
 import { cn, projectWords, toPlain, type Place, uid } from '@/utils/text'
 import type { Message, Project } from '@/utils/types'
 import { compose, WriterError } from '@/utils/writer'
@@ -21,11 +22,25 @@ import { Reads } from './reads'
 import { SidePanel } from './side-panel'
 
 const none: Message[] = []
+/** How to take back what an answer changed, for as long as the page is open. */
+const undos = new Map<string, () => void>()
+/** An answer without the lines that ask for changes, or the start of one still on its way in. */
+const readable = (text: string) => text.replace(/^[ \t]*(?:@@.*|@$)\n?/gm, '')
 
 /** Asked about a quote or about the open scene, this looks for what doesn't fit the story. */
 const CHECK = 'Does this fit the rest of my story?'
 /** The same question in other words. It gets a careful check of the page, not a chat about it. */
 const CHECKS = /^does (?:this|the)(?: (scene|chapter|passage|page))? (?:fit|match|agree)(?: with)? the rest of (?:my|the) (?:story|book)\??$/i
+
+/** Undoes what an answer changed, once, from wherever it was asked. */
+function takeBack(app: AppDispatch, project: string, id: string) {
+  const undo = undos.get(id)
+  if (!undo) return
+  undos.delete(id)
+  undo()
+  const message = store.getState().desk.chats[project]?.find(m => m.id === id)
+  if (message) app(desk.said({ project, message: { ...message, undone: true } }))
+}
 
 export function ChatPanel({
   project,
@@ -91,7 +106,7 @@ export function ChatPanel({
       app(desk.quotedSet(''))
       const about = quote ? `${q} ${quote}` : q
       const id = uid('msg')
-      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'refs'>) =>
+      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'refs' | 'done'>) =>
         said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, ...more })
       const control = new AbortController()
       run.current = control
@@ -114,16 +129,24 @@ export function ChatPanel({
           },
           {
             project: project.id,
-            sample: () => answer(project, about).text.join('\n'),
-            onText: (soFar, ai) => reply(takeCites(soFar, project).text, [], { ai }),
+            onText: (soFar, ai) => reply(takeCites(readable(soFar), project).text, [], { ai }),
             signal: control.signal,
-            pace: 0.7,
           },
         )
-        if (made?.sample) reply(made.text, answer(project, about).cites)
-        else if (made) {
-          const { text, cites, refs } = takeCites(made.text, project)
-          reply(text, cites, { ai: made.ai, refs })
+        if (made) {
+          const { text, cites, refs } = takeCites(readable(made.text), project)
+          if (!/^\s*@@/m.test(made.text)) reply(text, cites, { ai: made.ai, refs })
+          else {
+            const { makeEdits, splitEdits } = await import('@/memory/edits')
+            if (control.signal.aborted) return
+            const { done, undo } = makeEdits(project.id, splitEdits(made.text).asks)
+            reply(text, cites, { ai: made.ai, refs, done })
+            if (undo) {
+              undos.set(id, undo)
+              const count = done.filter(d => !d.failed).length
+              notifyDone(count > 1 ? `${count} changes made` : 'Change made', () => takeBack(app, project.id, id))
+            }
+          }
         }
       } catch (error) {
         if (control.signal.aborted) return
@@ -204,7 +227,7 @@ export function ChatPanel({
           {!chat.length && (
             <p className="mb-5 text-md text-ink-2">
               {projectWords(project)
-                ? 'Ask me anything about your story. I’ve read all of it, and I won’t change a word unless you say so.'
+                ? 'Ask me anything about your story, or tell me what to change in your notes, like a name or who someone is. I won’t touch your pages.'
                 : 'Write a few lines first. Then you can ask me anything about your story.'}
             </p>
           )}
@@ -240,6 +263,35 @@ export function ChatPanel({
                   <LinkButton href="/settings" size="sm">
                     Open Settings
                   </LinkButton>
+                )}
+                {m.done && m.done.length > 0 && (
+                  <div className="rounded-lg border border-line px-4 py-3">
+                    <ul className="space-y-1.5">
+                      {m.done.map((d, j) => (
+                        <li key={j} className="flex items-start gap-2 text-sm font-medium">
+                          {d.failed ? (
+                            <X aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
+                          ) : (
+                            <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-good" />
+                          )}
+                          <span className={cn('min-w-0 break-words', m.undone && !d.failed && 'text-ink-3 line-through')}>{d.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {m.undone ? (
+                      <p className="mt-2 text-sm text-ink-3">Undone</p>
+                    ) : (
+                      undos.has(m.id) && (
+                        <button
+                          type="button"
+                          onClick={() => takeBack(app, project.id, m.id)}
+                          className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-pencil hover:underline"
+                        >
+                          <Undo2 className="h-4 w-4" /> Undo
+                        </button>
+                      )
+                    )}
+                  </div>
                 )}
                 {(m.cites.length > 0 || m.refs) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -307,7 +359,7 @@ export function ChatPanel({
                   }
                 }}
                 aria-label="Your question"
-                placeholder={quoted ? 'What about it?' : 'Ask about your story'}
+                placeholder={quoted ? 'What about it?' : 'Ask, or tell me what to change'}
                 className="no-scroll no-zoom h-10 flex-1 resize-none bg-transparent px-2.5 py-[0.55rem] placeholder:text-ink-3 focus:outline-none"
               />
               {busy ? (

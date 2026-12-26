@@ -142,7 +142,7 @@ The response includes the assistant reply, provider and model, token usage, dete
 
 ## Knowledge Base and Configuration
 
-Place Markdown documents in `knowledge/documents/`. The RAG pipeline loads and indexes them during application startup. The sample guide can be replaced with your domain documents.
+Place Markdown documents in `knowledge/documents/`. The RAG pipeline loads and indexes them during application startup. The folder starts empty, so add your own documents.
 
 Configuration is documented in `.env.example`. Common settings include `KNOWLEDGE_BASE_PATH`, `RAG_TOP_K`, `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`, `ALLOWED_ORIGINS`, and provider-specific API keys and model names. By default, CORS allows the local frontend at `http://localhost:3000`.
 

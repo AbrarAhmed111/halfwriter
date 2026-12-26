@@ -36,6 +36,8 @@ const config: Config = {
           line: token('pencil-line'),
           ink: token('pencil-ink'),
         },
+        // Wall: the big blue scenes on the landing and account pages. Its text is always white.
+        wall: { DEFAULT: token('wall'), soft: token('wall-soft') },
         // Proof: deleting things.
         proof: {
           DEFAULT: token('proof'),

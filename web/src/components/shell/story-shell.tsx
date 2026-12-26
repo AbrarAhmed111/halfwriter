@@ -1,17 +1,15 @@
 'use client'
 
 import { useParams, usePathname } from 'next/navigation'
-import { ReactNode, useEffect, useMemo } from 'react'
+import { ReactNode, useEffect } from 'react'
 import { Logo } from '@/components/shell/logo'
 import { Milestones } from '@/components/shell/milestones'
 import { useWarm } from '@/components/shell/nav'
 import { Sidebar } from '@/components/shell/sidebar'
 import { Carries } from '@/components/story/connect'
-import { Button, LinkButton } from '@/components/ui/button'
+import { LinkButton } from '@/components/ui/button'
 import { Empty } from '@/components/ui/bits'
-import { seedProjects } from '@/data'
-import { useApp, useProject, useStore } from '@/store/hooks'
-import { library } from '@/store/librarySlice'
+import { useProject, useStore } from '@/store/hooks'
 import { cn, locate } from '@/utils/text'
 
 /** Each page of a story, and what its browser tab is called. */
@@ -46,33 +44,20 @@ export function StoryShell({ children }: { children: ReactNode }) {
     document.title = title ? [name, title].filter(Boolean).join(' | ') : 'Story not found | HalfWriter'
   }, [here, title, chapter])
 
-  // An account starts without the examples, but links to them still have to lead somewhere.
-  const app = useApp()
-  const example = useMemo(() => (project ? undefined : seedProjects()[id]), [project, id])
-
   if (!project)
     return (
       <main className="flex min-h-dvh flex-col bg-desk px-6 py-7 sm:px-12">
         <Logo />
         <div className="m-auto">
           <Empty
-            title={example ? 'This is an example story' : 'We can’t find this story'}
+            title="We can’t find this story"
             action={
-              <>
-                {example && (
-                  <Button look="primary" onClick={() => app(library.projectPut(example))}>
-                    Add it to my stories
-                  </Button>
-                )}
-                <LinkButton href="/projects" look={example ? 'quiet' : 'primary'}>
-                  See your stories
-                </LinkButton>
-              </>
+              <LinkButton href="/projects" look="primary">
+                See your stories
+              </LinkButton>
             }
           >
-            {example
-              ? 'Add it to look around and try things out. You can delete it any time.'
-              : 'It may have been deleted, or belong to another account.'}
+            It may have been deleted, or belong to another account.
           </Empty>
         </div>
       </main>

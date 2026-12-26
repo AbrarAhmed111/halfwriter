@@ -15,7 +15,7 @@ contradictions, and the author decides what stays.
   when they matter by [Story Memory](docs/story-memory.md)
 - **Plan:** what is still to come, secrets and when readers learn them, and saved
   planning conversations
-- **Check:** continuity issues shown for review
+- **Check:** the writer's AI reads the whole story and shows passages that can't both be true
 - **Keep:** version history, optional account sync, and export to Markdown,
   plain text, JSON, DOCX and EPUB
 
@@ -24,9 +24,8 @@ FastAPI with RAG and multi-provider LLM routing (`llm/`), Supabase for auth
 and story sync.
 
 > **Status:** in development. Chat, next lines and rewrites use the AIs a writer
-> connects in Settings, with their own API keys. The Check page still runs on simple
-> logic in the browser. Without an AI, only the sample story "The
-> Ashen Crown" has a co-writer, with ready-made replies.
+> connects in Settings, with their own API keys. So does the Check page. Without an AI,
+> there is no co-writer.
 
 ```text
 nextjs_llm_monorepo/

@@ -49,18 +49,28 @@ export function adopt(project: Project, proposals: Proposal[], from: BibleImport
   return { puts: changesBetween(project, next), kept }
 }
 
-const RECORDS = ['entities', 'plans', 'decisions', 'threads', 'events', 'rules'] as const
-const MAPS = ['overview', 'origins'] as const
+const RECORDS = ['entities', 'plans', 'decisions', 'threads', 'events', 'rules', 'facts', 'intents'] as const
+const MAPS = ['overview', 'origins', 'follows'] as const
+const scenesOf = (project: Project) => project.parts.flatMap(p => p.chapters).flatMap(c => c.scenes)
 
-function changesBetween(was: Project, now: Project): Put[] {
+/** What turns one version of a story's notes into another. Of its scenes, only who is in them and where. */
+export function changesBetween(was: Project, now: Project): Put[] {
   const puts: Put[] = []
   for (const key of RECORDS) {
     const old = new Map<string, unknown>((was[key] ?? []).map(r => [r.id, r]))
     for (const record of now[key] ?? []) if (old.get(record.id) !== record) puts.push({ list: key, id: record.id, was: old.get(record.id), now: record })
+    const left = new Set((now[key] ?? []).map(r => r.id))
+    for (const [id, record] of old) if (!left.has(id)) puts.push({ list: key, id, was: record })
   }
   for (const key of MAPS) {
     const [old, made] = [was[key], now[key]] as (Record<string, unknown> | undefined)[]
     for (const id of Object.keys(made ?? {})) if (old?.[id] !== made![id]) puts.push({ list: key, id, was: old?.[id], now: made![id] })
+    for (const id of Object.keys(old ?? {})) if (made?.[id] === undefined && old![id] !== undefined) puts.push({ list: key, id, was: old![id] })
+  }
+  const before = new Map(scenesOf(was).map(s => [s.id, s]))
+  for (const { id, who, place } of scenesOf(now)) {
+    const old = before.get(id)
+    if (old && (old.place !== place || old.who.join() !== who.join())) puts.push({ list: 'scenes', id, was: { who: old.who, place: old.place }, now: { who, place } })
   }
   return puts
 }

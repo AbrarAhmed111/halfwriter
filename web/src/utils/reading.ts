@@ -48,7 +48,7 @@ export async function readStory(
     }
     const reply = await compose(
       { task: 'read', context },
-      { project: '', sample: () => '', onText: take, signal },
+      { project: '', onText: take, signal },
     )
     if (!reply) return
     take(reply.text, reply.ai, true)

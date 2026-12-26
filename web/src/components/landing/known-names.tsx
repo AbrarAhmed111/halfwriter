@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Avatar } from '@/components/ui/avatar'
 import { cn } from '@/utils/text'
 
@@ -47,8 +47,41 @@ const passage: (string | { name: Name })[] = [
 export function KnownNames() {
   const [active, setActive] = useState<Name>('Marcus')
   const card = known[active]
+  const root = useRef<HTMLDivElement>(null)
+  // Set once the reader picks a name, so the page never changes it back.
+  const picked = useRef(false)
+  const pick = (name: Name) => {
+    picked.current = true
+    setActive(name)
+  }
+
+  // Reads through the names once when the passage comes into view.
+  useEffect(() => {
+    if (!root.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        seen.disconnect()
+        ;(['the tavern', 'Emily', 'Marcus'] as const).forEach((name, i) =>
+          timers.push(
+            setTimeout(() => {
+              if (!picked.current) setActive(name)
+            }, 1100 + i * 1500),
+          ),
+        )
+      },
+      { threshold: 0.6 },
+    )
+    seen.observe(root.current)
+    return () => {
+      seen.disconnect()
+      timers.forEach(clearTimeout)
+    }
+  }, [])
+
   return (
-    <div className="grid items-center gap-x-16 gap-y-10 lg:grid-cols-[1fr_22rem]">
+    <div ref={root} className="grid items-center gap-x-16 gap-y-10 lg:grid-cols-[1fr_22rem]">
       <p className="text-2xl font-medium leading-[1.55] tracking-tight sm:text-3xl sm:leading-[1.5]">
         {passage.map((part, i) =>
           typeof part === 'string' ? (
@@ -58,9 +91,9 @@ export function KnownNames() {
               key={i}
               type="button"
               aria-pressed={active === part.name}
-              onPointerEnter={() => setActive(part.name)}
-              onFocus={() => setActive(part.name)}
-              onClick={() => setActive(part.name)}
+              onPointerEnter={() => pick(part.name)}
+              onFocus={() => pick(part.name)}
+              onClick={() => pick(part.name)}
               className={cn(
                 'rounded-sm bg-ink/[0.06] px-2 py-0.5 text-left font-bold leading-[1.15] transition-colors duration-200',
                 active === part.name && 'bg-key text-key-ink',

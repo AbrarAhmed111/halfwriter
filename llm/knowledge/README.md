@@ -7,7 +7,6 @@ This folder holds the raw knowledge documents used by the RAG (Retrieval-Augment
 ```text
 knowledge/
 ├── documents/
-│   ├── sample_guide.md       # Default sample knowledge document
 │   └── your_document.md      # Place your project documents here (.md or .txt)
 └── README.md
 ```

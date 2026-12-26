@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals'
 import { ais } from '@/store/aisSlice'
 import { desk } from '@/store/deskSlice'
+import { library } from '@/store/librarySlice'
 import { memory } from '@/store/memorySlice'
+import { novel } from '../__fixtures__/story'
 
 const mockMean = jest.fn(async () => 1)
 jest.mock('@/store/store', () => {
@@ -39,6 +41,7 @@ let turn = 0
 beforeEach(() => {
   asked = []
   mockMean.mockClear()
+  store.dispatch(library.restored({ projects: { one: novel({ id: 'one' }), two: novel({ id: 'two' }), three: novel({ id: 'three' }) } }))
   store.dispatch(memory.turned(`writer-${turn++}`))
   const key = (id: string) => ({ keys: [{ id, secret: `sk-${id}`, rests: {} }] })
   store.dispatch(ais.restored({ openai: key('openai'), gemini: key('gemini') }))

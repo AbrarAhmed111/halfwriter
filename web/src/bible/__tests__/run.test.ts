@@ -57,7 +57,7 @@ const answer = ({ task, context }: { task: string; context: string }) => {
       ? [...context.matchAll(/<section id="(S\d+)"[^>]*>\n(\w+) (.+)/g)].map(([, s, name, rest]) => JSON.stringify({ kind: 'person', name, field: 'summary', text: `${name} ${rest}`, s })).join('\n')
       : ['match', 'veil', 'sift'].includes(task) ? '{}'
         : [...context.matchAll(/id="(T\d+)"/g)].map(([, t]) => JSON.stringify({ t, verdict: 'new', c: 0.9 })).join('\n')
-  return { text, cut: false, sample: false, ai: { provider: 'openai', model: 'm' } }
+  return { text, cut: false, ai: { provider: 'openai', model: 'm' } }
 }
 
 const NAMES = ['Alba', 'Bruno', 'Cora', 'Dario', 'Edda', 'Falk']

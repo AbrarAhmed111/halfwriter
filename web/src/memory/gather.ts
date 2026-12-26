@@ -394,6 +394,20 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     add({ id: 'bonds', name: 'How they stand to each other', tier: 'scene', score: 0.94, text: list(bonds.map(b => b.body)) }, 'Both of them are here')
   }
 
+  /* All there is to change, so a request can point at it, even when it is nowhere near this scene. */
+  if (need.job === 'chat') {
+    const all = project.entities.filter(e => !off.some(id => id === `who-${e.id}` || id === `lore-${e.id}`))
+    const sorts = { character: 'person', location: 'place', item: 'thing', faction: 'group', lore: 'rule' }
+    const names = (e: (typeof all)[number]) => `[${e.id}] ${[e.name, ...e.aliases].join(', also ')}`
+    const short = list(all.map(names))
+    add({
+      id: 'entries', name: 'Everyone and everything in the notes', tier: 'story', score: 0.97,
+      // Without any, there is still something to add to.
+      text: list(all.map(e => `${names(e)} (${sorts[e.kind]})${e.role ? `: ${e.role}` : ''}`)) || 'Nothing yet.',
+      ...(short && { brief: short.slice(0, 4_000).replace(/\n[^\n]*$/, '') }),
+    })
+  }
+
   /* What is still to come. */
   const later = memory.chunks.filter(c => (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' && !(c.pastOnly && !past))
   if (depth.future === 'warn') {

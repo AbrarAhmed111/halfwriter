@@ -111,9 +111,8 @@ const Words = ({ children }: { children: React.ReactNode }) => (
 
 const Mark = ({ on, children }: { on: boolean; children: React.ReactNode }) => (
   <mark
-    className={`box-decoration-clone rounded-[4px] px-1 font-semibold text-inherit transition-colors duration-500 ${
-      on ? 'bg-draft-wash' : 'bg-transparent'
-    }`}
+    data-on={on}
+    className="marked box-decoration-clone rounded-[4px] px-1 font-semibold text-inherit"
   >
     {children}
   </mark>

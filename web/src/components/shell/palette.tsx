@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Keys } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
 import { useApp, useStore } from '@/store/hooks'
-import { clip, findByMeaning } from '@/utils/cowriter'
+import { clip, findScenes } from '@/utils/cowriter'
 import { chaptersOf, cn, locate, toParagraphs, wordAt } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { useRouter } from './nav'
@@ -121,7 +121,7 @@ function Finder({
       const found = new Set(out.map(h => h.id))
       // Few exact matches: add chapters that are about the same thing.
       if (found.size < 3 && q.length > 3)
-        findByMeaning(project, q, 4).forEach((p, i) => {
+        findScenes(project, q, 4).forEach((p, i) => {
           const at = locate(project, p.scene)!
           out.push({
             id: `m${i}`,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import toast from 'react-hot-toast'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { takeCites } from '@/components/write/context'
-import { seedProjects } from '@/data'
+import { novel } from '@/memory/__fixtures__/story'
 import { ais } from '@/store/aisSlice'
 import { defaultPrefs, desk } from '@/store/deskSlice'
 import store from '@/store/store'
@@ -23,7 +23,7 @@ jest.mock('@/lib/supabaseClient', () => {
   return { supabase: { auth: { getSession } } }
 })
 
-const story = seedProjects()['the-ashen-crown']
+const story = novel()
 const bytes = (...chunks: string[]) =>
   new ReadableStream<Uint8Array>({
     start(controller) {
@@ -52,10 +52,10 @@ describe('asking the co-writer', () => {
   const fetched = jest.fn<typeof fetch>()
   const real = global.fetch
   const shown: string[] = []
-  const run = (signal = new AbortController().signal, project = 'mine') =>
+  const run = (signal = new AbortController().signal) =>
     compose(
       { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
-      { project, sample: () => 'Ready-made.', onText: t => shown.push(t), signal, pace: 0 },
+      { project: 'mine', onText: t => shown.push(t), signal },
     )
   const reply = (...events: object[]) => fetched.mockResolvedValue(new Response(bytes(...lines(...events))))
 
@@ -85,7 +85,6 @@ describe('asking the co-writer', () => {
     expect(await run()).toEqual({
       text: 'Then the door opened.',
       cut: false,
-      sample: false,
       ai: { provider: 'gemini', model: 'gemini-2.5-flash-lite' },
     })
     expect(shown).toEqual(['Then the ', 'Then the door opened. '])
@@ -139,10 +138,9 @@ describe('asking the co-writer', () => {
     expect(fetched).not.toHaveBeenCalled()
   })
 
-  it('without an AI, answers only on the sample story', async () => {
+  it('asks for an AI when none is connected', async () => {
     store.dispatch(ais.restored({}))
     await expect(run()).rejects.toThrow('Connect an AI')
-    expect(await run(undefined, 'the-ashen-crown')).toEqual({ text: 'Ready-made.', cut: false, sample: true })
     expect(fetched).not.toHaveBeenCalled()
   })
 })
@@ -155,7 +153,7 @@ describe('writing with saved keys', () => {
   const run = (signal = new AbortController().signal) =>
     compose(
       { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
-      { project: 'mine', sample: () => '', onText: () => {}, signal, pace: 0 },
+      { project: 'mine', onText: () => {}, signal },
     )
   const save = () =>
     store.dispatch(
@@ -263,9 +261,9 @@ describe('writing with saved keys', () => {
 
 describe('where an answer came from', () => {
   it('takes scene labels out of the text', () => {
-    expect(takeCites('The sack [c9s1]. A map [c14s2, c17s1].', story)).toEqual({
+    expect(takeCites('The sack [c9s1]. A map [c4s1, c7s1].', story)).toEqual({
       text: 'The sack. A map.',
-      cites: ['c9s1', 'c14s2', 'c17s1'],
+      cites: ['c9s1', 'c4s1', 'c7s1'],
     })
   })
 

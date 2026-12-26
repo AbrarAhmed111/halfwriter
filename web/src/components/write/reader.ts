@@ -1,40 +1,6 @@
 import type { Fact, Project } from '@/utils/types'
 import { locate, toPlain, uid } from '@/utils/text'
 
-/** Lines that, once kept, tell the Story Brain something new. */
-const triggers: { has: string; entity: string; text: string; confidence: number }[] = [
-  {
-    has: 'line of gold beneath the door',
-    entity: 'door',
-    text: 'Someone with a light is behind the Warden’s Door.',
-    confidence: 0.93,
-  },
-  {
-    has: '“Daniel?” she said',
-    entity: 'emily',
-    text: 'Emily calls Daniel’s name at the door.',
-    confidence: 0.97,
-  },
-  {
-    has: 'You took long enough',
-    entity: 'daniel',
-    text: 'Daniel is alive behind the Warden’s Door.',
-    confidence: 0.95,
-  },
-  {
-    has: 'three hundred miles of road',
-    entity: 'emily',
-    text: 'Emily has mapped three hundred miles of road to find him.',
-    confidence: 0.82,
-  },
-  {
-    has: 'He had grown a beard',
-    entity: 'daniel',
-    text: 'Daniel has a beard now.',
-    confidence: 0.96,
-  },
-]
-
 const COMMON = new Set(
   'The And But She Her His They Then There Their This That When What Where Which While Who Why How Not Nobody Somebody Nothing Something Everything With Without From For Into Its Was Were Had Has Have Did Does Yes Behind Above Below Under Over After Before Once One Two Three Every Even Only Still Outside Inside Spring Summer Autumn Winter Monday Tuesday Wednesday Thursday Friday Saturday Sunday God Lord Lady Sir Mother Father Chapter Scene'.split(
     ' ',
@@ -90,10 +56,6 @@ export function readScene(project: Project, sceneId: string): Reading {
       confidence,
     })
   }
-  if (project.id === 'the-ashen-crown')
-    triggers.forEach(t => {
-      if (plain.includes(t.has)) propose(t.entity, t.text, t.has, t.confidence)
-    })
   newNames(project, plain)
     .slice(0, 3)
     .forEach(name =>

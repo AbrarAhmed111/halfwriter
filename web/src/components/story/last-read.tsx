@@ -13,6 +13,7 @@ const jobs: Record<string, string> = {
   plan: 'Planned with you',
   lines: 'Wrote the next lines',
   check: 'Checked a passage',
+  conflicts: 'Checked your story',
   summary: 'Summed up a chapter',
   read: 'Read your story',
   bible: 'Read a story bible',

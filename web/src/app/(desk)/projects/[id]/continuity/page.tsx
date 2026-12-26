@@ -5,9 +5,12 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Square,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { checkStory, proseStamp, stopCheck } from '@/check/run'
 import { Page } from '@/components/shell/page'
+import { AiMark } from '@/components/ui/ai-mark'
 import { Quoted, Source } from '@/components/story/source'
 import { useIssue } from '@/components/story/useIssue'
 import { Which, type Side } from '@/components/story/which'
@@ -16,14 +19,12 @@ import { burst } from '@/components/ui/burst'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Seal } from '@/components/ui/done'
 import { IconButton } from '@/components/ui/tip'
-import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
+import { notifyDone, notifyOops } from '@/components/ui/toast'
 import { Caret } from '@/components/write/cowriter-bar'
-import { readScene } from '@/components/write/reader'
-import { desk } from '@/store/deskSlice'
+import { anyConnected } from '@/store/aisSlice'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
-import { wait } from '@/utils/cowriter'
-import { cn, locate } from '@/utils/text'
+import { ago, cn, escape, locate, projectWords } from '@/utils/text'
 import type { Excerpt, Issue, IssueStatus, Project } from '@/utils/types'
 
 const outcome: Record<Exclude<IssueStatus, 'open'>, string> = {
@@ -39,7 +40,12 @@ export default function CheckPage() {
   const settle = useIssue(project)
   const [index, setIndex] = useState(0)
   const [showSorted, setShowSorted] = useState(false)
-  const checking = useStore(s => s.desk.engine === 'reading')
+  const check = useStore(s => s.desk.checks[project.id])
+  const connected = useStore(s => anyConnected(s.ais))
+  const { checked } = project
+  const stamp = useMemo(() => proseStamp(project), [project])
+  const changed = checked && checked.stamp !== stamp
+  const written = projectWords(project) > 0
 
   const open = project.issues.filter(i => i.status === 'open')
   const sorted = project.issues.filter(i => i.status !== 'open')
@@ -54,28 +60,11 @@ export default function CheckPage() {
     before.current = open.length
   }, [open.length])
 
-  const checkAll = async () => {
-    app(desk.engineSet('reading'))
-    await wait(500)
-    const fixed = new Set(
-      project.issues.flatMap(i => readScene(project, i.now.scene).fixed),
-    )
-    fixed.forEach(id =>
-      app(library.issueSet({ project: project.id, id, status: 'fixed' })),
-    )
-    app(desk.engineSet('ready'))
-    const left = open.length - fixed.size
-    if (left)
-      notify(
-        `Read your whole story. ${left} ${left === 1 ? 'thing doesn’t' : 'things don’t'} match`,
-      )
-    else notifyDone('Read your whole story. Everything matches')
-  }
-
   const fix = (i: Issue) => {
     const place = locate(project, i.now.scene)
-    if (!place || !place.scene.html.includes(i.now.mark)) {
-      notifyOops('Those words have changed. Open the chapter to fix it')
+    const mark = escape(i.now.mark)
+    if (!place || !place.scene.html.includes(mark)) {
+      notifyOops('I can’t change those words from here. Open the chapter to fix it')
       return
     }
     const before = place.scene.html
@@ -92,7 +81,7 @@ export default function CheckPage() {
         html: before,
       }),
     )
-    write(before.replace(i.now.mark, i.fix))
+    write(before.replace(mark, () => escape(i.fix)))
     app(library.issueSet({ project: project.id, id: i.id, status: 'fixed' }))
     notifyDone(`Chapter ${place.chapterNo} is changed`, () => {
       write(before)
@@ -105,17 +94,32 @@ export default function CheckPage() {
       title="Check"
       lead={
         issue
-          ? `I read your whole story and found ${open.length} ${open.length === 1 ? 'thing that doesn’t' : 'things that don’t'} match. You decide what’s right.`
+          ? `Your co-writer found ${open.length} ${open.length === 1 ? 'thing that doesn’t' : 'things that don’t'} match. It can be wrong, so you decide what’s right.`
           : undefined
       }
       className="max-w-4xl"
       actions={
-        <Button onClick={checkAll} busy={checking}>
-          {!checking && <RefreshCw className="h-4 w-4" />}
-          {checking ? 'Reading' : 'Check again'}
-        </Button>
+        check ? (
+          <Button onClick={() => stopCheck(project.id)}>
+            <Square className="h-3 w-3 fill-current" /> Stop
+          </Button>
+        ) : (
+          connected && written && (issue || checked) && (
+            <Button onClick={() => checkStory(project.id)}>
+              <RefreshCw className="h-4 w-4" /> Check again
+            </Button>
+          )
+        )
       }
     >
+      {check && (
+        <p role="status" className="mb-8 flex items-center gap-3 rounded-xl bg-pencil-wash px-5 py-4 font-medium">
+          <Caret busy />
+          {check.total > 1
+            ? `Reading your story, part ${check.done + 1} of ${check.total}. You can keep writing.`
+            : 'Reading your story. You can keep writing.'}
+        </p>
+      )}
       {issue ? (
         <>
           <div className="mb-3 flex items-center gap-1">
@@ -150,19 +154,56 @@ export default function CheckPage() {
             />
           </div>
         </>
+      ) : check ? null : !written ? (
+        <Empty
+          title="Nothing to check yet"
+          action={
+            <LinkButton look="primary" href={`/projects/${project.id}/write`}>
+              Start writing
+            </LinkButton>
+          }
+        >
+          Once there is something on the page, your co-writer can look for things that don’t match.
+        </Empty>
+      ) : !connected ? (
+        <Empty
+          title="Connect an AI to check your story"
+          action={
+            <LinkButton look="primary" href="/settings">
+              Open Settings
+            </LinkButton>
+          }
+        >
+          It reads your whole story and shows you what can’t both be true.
+        </Empty>
+      ) : !checked || changed ? (
+        <Empty
+          title={checked ? 'Your story has changed' : 'Look for things that don’t match'}
+          action={
+            <Button look="cowriter" onClick={() => checkStory(project.id)}>
+              Check my story
+            </Button>
+          }
+        >
+          {checked
+            ? `Nothing is waiting from the check ${ago(checked.at)}, but the text is different now.`
+            : 'Your co-writer reads every chapter and shows you what can’t both be true. All of your story is sent to the AI you connected.'}
+        </Empty>
       ) : (
         <div className="py-10 text-center">
           <Seal ref={seal} className="mx-auto" />
           <Empty
-            title="Everything matches"
+            title={sorted.length ? 'All sorted' : 'Nothing stood out'}
             action={
               <LinkButton look="primary" href={`/projects/${project.id}/write`}>
                 Keep writing
               </LinkButton>
             }
           >
-            While you write, I watch for names, places and facts that don’t fit
-            with earlier chapters. Anything odd will show up here.
+            Your co-writer read the whole story {ago(checked.at)}. It can miss things.
+            {checked.lost
+              ? ` It also noticed ${checked.lost} ${checked.lost === 1 ? 'thing' : 'things'} I couldn’t find in your text. Check again to retry.`
+              : ''}
           </Empty>
         </div>
       )}
@@ -240,6 +281,7 @@ function Question({
     <article>
       <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
         {issue.title}
+        <AiMark made={issue.ai} className="ml-2 inline-flex align-middle" />
       </h2>
       <p className="mt-2 max-w-[62ch] text-md text-ink-2">{issue.why}</p>
 

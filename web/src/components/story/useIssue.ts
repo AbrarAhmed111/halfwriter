@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react'
 import { notify, notifyDone } from '@/components/ui/toast'
+import { namedIn } from '@/memory/chunks'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import type { Issue, IssueStatus, Project } from '@/utils/types'
@@ -33,7 +34,7 @@ export function useIssue(project: Project) {
             project: project.id,
             fact: {
               id: factId,
-              entity: old?.entity ?? project.entities[0]?.id ?? '',
+              entity: old?.entity ?? namedIn(project.entities, issue.canon)[0] ?? '',
               text: issue.canon,
               status: 'canon',
               scene: issue.now.scene,
