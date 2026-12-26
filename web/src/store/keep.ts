@@ -8,6 +8,7 @@ import { keyKeeper } from './keyKeeper'
 import { keys } from './keys'
 import { library, type LibraryState } from './librarySlice'
 import { memory } from './memorySlice'
+import { rehome } from './rehome'
 import type created from './store'
 import { alike, createSync, freeId, type Shelf, type Sync } from './sync'
 import { dropStrayTalks, openTalks, strayTalks } from './talks'
@@ -250,9 +251,12 @@ export function strayStories(): Project[] {
 /** Moves those stories into the account. They leave the browser once the account has them. */
 export async function bringStrays() {
   const strays = strayStories()
+  // Books that belong together have to find each other under their new names.
+  const ids = new Map<string, string>()
+  strays.forEach(s => ids.set(s.id, freeId(s.id, taken => Boolean(stories()[taken]) || [...ids.values()].includes(taken))))
   const added = strays.map(story => {
-    const id = freeId(story.id, taken => Boolean(stories()[taken]))
-    store!.dispatch(library.projectPut({ ...story, id }))
+    const id = ids.get(story.id)!
+    store!.dispatch(library.projectPut({ ...rehome(story, ids), id }))
     strayTalks(story.id).forEach(talk => store!.dispatch(memory.talkPut({ project: id, talk })))
     return id
   })

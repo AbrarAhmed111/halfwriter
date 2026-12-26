@@ -1,10 +1,11 @@
 import {
-  contextFor, decided, firstWords, labelled, lastWords, list, PASSAGES, words,
+  BOOKS, contextFor, decided, firstWords, labelled, lastWords, list, PASSAGES, words,
 } from '@/components/write/context'
 import { chaptersOf, countWords, locate, toParagraphs, toPlain } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { aimOf } from './ask'
 import { namedIn, profile, remember, type Chunk, type ChunkKind } from './chunks'
+import type { Related } from './earlier'
 import { isAhead, isHidden, warning } from './guard'
 import { findWords, overlap, ready } from './search'
 
@@ -68,6 +69,8 @@ interface Depth {
   future: 'out' | 'warn' | 'open'
   /** Pieces to look up. */
   found: number
+  /** Pieces to look up in the books this one belongs with. */
+  books?: number
   /** Summaries of the chapters before: none, the last few, or all of them. */
   before: 0 | 3 | 'all'
   kinds: ChunkKind[]
@@ -90,9 +93,9 @@ const depths: Record<JobId, Depth> = {
   emotion: { ...edit, cast: 'full', found: 4 },
   dialogue: { ...edit, cast: 'full', found: 6, before: 3 },
   lines: { around: 2000, cast: 'full', future: 'warn', found: 5, before: 'all', kinds: [...PROSE, 'question'] },
-  chat: { around: 900, cast: 'full', future: 'open', found: 14, before: 'all', kinds: ALL },
-  plan: { around: 0, cast: 'short', future: 'open', found: 22, before: 'all', kinds: [...ALL, 'talk'] },
-  check: { around: 300, cast: 'full', future: 'open', found: 16, before: 'all', kinds: ALL },
+  chat: { around: 900, cast: 'full', future: 'open', found: 14, books: 6, before: 'all', kinds: ALL },
+  plan: { around: 0, cast: 'short', future: 'open', found: 22, books: 8, before: 'all', kinds: [...ALL, 'talk'] },
+  check: { around: 300, cast: 'full', future: 'open', found: 16, books: 6, before: 'all', kinds: ALL },
 }
 
 /** Looking something up may never hold the writer up for longer than this. */
@@ -102,6 +105,12 @@ const WORTH = 0.3
 const HERE = '[…the passage goes here…]'
 
 const places = { by_words: 'It uses the same words', by_meaning: 'It is about the same thing', by_people: 'The same people are in it', by_links: 'It is tied to someone here' } as const
+
+/** Where this book stands, said even when the other one is gone. */
+const standing = ({ follows }: Project) =>
+  !follows ? '' : follows.way === 'after'
+    ? `\nIt comes after “${follows.title}”. What happened there has happened.`
+    : `\nIt comes before “${follows.title}”. Nothing that happens there has happened yet.`
 
 /** The part of a scene around a passage. The passage itself is sent once, not twice. */
 function surroundings(scene: string, passage: string, around: number) {
@@ -189,6 +198,43 @@ function rank(project: Project, need: Need, depth: Depth, people: string[], aim:
   return kept
 }
 
+/** The same for a related book, which only has its words and its people to go by. */
+function rankBook({ book }: Related, project: Project, need: Need, depth: Depth, people: string[]): Ranked[] {
+  const kinds = new Set(depth.kinds)
+  const open = remember(book).chunks.filter(c => kinds.has(c.kind) && (c.status === 'written' || c.status === 'canon'))
+  const theirs = new Set(project.entities.filter(e => people.includes(e.id))
+    .flatMap(e => (e.from ?? []).filter(l => l.book === book.id).map(l => l.id)))
+  const scores = new Map<Chunk, number>()
+  const vote = (chunk: Chunk, place: number, weight: number) => scores.set(chunk, (scores.get(chunk) ?? 0) + weight / (50 + place))
+  findWords(open, need.text).forEach(({ chunk }, i) => vote(chunk, i + 1, 1))
+  open.map(chunk => ({ chunk, n: chunk.who.filter(w => theirs.has(w)).length }))
+    .filter(m => m.n > 0).sort((a, b) => b.n - a.n).slice(0, 60)
+    .forEach(({ chunk }, i) => vote(chunk, i + 1, 0.7))
+  const ranked = [...scores].sort(([a, x], [b, y]) => y - x || (a.id < b.id ? -1 : 1))
+  const top = ranked[0]?.[1] || 1
+  const kept: Ranked[] = []
+  for (const [chunk, score] of ranked) {
+    if (kept.length >= depth.books!) break
+    if (kept.some(k => k.chunk.kind === chunk.kind && overlap(k.chunk, chunk) > 0.8)) continue
+    kept.push({ chunk, score: score / top, why: `From “${book.title}”` })
+  }
+  return kept.filter(k => k.score >= WORTH)
+}
+
+/** No label: an answer can only point at the book that is open. */
+function bookHeading({ book, way }: Related, c: Chunk) {
+  const where = [`“${book.title}”`, c.chapter && `chapter ${c.chapter}`, c.title && `“${c.title}”`].filter(Boolean).join(', ')
+  return `From ${way === 'after' ? 'an earlier book' : 'a book set later'}, ${where}`
+}
+
+const numbers = new WeakMap<Project, number>()
+let count = 0
+/** A number for each version of a book. Store objects never mutate, so another object is another version. */
+const versionOf = (book: Project) => {
+  if (!numbers.has(book)) numbers.set(book, ++count)
+  return numbers.get(book)
+}
+
 const ordered = (chunk: Chunk) => chunk.chapter ?? 0
 
 /** What a found piece is called when it is sent. The label lets an answer say what it rests on. */
@@ -216,19 +262,19 @@ const answers = new WeakMap<Project, Map<string, Promise<Gathered>>>()
  * Finds what the story knows that matters to this piece of work. Asking the same thing about an unchanged story
  * costs nothing the second time.
  */
-export function gather(project: Project, need: Need, search?: Search, talks: Chunk[] = []): Promise<Gathered> {
-  const key = JSON.stringify([need, Boolean(search), talks.length, talks[talks.length - 1]?.id])
+export function gather(project: Project, need: Need, search?: Search, talks: Chunk[] = [], books: Related[] = []): Promise<Gathered> {
+  const key = JSON.stringify([need, Boolean(search), talks.length, talks[talks.length - 1]?.id, books.map(b => [versionOf(b.book), b.way])])
   const kept = answers.get(project) ?? new Map<string, Promise<Gathered>>()
   answers.set(project, kept)
   let answer = kept.get(key)
   if (!answer) {
     if (kept.size > 20) kept.clear()
-    kept.set(key, (answer = collect(project, need, search, talks)))
+    kept.set(key, (answer = collect(project, need, search, talks, books)))
   }
   return answer
 }
 
-async function collect(project: Project, need: Need, search: Search | undefined, talks: Chunk[]): Promise<Gathered> {
+async function collect(project: Project, need: Need, search: Search | undefined, talks: Chunk[], related: Related[]): Promise<Gathered> {
   const depth = depths[need.job]
   const at = locate(project, need.scene)
   await ready(project)
@@ -236,6 +282,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   const pieces: Piece[] = []
   const why: Record<string, string> = {}
   const { off } = need
+  const books = off.includes(BOOKS) ? [] : related
   const add = (piece: Piece, reason = '') => {
     if (!piece.text.trim() || off.includes(piece.id)) return
     pieces.push(piece)
@@ -264,7 +311,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   /* What holds for the whole story. The same for every request, so it goes first and gets reused. */
   add({
     id: 'title', name: 'The book', tier: 'story', score: 1, must: true,
-    text: `${project.title}${project.genre ? ` (${project.genre})` : ''}`,
+    text: `${project.title}${project.genre ? ` (${project.genre})` : ''}${standing(project)}`,
   })
   from('style', { tier: 'story', score: 1, must: true })
   from('rules', { tier: 'story', score: 1, must: true })
@@ -277,6 +324,24 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       const best = findWords(memory.chunks.filter(c => c.kind === 'decision'), `${need.text} ${passage}`, 8).map(f => f.chunk.source)
       const some = settled.filter((d, i) => i < 4 || best.includes(d.id))
       from('decisions', { tier: 'found', score: 0.95, must: true }, list(some.map(decided)))
+    }
+  }
+
+  /* The books it belongs with. Their people come with the people below. */
+  if (depth.cast !== 'names') {
+    const here = new Set(project.entities.map(e => e.name.toLowerCase()))
+    for (const { book, way } of books) {
+      const rules = book.entities.filter(e => e.kind === 'lore' && !here.has(e.name.toLowerCase()))
+      add({
+        id: `rules:${book.id}`, name: `Rules of this world, from “${book.title}”`, tier: 'story', score: 0.5,
+        text: list(rules.map(e => `${e.name}: ${profile(e, true) || e.name}`)),
+      }, 'It is the same world')
+      if (!depth.before || (way === 'before' && editing)) continue
+      const sums = chaptersOf(book).map((c, i) => c.summary && `Chapter ${i + 1}: ${c.summary}`)
+      add({
+        id: `summaries:${book.id}`, name: way === 'after' ? `What happened before this book, in “${book.title}”` : `What happens after this book, in “${book.title}”`,
+        tier: 'story', score: 0.6, text: list(sums), ...(sums.length > 6 && { brief: list(sums.slice(-5)).slice(0, 4_000) }),
+      }, 'So the books fit together')
     }
   }
 
@@ -390,5 +455,17 @@ async function collect(project: Project, need: Need, search: Search | undefined,
           ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
         }, why))
   }
+  if (depth.books && !off.includes(PASSAGES))
+    for (const one of books) {
+      await ready(one.book)
+      rankBook(one, project, need, depth, people)
+        .filter(({ chunk: c }) => !(c.kind === 'summary' && pieces.some(p => p.id === `summaries:${one.book.id}`)))
+        .sort((a, b) => ordered(a.chunk) - ordered(b.chunk))
+        .forEach(({ chunk: c, score, why }) =>
+          add({
+            id: `${one.book.id}/${c.id}`.slice(0, 200), name: bookHeading(one, c).slice(0, 400), tier: 'found', score: score * 0.75, text: c.body,
+            ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
+          }, why))
+    }
   return { pieces: pieces.slice(0, 300), whole: memory.letters, why }
 }

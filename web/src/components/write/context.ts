@@ -13,6 +13,8 @@ export interface Piece {
 
 /** The writer can turn this off too, but it depends on the question, so it has no text yet. */
 export const PASSAGES = 'passages'
+/** The same goes for the book this one belongs with. */
+export const BOOKS = 'books'
 
 export const words = (text: string) => text.split(/(?<=\s)(?=\S)/)
 export const lastWords = (text: string, n: number) => (n > 0 ? words(text).slice(-n).join('') : '')
@@ -187,6 +189,14 @@ export function contextFor(
     detail: 'Looked up each time, to fit what you’re doing',
     text: '',
   })
+  if (project.follows)
+    pieces.push({
+      id: BOOKS,
+      group: 'Story so far',
+      name: project.follows.title,
+      detail: project.follows.way === 'after' ? 'The book before this one' : 'The book after this one. It won’t give this away',
+      text: '',
+    })
 
   const room = Math.max(0, reach - countWords(plain))
   const earlier = chapter.scenes.slice(0, sceneNo - 1)

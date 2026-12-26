@@ -6,6 +6,7 @@ import { Logo } from '@/components/shell/logo'
 import { Milestones } from '@/components/shell/milestones'
 import { useWarm } from '@/components/shell/nav'
 import { Sidebar } from '@/components/shell/sidebar'
+import { Carries } from '@/components/story/connect'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Empty } from '@/components/ui/bits'
 import { seedProjects } from '@/data'
@@ -86,6 +87,7 @@ export function StoryShell({ children }: { children: ReactNode }) {
         Skip to the page
       </button>
       <Milestones key={project.id} project={project} />
+      {project.follows && <Carries key={`${project.id}-books`} id={project.id} follows={project.follows} />}
       {!focus && <Sidebar project={project} />}
       <div className={cn('min-w-0 flex-1', !focus && 'lg:py-2 lg:pr-2')}>
         <div

@@ -2,7 +2,9 @@
 
 import { Plus } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
+import { useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
+import { Connect, standingOf } from '@/components/story/connect'
 import { Entry } from '@/components/story/entry'
 import { Noticed } from '@/components/story/noticed'
 import { StoryPage } from '@/components/story/story-page'
@@ -25,6 +27,7 @@ const world: { kind: EntityKind; many: string; one: string }[] = [
 export default function PeopleAndWorldPage() {
   const project = useProject()!
   const app = useApp()
+  const [connecting, setConnecting] = useState(false)
   const router = useRouter()
   const params = useSearchParams()
   const base = `/projects/${project.id}/bible`
@@ -119,6 +122,15 @@ export default function PeopleAndWorldPage() {
       }
     >
       <Noticed project={project} />
+      {project.follows && (
+        <p className="mb-6 text-ink-2">
+          {standingOf(project.follows)}. People from there join when you mention them.{' '}
+          <button type="button" onClick={() => setConnecting(true)} className="font-semibold text-pencil hover:underline">
+            Change
+          </button>
+        </p>
+      )}
+      <Connect project={connecting ? project : null} onClose={() => setConnecting(false)} />
       <List list={people} onOpen={open} />
       {!people.length && (
         <Empty title="Nobody here yet">
@@ -151,7 +163,7 @@ const List = ({
               {e.name}
             </span>
             <span className="block truncate text-ink-2">
-              {e.role || 'Tap to describe'}
+              {e.role || (e.from ? e.from[0].role || `From “${e.from[0].title}”` : 'Tap to describe')}
             </span>
           </span>
         </button>

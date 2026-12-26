@@ -4,11 +4,13 @@ import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from '@/components/shell/nav'
 import { useState } from 'react'
+import { BookPick } from '@/components/story/connect'
 import { Segmented } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
 import { useApp, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import type { Follows } from '@/utils/types'
 
 const genres = [
   'Fantasy',
@@ -29,7 +31,7 @@ export function useNewStory() {
   const app = useApp()
   const router = useRouter()
   const projects = useStore(s => s.library.projects)
-  return (story: { title: string; genre: string; target: number; firstLine?: string }) => {
+  return (story: { title: string; genre: string; target: number; firstLine?: string; follows?: Follows }) => {
     const title = story.title.trim() || 'Untitled story'
     const slug =
       title
@@ -38,7 +40,7 @@ export function useNewStory() {
         .replace(/^-|-$/g, '') || 'untitled'
     let id = slug
     for (let n = 2; projects[id]; n++) id = `${slug}-${n}`
-    app(library.projectAdded({ id, title, genre: story.genre, target: story.target }))
+    app(library.projectAdded({ id, title, genre: story.genre, target: story.target, follows: story.follows }))
     if (story.firstLine) {
       const text = story.firstLine
         .replace(/&/g, '&amp;')
@@ -55,11 +57,14 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
   const create = useNewStory()
   const [genre, setGenre] = useState('')
   const [title, setTitle] = useState('')
+  const books = Object.values(useStore(s => s.library.projects)).sort((a, b) => b.editedAt - a.editedAt)
+  const [follows, setFollows] = useState<Follows>()
   const [length, setLength] = useState<keyof typeof lengths>('book')
   const close = () => {
     onClose()
     setGenre('')
     setTitle('')
+    setFollows(undefined)
   }
 
   return (
@@ -93,7 +98,7 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
         <form
           onSubmit={e => {
             e.preventDefault()
-            create({ title, genre, target: lengths[length] })
+            create({ title, genre, target: lengths[length], follows })
             close()
           }}
         >
@@ -116,6 +121,11 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
               { id: 'book', label: 'Whole book' },
             ]}
           />
+          {books.length > 0 && (
+            <div className="mt-6">
+              <BookPick label="Does it continue one of your books?" books={books} value={follows} onChange={setFollows} />
+            </div>
+          )}
           <div className="mt-8 flex items-center justify-between">
             <Button look="quiet" onClick={() => setGenre('')} className="-ml-3">
               <ArrowLeft className="h-[18px] w-[18px]" /> Back

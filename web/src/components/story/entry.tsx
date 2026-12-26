@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Check, Ellipsis, Lock, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Ellipsis, Lock, Trash2, Unlink, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -16,6 +16,7 @@ import type { Entity, Project, Relationship } from '@/utils/types'
 import { ChapterStrip } from './chapter-strip'
 import { Chips, Editable } from './editable'
 import { Facts } from './facts'
+import { Layers, MatchByHand } from './layers'
 import { AddLine } from './parts'
 import { StateTrackChart } from './state-track'
 
@@ -92,6 +93,20 @@ export function Entry({
           <Menu
             label="Options"
             items={[
+              ...(entity.from
+                ? [
+                    {
+                      label: person ? `Not the ${first} of the other book` : 'Not the one of the other book',
+                      icon: <Unlink />,
+                      onSelect: () => {
+                        app(library.entityParted({ project: project.id, id: entity.id }))
+                        notify('They are two different ones now', () =>
+                          app(library.entityPut({ project: project.id, entity })),
+                        )
+                      },
+                    },
+                  ]
+                : []),
               {
                 label: 'Delete',
                 icon: <Trash2 />,
@@ -134,7 +149,11 @@ export function Entry({
             <Editable
               label={person ? 'Who they are' : 'What it is'}
               placeholder={
-                person ? 'Who are they in the story?' : 'What is it?'
+                entity.from
+                  ? 'What’s different in this book?'
+                  : person
+                    ? 'Who are they in the story?'
+                    : 'What is it?'
               }
               value={entity.role}
               onSave={role => set({ role })}
@@ -144,7 +163,7 @@ export function Entry({
         </header>
         <Editable
           label="Description"
-          placeholder="Describe them in a sentence or two"
+          placeholder={entity.from ? 'What’s new about them in this book?' : 'Describe them in a sentence or two'}
           value={entity.summary}
           onSave={summary => set({ summary })}
           className="mt-5 text-lg"
@@ -157,6 +176,8 @@ export function Entry({
             add={person ? 'Add a trait' : 'Add a detail'}
           />
         </div>
+        <Layers entity={entity} />
+        <MatchByHand project={project} entity={entity} />
 
         {tabs.length > 1 && (
           <div className="no-scroll -mx-5 mt-8 overflow-x-auto px-5 py-1 sm:mx-0 sm:px-0">

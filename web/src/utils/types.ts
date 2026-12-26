@@ -45,6 +45,40 @@ export interface Relationship {
   since: string
 }
 
+/** Whether a book's story comes after or before that of another book. */
+export type Way = 'after' | 'before'
+
+/** The book this one belongs with. */
+export interface Follows {
+  book: string
+  /** Kept, so the link still has a name when that book is deleted. */
+  title: string
+  way: Way
+  /** Entries of other books, as “book/entry”, that only share a name with someone here. */
+  apart?: string[]
+}
+
+/** What another book says about someone. A copy, so it outlives that book. */
+export interface Layer {
+  book: string
+  title: string
+  /** Where this book stands to that one. */
+  way: Way
+  /** The entry in that book. */
+  id: string
+  name: string
+  aliases: string[]
+  role: string
+  summary: string
+  traits: string[]
+  past?: string
+  wants?: string
+  speech?: string
+  bonds: string[]
+  /** What happened to them there, and what is true of them. */
+  known: string[]
+}
+
 export interface Entity {
   id: string
   kind: EntityKind
@@ -68,6 +102,8 @@ export interface Entity {
   unaware?: string[]
   arc?: { stage: string; chapter: number; text: string }[]
   relationships?: Relationship[]
+  /** The same one in other books, nearest book first. */
+  from?: Layer[]
   /** The AI that noticed it, when one did. */
   ai?: Made
 }
@@ -251,6 +287,8 @@ export interface Project {
   /** Older stories have none of these two. */
   overview?: Overview
   plans?: Plan[]
+  /** Set when it is a sequel or a prequel. */
+  follows?: Follows
 }
 
 export interface Answer {

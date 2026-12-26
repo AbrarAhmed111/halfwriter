@@ -21,10 +21,12 @@ export async function bring(project: Project, need: Omit<Need, 'off'>): Promise<
   const state = store.getState()
   const talks = need.job === 'plan' ? (state.memory.talks[project.id] ?? []) : []
   const { rememberTalk } = await import('./chunks')
+  const { relatedBooks } = await import('./earlier')
   return gather(
     project,
     { ...need, off: state.desk.prefs.contextOff },
     searchIn(project),
     talks.flatMap(t => rememberTalk(t, project.entities)),
+    relatedBooks(project, state.library.projects),
   )
 }

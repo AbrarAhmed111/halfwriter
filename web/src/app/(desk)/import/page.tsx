@@ -4,6 +4,7 @@ import { FileUp, LoaderCircle } from 'lucide-react'
 import { useRouter } from '@/components/shell/nav'
 import { useEffect, useRef, useState } from 'react'
 import { DeskBar } from '@/components/shell/desk-bar'
+import { BookPick, followsOf, SameWorld } from '@/components/story/connect'
 import { Cover } from '@/components/story/cover'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -26,7 +27,8 @@ import type { Made } from '@/utils/ais'
 import { learn, type Find } from '@/utils/learn'
 import { readStory } from '@/utils/reading'
 import { cn, num } from '@/utils/text'
-import type { EntityKind } from '@/utils/types'
+import type { Guess } from '@/memory/earlier'
+import type { EntityKind, Follows } from '@/utils/types'
 import { WriterError } from '@/utils/writer'
 
 const plural = (n: number, one: string, many = `${one}s`) =>
@@ -65,6 +67,18 @@ export default function ImportPage() {
   const stop = useRef<AbortController>()
   /** Set once the story is open. What the AI still finds goes there. */
   const opened = useRef<{ project: string; dropped: string[] } | null>(null)
+  // Whether it belongs with one of the writer's other books. Undefined until they say.
+  const [link, setLink] = useState<Follows | null>()
+  const [guess, setGuess] = useState<Guess>()
+  const books = Object.values(projects).sort((a, b) => b.editedAt - a.editedAt)
+  const { title, entities } = found ?? {}
+  useEffect(() => {
+    // Once answered, the question stays as it was.
+    if (!title || !entities || link !== undefined) return
+    let here = true
+    import('@/memory/earlier').then(({ guessBook }) => here && setGuess(guessBook(title, entities, projects)))
+    return () => void (here = false)
+  }, [title, entities, projects, link])
   const chapters = found?.parts.flatMap(p => p.chapters) ?? []
 
   const steps = found
@@ -145,6 +159,8 @@ export default function ImportPage() {
     setReader(undefined)
     setFile(name)
     setDropped([])
+    setLink(undefined)
+    setGuess(undefined)
     setFound(result)
     setStep(0)
     if (reads && !sample) void read(result)
@@ -181,7 +197,7 @@ export default function ImportPage() {
     }
   }
 
-  const create = () => {
+  const create = async () => {
     if (!found) return
     const slug =
       found.title
@@ -190,7 +206,14 @@ export default function ImportPage() {
         .replace(/^-|-$/g, '') || 'imported'
     let id = slug
     for (let n = 2; projects[id]; n++) id = `${slug}-${n}`
-    app(library.projectPut(toProject(found, id, dropped)))
+    let follows = link ?? undefined
+    const other = follows && projects[follows.book]
+    if (follows && other && dropped.length) {
+      // Whoever was unticked here shouldn't come back from there.
+      const { apartFrom } = await import('@/memory/earlier')
+      follows = { ...follows, apart: apartFrom(other, found.entities, dropped) }
+    }
+    app(library.projectPut({ ...toProject(found, id, dropped), ...(follows && { follows }) }))
     opened.current = { project: id, dropped }
     router.push(`/projects/${id}/write`)
   }
@@ -388,6 +411,26 @@ export default function ImportPage() {
                 {trouble && <p className="mt-3 text-ink-2">{trouble}</p>}
               </div>
             </div>
+
+            {guess ? (
+              <SameWorld
+                title={guess.book.title}
+                names={guess.names}
+                value={link === undefined ? undefined : link ? link.way : 'none'}
+                onChange={way => setLink(way === 'none' ? null : followsOf(guess.book, way))}
+              />
+            ) : (
+              books.length > 0 && (
+                <div className="mt-6">
+                  <BookPick
+                    label="Does it continue one of your books?"
+                    books={books}
+                    value={link ?? undefined}
+                    onChange={to => setLink(to ?? null)}
+                  />
+                </div>
+              )
+            )}
 
             {groups.map(({ kind, name, always }) => {
               const list = found.entities.filter(e => e.kind === kind)

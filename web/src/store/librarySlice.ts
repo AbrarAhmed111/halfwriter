@@ -9,6 +9,7 @@ import type {
   Entity,
   Fact,
   FactStatus,
+  Follows,
   Intent,
   IssueStatus,
   Plan,
@@ -42,6 +43,13 @@ const findChapter = (project: Project, id: string) => {
     if (index >= 0) return { part, index, chapter: part.chapters[index] }
   }
   return null
+}
+
+const layerKey = (l: { book: string; id: string }) => `${l.book}/${l.id}`
+
+/** Remembers that someone here is not the one another book tells about. */
+const part = (project: Project, { from }: Entity) => {
+  if (project.follows && from) project.follows.apart = [...new Set([...(project.follows.apart ?? []), ...from.map(layerKey)])]
 }
 
 const blankScene = (title: string): Scene => ({
@@ -84,10 +92,10 @@ const librarySlice = createSlice({
     },
     projectAdded(
       state,
-      action: PayloadAction<{ id: string; title: string; genre: string; target: number }>,
+      action: PayloadAction<{ id: string; title: string; genre: string; target: number; follows?: Follows }>,
     ) {
-      const { id, title, genre, target } = action.payload
-      state.projects[id] = { ...emptyProject(id, title, genre), target }
+      const { id, title, genre, target, follows } = action.payload
+      state.projects[id] = { ...emptyProject(id, title, genre), target, ...(follows && { follows }) }
     },
     projectPut(state, action: PayloadAction<Project>) {
       state.projects[action.payload.id] = action.payload
@@ -96,6 +104,36 @@ const librarySlice = createSlice({
     learned(state, { payload }: In<{ finds: Find[]; dropped: string[]; ai?: Made }>) {
       const project = state.projects[payload.project]
       if (project) learn(project, payload.finds, { dropped: payload.dropped, mine: true, ai: payload.ai })
+    },
+    /** Connects a book to another one, or to none. What other books say comes and goes with it. */
+    linked(state, { payload }: In<{ follows?: Follows }>) {
+      const project = state.projects[payload.project]
+      const { follows } = payload
+      const same = follows && project.follows?.book === follows.book
+      if (follows) project.follows = follows
+      else delete project.follows
+      for (const e of project.entities) {
+        if (!same) delete e.from
+        // Brought up to date from the other book next, unless it is gone.
+        else e.from?.forEach((l, i) => (l.way = i && follows.way === 'after' ? l.way : follows.way))
+      }
+    },
+    /** People, places and things of other books that turned up in this one. See memory/earlier.ts. */
+    carried(state, { payload }: In<{ entities: Entity[]; seen: Record<string, string[]> }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      project.entities = payload.entities
+      for (const [id, who] of Object.entries(payload.seen)) {
+        const scene = findScene(project, id)?.scene
+        if (scene) scene.who = [...new Set([...scene.who, ...who])]
+      }
+    },
+    /** They only share a name with someone in the other book. */
+    entityParted(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      const entity = project.entities.find(e => e.id === payload.id)
+      if (entity) part(project, entity)
+      delete entity?.from
     },
     projectRemoved(state, action: PayloadAction<string>) {
       delete state.projects[action.payload]
@@ -211,10 +249,16 @@ const librarySlice = createSlice({
       const index = entities.findIndex(e => e.id === payload.entity.id)
       if (index >= 0) entities[index] = payload.entity
       else entities.push(payload.entity)
+      const { follows } = state.projects[payload.project]
+      const same = payload.entity.from?.map(layerKey)
+      if (follows?.apart && same) follows.apart = follows.apart.filter(k => !same.includes(k))
     },
 
     entityRemoved(state, { payload }: In<{ id: string }>) {
       const project = state.projects[payload.project]
+      const entity = project.entities.find(e => e.id === payload.id)
+      // Or they would be back at the next mention.
+      if (entity) part(project, entity)
       project.entities = project.entities.filter(e => e.id !== payload.id)
     },
 

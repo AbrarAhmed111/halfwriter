@@ -48,7 +48,11 @@ const list = (value: unknown, max = 8) =>
         .slice(0, max)
     : []
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const namesOf = (e: Pick<Entity, 'name' | 'aliases'>) => [e.name, ...e.aliases]
+const namesOf = (e: Pick<Entity, 'name' | 'aliases' | 'from'>) => [
+  e.name,
+  ...e.aliases,
+  ...(e.from ?? []).flatMap(l => [l.name, ...l.aliases]),
+]
 
 const chaptersIn = (draft: Draft) =>
   draft.parts.flatMap(p => p.chapters).filter(c => !c.archived)

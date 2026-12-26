@@ -89,6 +89,24 @@ No prompt can promise that a model obeys. So `guard.ts` also reads every rewrite
 AI, and warns when it brings in someone the passage didn't have or uses the words of a hidden secret. It compares words,
 so a hint in entirely different words can get past it. The original stays on the page until the author accepts.
 
+## Sequels and prequels
+
+A story can be connected to another one it comes after or before (`Project.follows`). HalfWriter asks when a file is
+brought in, and names the people both books share. It asks for a new story too, and "Part of a series" in a story's menu
+changes it later.
+
+- **People come along when they are mentioned**, and so do places and things. `earlier.ts` looks for their names each
+  time writing pauses, without an AI. Each keeps a copy of what the other book says (`Entity.from`), apart from what is
+  new here. The copy follows the other book and stays when that book is deleted. The other book is never changed.
+- **In a sequel**, what happened before is known. Its chapter summaries and world rules are sent when the work looks
+  that far. Its pages are looked up only for talking, planning and checking, by words and by people.
+- **In a prequel**, only traits, way of talking and past are sent as known. The rest becomes secrets that are never
+  told, so the warnings and the check after a rewrite cover them.
+- **A series** reaches back through every book. When the order of two books can't be known, the other one counts as
+  still to come.
+
+Pages of other books are not searched by meaning, and an answer names the book instead of linking to the page.
+
 ## Planning conversations
 
 The Talk page saves every conversation with the story. Its answers can suggest notes: an event, a secret, a decision, a

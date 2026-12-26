@@ -60,7 +60,7 @@ export const noteLine = ({ kind, status, text, who, chapter, reveal, knows, why 
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 export const findEntity = (project: Project, name: string): Entity | undefined =>
-  project.entities.find(e => [e.name, ...e.aliases].some(n => same(n, name))) ??
+  project.entities.find(e => [e.name, ...e.aliases, ...(e.from ?? []).flatMap(l => [l.name, ...l.aliases])].some(n => same(n, name))) ??
   project.entities.find(e => e.kind === 'character' && e.name.split(' ').some(part => same(part, name)))
 
 export const today = () => new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })

@@ -1,12 +1,13 @@
 'use client'
 
 import { m } from 'framer-motion'
-import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Ellipsis, Library, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { BringStories } from '@/components/story/bring-stories'
+import { Connect, standingOf } from '@/components/story/connect'
 import { Cover } from '@/components/story/cover'
 import { NewStory, useNewStory } from '@/components/story/new-story'
 import { Progress } from '@/components/ui/bits'
@@ -30,6 +31,7 @@ export default function StoriesPage() {
   const create = useNewStory()
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<Project | null>(null)
+  const [connecting, setConnecting] = useState<Project | null>(null)
   const list = Object.values(projects).sort((a, b) => b.editedAt - a.editedAt)
   const [latest, ...rest] = list
 
@@ -55,7 +57,7 @@ export default function StoriesPage() {
         {user && <SaveKeys className="mt-8 rounded-2xl bg-paper p-5 shadow-sheet sm:px-8" />}
 
         {latest ? (
-          <Latest project={latest} onRename={setRenaming} />
+          <Latest project={latest} onRename={setRenaming} onConnect={setConnecting} />
         ) : (
           <section className="mt-8 rounded-2xl bg-paper p-8 shadow-sheet sm:p-12">
             <p className="max-w-lg text-lg text-ink-2">
@@ -111,10 +113,11 @@ export default function StoriesPage() {
                         {p.title}
                       </Link>
                       {p.author && <p className="truncate text-sm text-ink-2">{p.author}</p>}
+                      {p.follows && <p className="truncate text-sm text-ink-2">{standingOf(p.follows)}</p>}
                       <p className="tnum text-sm text-ink-3">{num(projectWords(p))} words</p>
                     </div>
                     <div className="relative z-10 -mr-2 -mt-1.5">
-                      <StoryMenu project={p} onRename={setRenaming} />
+                      <StoryMenu project={p} onRename={setRenaming} onConnect={setConnecting} />
                     </div>
                   </div>
                 </li>
@@ -127,12 +130,19 @@ export default function StoriesPage() {
 
       <NewStory open={creating} onClose={() => setCreating(false)} />
       <Rename project={renaming} onClose={() => setRenaming(null)} />
+      <Connect project={connecting} onClose={() => setConnecting(null)} />
     </div>
   )
 }
 
+interface MenuProps {
+  project: Project
+  onRename: (p: Project) => void
+  onConnect: (p: Project) => void
+}
+
 /** The story you left open, with the last thing you wrote. */
-function Latest({ project, onRename }: { project: Project; onRename: (p: Project) => void }) {
+function Latest({ project, onRename, onConnect }: MenuProps) {
   const { font } = usePrefs()
   const place = locate(project, project.current)
   const lines = place ? ending(toParagraphs(place.scene.html)) : []
@@ -145,12 +155,13 @@ function Latest({ project, onRename }: { project: Project; onRename: (p: Project
           <div className="min-w-0">
             <h2 className="text-2xl font-bold tracking-tight">{project.title}</h2>
             {project.author && <p className="mt-1 text-ink-2">by {project.author}</p>}
+            {project.follows && <p className="mt-1 text-ink-2">{standingOf(project.follows)}</p>}
             <p className="tnum mt-1 text-ink-3">
               Chapter {place?.chapterNo ?? 1}, {ago(project.editedAt)}
             </p>
           </div>
           <div className="-mr-2 -mt-1">
-            <StoryMenu project={project} onRename={onRename} />
+            <StoryMenu project={project} onRename={onRename} onConnect={onConnect} />
           </div>
         </div>
         {lines.length ? (
@@ -190,13 +201,14 @@ function Latest({ project, onRename }: { project: Project; onRename: (p: Project
   )
 }
 
-function StoryMenu({ project, onRename }: { project: Project; onRename: (p: Project) => void }) {
+function StoryMenu({ project, onRename, onConnect }: MenuProps) {
   const app = useApp()
   return (
     <Menu
       label={`Options for ${project.title}`}
       items={[
         { label: 'Rename', icon: <Pencil />, onSelect: () => onRename(project) },
+        { label: 'Part of a series', icon: <Library />, onSelect: () => onConnect(project) },
         'divider',
         {
           label: 'Delete',
