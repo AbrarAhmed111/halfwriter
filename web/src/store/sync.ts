@@ -74,7 +74,11 @@ export function createSync({ cloud, shelf, stories, receive, busy, keep, done, c
   /** Each story as the account has it. Store objects never mutate, so `!==` means edited. */
   const clean: Stories = {}
   for (const [id, story] of Object.entries(shelf?.projects ?? {}))
-    if (!shelf!.dirty.includes(id)) clean[id] = story
+    if (!shelf!.dirty.includes(id)) {
+      clean[id] = story
+      // A tab with an older app took it without its versions, see lib/versions.ts. Asking again brings them.
+      if ('versions' in story) delete revs[id]
+    }
 
   let running: Promise<boolean> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined

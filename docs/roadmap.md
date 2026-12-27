@@ -2,7 +2,7 @@
 
 Written 27 December 2026, from the code at `cabbdfa`. The assessment describes the app as it was then.
 
-**Built since:** all phases, apart from moving old versions to their own table. From Phase 0, the version before each AI change, formatting that survives, and clear refusals
+**Built since:** all phases. Old versions are in `story_versions`, and each is sent once. From Phase 0, the version before each AI change, formatting that survives, and clear refusals
 when a text or the author's rules don't fit; one saved, honest chat (Phase 1); Phases 2 to 4. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
 A talk with a character isn't saved, and what they are sent from the pages can't tell being there from being spoken of.
 There is no separate pass over the joins between
@@ -286,8 +286,8 @@ good, leave it".
    a conversation, smaller for local AIs. Each part gets the same chapter summary, style notes and names, plus the end
    of the part before it as edited. A last pass looks only at the joins, and at repetition across parts.
 8. **Formatting?** With the safe text format. Untouched paragraphs are never rewritten, so they can't lose anything.
-9. **Storing results and history?** Sessions in `story_edits`. Versions should move out of the story into a
-   `story_versions` table: they have no limit now, and every sync sends all of them.
+9. **Storing results and history?** Sessions in `story_edits`. Versions are in `story_versions`. The story only lists them, and moves
+   older ones there when it is next saved. The copy in the browser still holds all of them.
 10. **Failures?** The manuscript isn't touched until the author accepts. Finished parts are saved, the rest can resume,
     and accepting is one step that either happens fully or not at all.
 

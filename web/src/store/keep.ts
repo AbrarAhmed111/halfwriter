@@ -267,7 +267,7 @@ function account(next: string, mine: Box<Project>, said: Box<Talk>) {
   store!.dispatch(library.restored({ projects: kept.projects }))
   const theirs = (talks = openTalks(store!, next, talkCloud(next), said))
   const here = createSync({
-    cloud: cloudFor(next),
+    cloud: cloudFor(next, id => stories()[id]?.snapshots),
     shelf: kept,
     stories,
     receive: change => store!.dispatch(library.received(change)),
