@@ -24,11 +24,14 @@ export function StoryPage({
   project,
   tab,
   actions,
+  dock,
   children,
 }: {
   project: Project
   tab: (typeof tabs)[number]['id']
   actions?: ReactNode
+  /** Stays at the bottom, like the box of a conversation. */
+  dock?: ReactNode
   children: ReactNode
 }) {
   // Large text can still push the last tabs off a phone. Bring the open one back.
@@ -50,6 +53,7 @@ export function StoryPage({
         </>
       }
       className="max-w-4xl"
+      dock={dock}
       tabs={
         <nav
           ref={list}

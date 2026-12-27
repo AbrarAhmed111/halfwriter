@@ -1,11 +1,12 @@
 'use client'
 
-import { ArrowDown, Check, Copy, Pencil, RotateCcw, Undo2, X } from 'lucide-react'
+import { Check, Copy, Pencil, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Button, LinkButton } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/tip'
+import { notifyOops } from '@/components/ui/toast'
 import { unlabelled } from '@/components/write/context'
 import { chapters, present } from '@/components/write/history'
 import { ask, canUndo, goOn, leftSomething, onPage, settleChange, settleNote, takeBack, type Where } from '@/memory/converse'
@@ -16,9 +17,11 @@ import { clip } from '@/utils/cowriter'
 import { cn } from '@/utils/text'
 import type { Message, Note, Project } from '@/utils/types'
 import { NoteCard } from './note-card'
+import { Prose } from './prose'
 import { Refs } from './refs'
-import { said, untagged } from './said'
+import { untagged } from './said'
 import { Source } from './source'
+import { Thinking } from './thinking'
 
 const PageChange = dynamic(() => import('@/components/write/page-change').then(m => m.PageChange))
 const Diff = dynamic(() => import('@/components/write/diff').then(m => m.Diff))
@@ -45,52 +48,6 @@ export function useConversation({ project, talk }: Where) {
   const messages = useMemo(() => (live ? kept.map(m => (m.id === live.message.id ? live.message : m)) : kept), [kept, live])
   return { messages, busy: Boolean(live), stage: live?.stage ?? '' }
 }
-
-/** Keeps the end in view while words come in, unless the author has scrolled up to read. */
-export function useEnd(moved: unknown, opened: unknown) {
-  const mark = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
-  const [away, setAway] = useState(false)
-  const jump = useCallback(() => {
-    follow.current = true
-    setAway(false)
-    // Some browsers answer with a promise, which an effect must not return.
-    void mark.current?.scrollIntoView({ block: 'nearest' })
-  }, [])
-  useEffect(() => {
-    const el = mark.current
-    if (!el) return
-    const watch = new IntersectionObserver(([seen]) => setAway(!seen.isIntersecting))
-    watch.observe(el)
-    // New words come faster than the observer tells, so the first move up has to count at once.
-    let top = 0
-    const moved = ({ target }: Event) => {
-      const box = target === document ? document.scrollingElement : (target as Element)
-      if (!box?.contains(el)) return
-      if (box.scrollHeight - box.scrollTop - box.clientHeight < 4) follow.current = true
-      else if (box.scrollTop < top) follow.current = false
-      top = box.scrollTop
-    }
-    document.addEventListener('scroll', moved, { capture: true, passive: true })
-    return () => {
-      watch.disconnect()
-      document.removeEventListener('scroll', moved, { capture: true })
-    }
-  }, [opened])
-  useLayoutEffect(() => {
-    if (follow.current) void mark.current?.scrollIntoView({ block: 'nearest' })
-  }, [moved])
-  useLayoutEffect(jump, [jump, opened])
-  /** Reaches a little above the end, so being nearly there counts. */
-  const end = <div ref={mark} aria-hidden className="pointer-events-none -mt-16 h-16" />
-  return { end, away, jump }
-}
-
-export const JumpDown = ({ onClick }: { onClick: () => void }) => (
-  <Button size="sm" onClick={onClick} className="fade-in shadow-pop">
-    <ArrowDown aria-hidden className="h-4 w-4" /> Latest
-  </Button>
-)
 
 /** What was said, with everything that can be done about it. Shared by the chat beside the page and the Talk page. */
 export function Conversation({ project, at, messages, busy, stage, scene }: {
@@ -237,13 +194,17 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
 
   return (
     <div className="mt-4 space-y-3">
-      <AiMark made={m.ai} named className="flex" />
-      {text.map((p, j) => (
-        <p key={j} className={cn('max-w-[68ch] break-words text-md', busy && !stage && j === text.length - 1 && 'pencil-caret')}>
-          {said(unlabelled(p))}
+      {!(busy && !text.length) && <AiMark made={m.ai} named className="flex h-5" />}
+      {m.failed ? (
+        <p className="flex max-w-[68ch] gap-2.5 text-md text-ink-2">
+          <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0 text-draft" />
+          <span className="min-w-0 break-words">{text.join(' ')}</span>
         </p>
-      ))}
-      {busy && stage && <p className="pencil-caret text-md text-ink-3">{stage}…</p>}
+      ) : (
+        text.length > 0 && <Prose text={text.map(unlabelled)} writing={busy && !stage} />
+      )}
+      {/* Without words and without a stage, all that came so far are changes. */}
+      {busy && (stage || !text.length) && <Thinking stage={stage || 'Working on the change'} bare={text.length > 0} />}
       {!busy && empty && <p className="text-md text-ink-3">{m.cut === 'lost' ? cuts.lost : 'Stopped before it could answer.'}</p>}
       {!busy && !empty && m.cut && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -281,8 +242,7 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
       )}
       {m.notes?.map(n => <NoteCard key={n.id} project={project} note={n} onSettle={note => act.note(m.id, note)} />)}
       {!busy && !unanswered && (
-        <div className="flex items-start gap-1">
-          <p className="tnum min-w-0 flex-1 pt-2 text-sm text-ink-3 coarse:pt-2.5">{m.read && readingLine(m.read)}</p>
+        <div className="-ml-2.5 flex items-start gap-0.5">
           {again && (
             <IconButton label="Answer again" onClick={() => act.again(again.text.join('\n'), again.id)} className="[&_svg]:h-4 [&_svg]:w-4">
               <RotateCcw />
@@ -296,13 +256,14 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
                   setCopied(true)
                   clearTimeout(timer.current)
                   timer.current = setTimeout(() => setCopied(false), 2_000)
-                }, () => {})
+                }, () => notifyOops('Your browser didn’t let me copy that'))
               }}
               className="[&_svg]:h-4 [&_svg]:w-4"
             >
               {copied ? <Check className="text-good" /> : <Copy />}
             </IconButton>
           )}
+          {m.read && <p className="tnum min-w-0 flex-1 pl-2 pt-2 text-sm text-ink-3 coarse:pt-2.5">{readingLine(m.read)}</p>}
         </div>
       )}
     </div>

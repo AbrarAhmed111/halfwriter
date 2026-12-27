@@ -47,6 +47,8 @@ export function Composer({
   onUnquote,
   box,
   rows = 1,
+  disabled,
+  most,
   className,
 }: {
   project: Project
@@ -61,6 +63,10 @@ export function Composer({
   onUnquote?: () => void
   box: RefObject<HTMLTextAreaElement>
   rows?: number
+  /** Nothing can be asked right now. What is typed stays. */
+  disabled?: boolean
+  /** The longest a question may be. */
+  most?: number
   className?: string
 }) {
   const [typed, setTyped] = useState<string | null>(null)
@@ -101,9 +107,15 @@ export function Composer({
     <form
       onSubmit={e => {
         e.preventDefault()
-        if (!busy) onSend()
+        if (!busy && !disabled) onSend()
       }}
-      className={cn('relative rounded-lg border border-line bg-raised p-1.5 transition-colors focus-within:border-pencil focus-within:ring-4 focus-within:ring-pencil/10', className)}
+      // The room around the words belongs to them.
+      onMouseDown={e => {
+        if ((e.target as Element).closest('button, textarea, [role=listbox]')) return
+        e.preventDefault()
+        box.current?.focus()
+      }}
+      className={cn('relative cursor-text rounded-lg border border-line bg-raised p-1.5 transition-colors focus-within:border-pencil focus-within:ring-4 focus-within:ring-pencil/10', className)}
     >
       {found.length > 0 && (
         <ul id={list} role="listbox" aria-label="People and chapters" className="absolute inset-x-0 bottom-full z-10 mb-2 rounded-lg border border-line bg-raised p-1.5 shadow-pop">
@@ -132,7 +144,7 @@ export function Composer({
             type="button"
             aria-label="Remove quoted text"
             onClick={onUnquote}
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink"
+            className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink coarse:h-9 coarse:w-9"
           >
             <X className="h-4 w-4" />
           </button>
@@ -142,6 +154,7 @@ export function Composer({
         <textarea
           ref={box}
           rows={rows}
+          maxLength={most}
           value={value}
           onChange={e => {
             onChange(e.target.value)
@@ -164,7 +177,7 @@ export function Composer({
               e.preventDefault()
             } else if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
-              if (!busy) onSend()
+              if (!busy && !disabled) onSend()
             }
           }}
           role="combobox"
@@ -177,15 +190,17 @@ export function Composer({
           className="no-scroll no-zoom h-10 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[0.55rem] placeholder:text-ink-3 focus:outline-none"
         />
         {busy ? (
-          <button type="button" aria-label="Stop" onClick={onStop} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-key text-key-ink">
+          <button key="stop" type="button" aria-label="Stop" title="Stop" onClick={onStop} className="pop-in grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-key text-key-ink transition-colors hover:bg-key/85">
             <Square className="h-3 w-3 fill-current" />
           </button>
         ) : (
           <button
+            key="ask"
             type="submit"
             aria-label="Ask"
-            disabled={!value.trim()}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-pencil text-pencil-ink transition-opacity disabled:opacity-30"
+            title="Ask"
+            disabled={disabled || !value.trim()}
+            className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-pencil text-pencil-ink transition-[opacity,background-color] hover:bg-pencil/90 disabled:cursor-default disabled:opacity-30"
           >
             <ArrowUp className="h-5 w-5" />
           </button>

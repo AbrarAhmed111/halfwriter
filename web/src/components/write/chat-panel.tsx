@@ -4,7 +4,10 @@ import { Ellipsis, Eraser, Eye } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AskSummaries } from '@/components/story/ask-summaries'
 import { Composer } from '@/components/story/composer'
-import { Conversation, JumpDown, useConversation, useEnd } from '@/components/story/conversation'
+import { Conversation, useConversation } from '@/components/story/conversation'
+import { Starters } from '@/components/story/starters'
+import { useDraft } from '@/components/story/useDraft'
+import { JumpDown, useEnd } from '@/components/story/useEnd'
 import { Dialog, Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { ask, CHAT, CHECK, onPage, stop, talkOf } from '@/memory/converse'
@@ -13,7 +16,7 @@ import { useApp, useStore } from '@/store/hooks'
 import { memory } from '@/store/memorySlice'
 import store from '@/store/store'
 import { suggestions } from '@/utils/cowriter'
-import { cn, projectWords, type Place } from '@/utils/text'
+import { projectWords, type Place } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { Reads } from './reads'
 import { SidePanel } from './side-panel'
@@ -36,7 +39,7 @@ export function ChatPanel({
   const { messages, busy, stage } = useConversation(at)
   const quoted = useStore(s => s.desk.quoted)
   const asked = useStore(s => s.desk.asked)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(project.id, CHAT)
   const [reads, setReads] = useState(false)
   // Other questions each time the panel opens, and after every answer.
   const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31))
@@ -130,6 +133,7 @@ export function ChatPanel({
     >
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 pt-2">
+          <div>
           {!messages.length && (
             <p className="mb-5 text-md text-ink-2">
               {projectWords(project)
@@ -139,18 +143,7 @@ export function ChatPanel({
           )}
           <Conversation project={project} at={at} messages={messages} busy={busy} stage={stage} scene={scene} />
           {!busy && ideas.length > 0 && (
-            <div className={cn('flex flex-col items-start gap-2', messages.length > 0 && 'mt-7')}>
-              {ideas.map(s => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => send(s)}
-                  className="rounded-lg bg-pencil-wash px-4 py-2.5 text-left font-medium text-pencil transition-colors hover:bg-pencil-line/60"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+            <Starters stacked ideas={ideas} onPick={send} className={messages.length ? 'mt-7' : undefined} />
           )}
           {!busy && (
             <div className="mt-7">
@@ -158,6 +151,7 @@ export function ChatPanel({
             </div>
           )}
           {end}
+          </div>
         </div>
 
         <div className="relative shrink-0 p-3">

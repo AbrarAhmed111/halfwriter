@@ -64,6 +64,7 @@ export function WriteHeader({
       type="button"
       aria-pressed={panel === id && !finding}
       aria-label={count ? `${label}, ${count} new` : label}
+      title={label}
       onClick={() => app(desk.prefsSet({ panel: panel === id && !finding ? null : id }))}
       className={cn(
         'flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10',
@@ -71,7 +72,7 @@ export function WriteHeader({
       )}
     >
       {icon}
-      <span className="max-sm:hidden">{label}</span>
+      <span className="max-sm:hidden [@container(max-width:29rem)]:hidden">{label}</span>
       {count > 0 && (
         <Bump
           value={count}
@@ -84,13 +85,15 @@ export function WriteHeader({
   )
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 px-3 sm:px-4">
+    <header className="h-14 shrink-0 px-3 sm:px-4">
+      {/* A panel beside the page takes its room from here, so what gives way goes by this width and not the screen’s. */}
+      <div className="flex h-full items-center gap-1 [container-type:inline-size]">
       <SidebarButton />
       <p className="tnum flex min-w-0 items-center gap-3 truncate pl-2 text-ink-3">
-        <span className="font-semibold text-ink">
+        <span className="shrink-0 font-semibold text-ink">
           Chapter {place.chapterNo}
         </span>
-        <span className="max-sm:hidden">
+        <span className="max-sm:hidden [@container(max-width:36rem)]:hidden">
           {num(chapterWords(place.chapter))} words
         </span>
         <span role="status" className="flex items-center gap-1 text-sm">
@@ -103,7 +106,7 @@ export function WriteHeader({
           ) : (
             <Tick className="text-good" />
           )}
-          <span className="max-sm:sr-only">
+          <span className="max-sm:sr-only [@container(max-width:29rem)]:sr-only">
             {failed ? 'Not saved' : saving ? 'Saving' : offline ? 'Saved on this device only' : 'Saved'}
           </span>
         </span>
@@ -180,6 +183,7 @@ export function WriteHeader({
           waiting,
         )}
         {side('chat', 'Chat', <MessageCircle className="h-[18px] w-[18px]" />)}
+      </div>
       </div>
 
       {look && <PageLook anchor={look} onClose={() => setLook(null)} />}

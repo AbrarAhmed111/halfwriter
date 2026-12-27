@@ -1,18 +1,24 @@
 'use client'
 
-import { Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Search, Trash2 } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
 import { AskSummaries } from '@/components/story/ask-summaries'
 import { Composer } from '@/components/story/composer'
-import { Conversation, JumpDown, useConversation, useEnd } from '@/components/story/conversation'
+import { Conversation, useConversation } from '@/components/story/conversation'
+import { Starters } from '@/components/story/starters'
 import { StoryPage } from '@/components/story/story-page'
+import { useDraft } from '@/components/story/useDraft'
+import { JumpDown, useEnd } from '@/components/story/useEnd'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/tip'
 import { notify } from '@/components/ui/toast'
-import { ask, stop } from '@/memory/converse'
+import { Caret } from '@/components/write/cowriter-bar'
+import { present } from '@/components/write/history'
+import { ask, stop, talkOf } from '@/memory/converse'
 import { useApp, useProject, useStore } from '@/store/hooks'
-import { memory } from '@/store/memorySlice'
+import { liveKey, memory } from '@/store/memorySlice'
 import { ago, uid } from '@/utils/text'
 import type { Talk } from '@/utils/types'
 
@@ -24,6 +30,11 @@ const starts = [
   'What could go wrong with my plan?',
 ]
 
+const counted = (talk: Talk) => {
+  const n = present(talk.messages).filter(m => m.from === 'you').length
+  return n > 0 && `${n} ${n === 1 ? 'question' : 'questions'}`
+}
+
 /** Conversations about where the story goes. They are kept, and searched when they matter again. */
 export default function TalkPage() {
   const project = useProject()!
@@ -32,14 +43,27 @@ export default function TalkPage() {
   const params = useSearchParams()
   const talks = useStore(s => s.memory.talks[project.id] ?? none)
   const [query, setQuery] = useState('')
-  const [text, setText] = useState('')
+  /** The writer asked for a new one, so its box takes the cursor. */
+  const [fresh, setFresh] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+  const live = useStore(s => s.memory.live)
   const open = params.get('open')
   const talk = talks.find(t => t.id === open)
+  const [text, setText] = useDraft(project.id, talk?.id ?? 'new')
   const base = `/projects/${project.id}/talk`
   const at = useMemo(() => ({ project: project.id, talk: open ?? '' }), [project.id, open])
   const { messages, busy, stage } = useConversation(at)
   const { end, away, jump } = useEnd(messages, talk?.id)
+
+  // Asking or opening a conversation puts the writer in its box, ready to go on.
+  const opened = talk?.id
+  useEffect(() => {
+    if (!opened && !fresh) return
+    setFresh(false)
+    if (!matchMedia('(pointer: coarse)').matches) field.current?.focus({ preventScroll: true })
+    // Only a change of conversation moves the cursor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened])
 
   const found = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -51,15 +75,17 @@ export default function TalkPage() {
     const id = talk?.id ?? uid('talk')
     ask({ project: project.id, talk: id }, question)
     if (!talk) router.push(`${base}?open=${id}`)
-    setText('')
     jump()
   }
 
   const remove = (gone: Talk) => {
-    stop({ project: project.id, talk: gone.id })
+    const where = { project: project.id, talk: gone.id }
+    stop(where)
+    // With what had come in of an answer that was on its way.
+    const whole = talkOf(where) ?? gone
     app(memory.talkRemoved({ project: project.id, id: gone.id }))
     if (gone.id === open) router.push(base)
-    notify('Conversation deleted', () => app(memory.talkPut({ project: project.id, talk: gone })))
+    notify('Conversation deleted', () => app(memory.talkPut({ project: project.id, talk: whole })))
   }
 
   const box = (
@@ -67,11 +93,14 @@ export default function TalkPage() {
       project={project}
       value={text}
       onChange={setText}
-      onSend={() => send(text)}
+      onSend={() => {
+        send(text)
+        setText('')
+      }}
       onStop={() => stop(at)}
       busy={busy}
       label="What’s on your mind?"
-      placeholder={talk ? 'Go on' : 'What if John survives the fire?'}
+      placeholder={talk ? 'Say more, or ask something else' : 'What if John survives the fire?'}
       box={field}
       rows={talk ? 1 : 2}
       className="rounded-xl"
@@ -83,73 +112,82 @@ export default function TalkPage() {
       <StoryPage
         project={project}
         tab="talk"
-        actions={
-          <>
-            <Button look="quiet" onClick={() => router.push(base)}>
-              All conversations
-            </Button>
-            <Button look="quiet" aria-label="Delete this conversation" onClick={() => remove(talk)}>
-              <Trash2 className="h-[18px] w-[18px]" />
-            </Button>
-          </>
+        dock={
+          <div className="relative">
+            {away && (
+              <div className="absolute inset-x-0 bottom-full flex justify-center pb-3">
+                <JumpDown onClick={jump} />
+              </div>
+            )}
+            {box}
+          </div>
         }
       >
+        <div className="-ml-3 mb-7 flex items-center gap-1">
+          <Button size="sm" look="quiet" className="mr-auto px-3" onClick={() => router.push(base)}>
+            <ArrowLeft aria-hidden className="h-4 w-4" /> All conversations
+          </Button>
+          <Button size="sm" look="quiet" className="px-3" onClick={() => {
+            router.push(base)
+            setFresh(true)
+          }}>
+            <Plus aria-hidden className="h-4 w-4" /> New
+          </Button>
+          <IconButton label="Delete this conversation" onClick={() => remove(talk)}>
+            <Trash2 />
+          </IconButton>
+        </div>
         <Conversation project={project} at={at} messages={messages} busy={busy} stage={stage} scene={project.current} />
         {!busy && (
           <div className="mt-8 max-w-[68ch]">
             <AskSummaries project={project} />
           </div>
         )}
-        <div className="sticky bottom-4 z-10 mt-8">
-          {away && (
-            <div className="absolute inset-x-0 bottom-full flex justify-center pb-2">
-              <JumpDown onClick={jump} />
-            </div>
-          )}
-          {box}
-        </div>
         {end}
       </StoryPage>
     )
 
   return (
     <StoryPage project={project} tab="talk">
+      {open && (
+        <p role="status" className="mb-5 max-w-[60ch] rounded-lg bg-desk-soft px-4 py-3 text-ink-2">
+          That conversation isn’t here. It may have been deleted, or it is still on its way from your account.
+        </p>
+      )}
       <p className="mb-5 max-w-[60ch] text-md text-ink-2">
         Talk through where your story is going. Nothing you say here changes it. When something is worth keeping, you
         decide whether it’s settled, just an idea, or ruled out.
       </p>
       {box}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {starts.map(s => (
-          <button key={s} type="button" onClick={() => send(s)} className="rounded-lg bg-pencil-wash px-4 py-2.5 text-left font-medium text-pencil transition-colors hover:bg-pencil-line/60">
-            {s}
-          </button>
-        ))}
-      </div>
+      <Starters ideas={starts} onPick={send} className="mt-4" />
       {talks.length > 0 && (
         <section className="mt-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-bold tracking-tight">Earlier conversations</h2>
-            <label className="flex items-center gap-2 text-ink-3">
-              <Search className="h-4 w-4" />
-              <input className="field w-56" placeholder="Search them" aria-label="Search your conversations" value={query} onChange={e => setQuery(e.target.value)} />
+            <label className="relative w-full text-ink-3 sm:w-64">
+              <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+              <input type="search" className="field pl-10" placeholder="Search them" aria-label="Search your conversations" value={query} onChange={e => setQuery(e.target.value)} />
             </label>
           </div>
           <ul className="-mx-3 mt-3">
             {found.map(t => (
               <li key={t.id} className="flex items-center rounded-lg hover:bg-desk-soft">
                 <button type="button" onClick={() => router.push(`${base}?open=${t.id}`)} className="min-w-0 flex-1 p-3 text-left">
-                  <span className="flex items-center gap-2 text-md font-semibold">
-                    <span className="truncate">{t.title}</span>
-                  </span>
-                  <span className="text-sm text-ink-3">{ago(t.at)}</span>
+                  <span className="block truncate text-md font-semibold">{t.title}</span>
+                  {live[liveKey(project.id, t.id)] ? (
+                    <span className="flex items-center gap-2 text-sm font-medium text-pencil">
+                      <Caret busy className="!h-3.5" /> Answering
+                    </span>
+                  ) : (
+                    <span className="tnum text-sm text-ink-3">{[ago(t.at), counted(t)].filter(Boolean).join(', ')}</span>
+                  )}
                 </button>
-                <button type="button" aria-label={`Delete ${t.title}`} onClick={() => remove(t)} className="mr-2 grid h-9 w-9 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink">
-                  <Trash2 className="h-[18px] w-[18px]" />
-                </button>
+                <IconButton label="Delete" aria-label={`Delete ${t.title}`} onClick={() => remove(t)} className="mr-2 text-ink-3">
+                  <Trash2 />
+                </IconButton>
               </li>
             ))}
-            {!found.length && <li className="p-3 text-ink-2">Nothing about that yet.</li>}
+            {!found.length && <li className="p-3 text-ink-2">None of them mention “{query.trim()}”.</li>}
           </ul>
         </section>
       )}

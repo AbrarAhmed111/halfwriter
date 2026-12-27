@@ -8,6 +8,7 @@ export const Page = ({
   lead,
   actions,
   tabs,
+  dock,
   children,
   className,
 }: {
@@ -15,13 +16,16 @@ export const Page = ({
   lead?: ReactNode
   actions?: ReactNode
   tabs?: ReactNode
+  /** Stays at the bottom of the page, however much or little is above it. */
+  dock?: ReactNode
   children: ReactNode
   className?: string
 }) => (
   <main className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
     <div
       className={cn(
-        'mx-auto max-w-5xl px-5 pb-28 pt-4 sm:px-10 sm:pt-8 lg:pt-10',
+        'mx-auto max-w-5xl px-5 pt-4 sm:px-10 sm:pt-8 lg:pt-10',
+        dock ? 'flex min-h-full flex-col' : 'pb-28',
         className,
       )}
     >
@@ -40,7 +44,14 @@ export const Page = ({
         )}
       </header>
       {tabs}
-      <div className="mt-8">{children}</div>
+      <div className={cn('mt-8', dock && 'min-w-0 flex-1 pb-8')}>{children}</div>
+      {dock && (
+        // Wider than the words, so nothing shows beside it as they pass under.
+        <div className="sticky bottom-0 z-10 -mx-2 bg-paper px-2 pb-4">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-gradient-to-t from-paper to-transparent" />
+          {dock}
+        </div>
+      )}
     </div>
   </main>
 )
