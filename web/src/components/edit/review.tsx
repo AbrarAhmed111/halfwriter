@@ -115,7 +115,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
       lead={
         <>
           <AiMark made={doc.ai} className="mr-1.5 align-[-0.15em]" />
-          {modeOf(doc.mode).label}.{' '}
+          {doc.asked ? 'What you asked for in the chat' : modeOf(doc.mode).label}.{' '}
           {opinion ? 'Nothing in your story was changed.'
             : open.length ? `${open.length} ${open.length === 1 ? 'suggestion' : 'suggestions'} to look at. Your story only changes when you accept one.`
               : !busy && !run?.problem && doc.status === 'finished'

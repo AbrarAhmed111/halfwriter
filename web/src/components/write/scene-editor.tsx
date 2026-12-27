@@ -44,6 +44,8 @@ import { SelectionMenu } from './selection-menu'
 export interface EditorApi {
   request: () => void
   focus: () => void
+  /** Puts what was just typed into the story, before something else changes the scene. */
+  save: () => void
 }
 
 /** The most that is changed at once. The server takes 60,000 letters. */
@@ -552,6 +554,7 @@ export function SceneEditor({
     }
     api.current = {
       focus,
+      save: () => flushRef.current(),
       request: () => {
         focus()
         handlers.current.request()

@@ -550,3 +550,18 @@ async def test_a_model_that_cannot_hold_the_whole_text_is_passed_over(provider, 
     assert (first["provider"], first["reason"]) == ("ollama", "bad_request")
     assert {"type": "text", "text": "{}"} in rest
     assert {"type": "text", "text": "half"} in await ask(small, task="bible", context="Kevin waits.")
+
+def test_the_chat_hands_a_scene_over_only_when_the_page_can_show_the_change():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    old = prompt(task="chat", text="too casual", pieces=[entries])[0]
+    new = prompt(task="chat", text="too casual", pieces=[entries], pages=True)[0]
+    assert '"do":"page"' not in old and "can't change the pages of the book, the plan" in old
+    assert '"do":"page"' in new and "can't change the plan, decisions or settings" in new and "{fixed}" not in old + new
+
+
+def test_an_asked_for_change_may_touch_the_story_and_an_edit_may_not():
+    edit = prompt(task="edit", mode="deep", text="[P1] It was cold.", idea="Hint at the money")
+    asked = prompt(task="edit", mode="deep", text="[P1] It was cold.", idea="Hint at the money", asked=True)
+    assert "The story is not yours to change" in edit[0] and "as far as it leaves the story" in edit[1][-1]["content"]
+    assert "The story is not yours to change" not in asked[0] and "the story itself may change" in asked[0]
+    assert "Hint at the money" in asked[1][-1]["content"] and "leaves the story as it is" not in asked[1][-1]["content"]

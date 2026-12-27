@@ -237,16 +237,27 @@ export function contextFor(
 /** Notes an answer can point at, by the label they were sent under. */
 const hasNote = (project: Project, id: string) => remember(project).chunks.some(c => c.source === id && c.kind !== 'prose')
 
+/** What a label looks like. An AI may copy a long one wrong, and then it still means nothing to the author. */
+const LABEL = /^(?:(?:[\w-]+-)?c\d+s\d+|(?:character|location|item|faction|lore|scene|chapter|plan|fact|event|thread|intent|decision|rule|issue|talk)-(?=[\w-]*\d)[\w-]{5,})$/
+const LABELS = /\s*(?:\[([\w-]+(?:[,;]\s*[\w-]+)*)\]|\(([\w-]+(?:[,;]\s*[\w-]+)*)\))/g
+
+/** Words without labels, for answers that were saved with some. */
+export const unlabelled = (text: string) =>
+  text.replace(LABELS, (whole, a?: string, b?: string) => ((a ?? b)!.split(/[,;]\s*/).every(id => LABEL.test(id)) ? '' : whole))
+
 /** Takes the labels out of an answer: scenes to open, and notes it rests on. */
 export function takeCites(answer: string, project: Project) {
   const cites = new Set<string>()
   const refs = new Set<string>()
   const text = answer
-    .replace(/\s*\[([\w-]+(?:[,;]\s*[\w-]+)*)\]/g, (whole, inside: string) => {
-      const ids = inside.split(/[,;]\s*/)
+    .replace(LABELS, (whole, square?: string, round?: string) => {
+      const ids = (square ?? round)!.split(/[,;]\s*/)
+      // Round brackets are the author's own, unless what is in them can't be anything but a label.
+      if (round && !ids.every(id => LABEL.test(id))) return whole
       const scenes = ids.map(id => Boolean(locate(project, id)))
-      if (!ids.every((id, i) => scenes[i] || hasNote(project, id))) return whole
-      ids.forEach((id, i) => (scenes[i] ? cites : refs).add(id))
+      const notes = ids.map(id => hasNote(project, id))
+      if (!ids.every((id, i) => scenes[i] || notes[i] || LABEL.test(id))) return whole
+      ids.forEach((id, i) => (scenes[i] ? cites.add(id) : notes[i] && refs.add(id)))
       return ''
     })
     // A label still on its way in.

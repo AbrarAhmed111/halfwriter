@@ -123,7 +123,7 @@ export default function WritePage() {
       </main>
 
       {!focus && panel === 'chat' && (
-        <ChatPanel project={project} place={place} opened={shown.current !== panel} />
+        <ChatPanel project={project} place={place} opened={shown.current !== panel} save={() => api.current?.save()} />
       )}
       {!focus && panel === 'notes' && (
         <NotesPanel

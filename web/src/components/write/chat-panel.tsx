@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowUp, Check, Ellipsis, Eraser, Eye, RotateCcw, Square, Undo2, X } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -12,14 +13,18 @@ import { useApp, useStore } from '@/store/hooks'
 import store, { type AppDispatch } from '@/store/store'
 import { clip, suggestions } from '@/utils/cowriter'
 import { cn, projectWords, toPlain, type Place, uid } from '@/utils/text'
-import type { Message, Project } from '@/utils/types'
+import type { Message, PageChange as Asked, Project } from '@/utils/types'
 import { compose, WriterError } from '@/utils/writer'
 import { bring } from '@/memory/bring'
 import { Refs } from '@/components/story/refs'
+import { asksWhatChanged, lastChanged, onlyAsks, wishesOf } from './asks'
 import { takeCites } from './context'
 import { askedOf, chapters, historyOf } from './history'
 import { Reads } from './reads'
 import { SidePanel } from './side-panel'
+
+const PageChange = dynamic(() => import('./page-change').then(m => m.PageChange))
+const Diff = dynamic(() => import('./diff').then(m => m.Diff))
 
 const none: Message[] = []
 /** How to take back what an answer changed, for as long as the page is open. */
@@ -42,15 +47,69 @@ function takeBack(app: AppDispatch, project: string, id: string) {
   if (message) app(desk.said({ project, message: { ...message, undone: true } }))
 }
 
+/** Everything an answer changed, shown so that nobody has to ask what it was. */
+function Changes({ project, message: m, save }: { project: Project; message: Message; save: () => void }) {
+  const app = useApp()
+  return (
+    <>
+      {m.done && m.done.length > 0 && (
+        <div className="rounded-lg border border-line px-4 py-3">
+          <ul className="space-y-3">
+            {m.done.map((d, j) => (
+              <li key={j}>
+                <p className="flex items-start gap-2 text-sm font-semibold">
+                  {d.failed ? (
+                    <X aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
+                  ) : (
+                    <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-good" />
+                  )}
+                  <span className={cn('min-w-0 break-words', m.undone && !d.failed && 'text-ink-3 line-through')}>{d.text}{!d.failed && ' in your notes'}</span>
+                </p>
+                {d.what && !m.undone && (
+                  <dl className="mt-2 space-y-2.5 pl-6">
+                    {d.what.map((w, k) => (
+                      <div key={k}>
+                        <dt className="text-sm text-ink-3">{w.label}</dt>
+                        <dd className="break-words text-base"><Diff was={w.was} now={w.now} /></dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </li>
+            ))}
+          </ul>
+          {m.undone ? (
+            <p className="mt-2 text-sm text-ink-3">Undone</p>
+          ) : (
+            undos.has(m.id) && (
+              <button
+                type="button"
+                onClick={() => takeBack(app, project.id, m.id)}
+                className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-pencil hover:underline"
+              >
+                <Undo2 aria-hidden className="h-4 w-4" /> Undo
+              </button>
+            )
+          )}
+        </div>
+      )}
+      {m.pages?.map(p => <PageChange key={p.edit} project={project} asked={p} save={save} />)}
+    </>
+  )
+}
+
 export function ChatPanel({
   project,
   place,
   opened,
+  save,
 }: {
   project: Project
   place: Place
   /** The writer opened it just now, so they are about to type. */
   opened?: boolean
+  /** Puts what was just typed into the story. */
+  save: () => void
 }) {
   const app = useApp()
   const chat = useStore(s => s.desk.chats[project.id] ?? none)
@@ -63,6 +122,8 @@ export function ChatPanel({
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const box = useRef<HTMLTextAreaElement>(null)
+  const saving = useRef(save)
+  saving.current = save
 
   // New words keep the end in view, unless the writer has scrolled up to read.
   useEffect(() => {
@@ -109,8 +170,14 @@ export function ChatPanel({
       })
       if (!again) app(desk.quotedSet(''))
       const id = uid('msg')
-      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'passing' | 'refs' | 'done'>) =>
+      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'passing' | 'refs' | 'done' | 'pages' | 'recalls'>) =>
         said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, ...more })
+      const last = quote || !asksWhatChanged(q) ? undefined : lastChanged(before)
+      if (last) {
+        reply(last.undone ? 'This is what I changed. You took it back, so none of it counts.' : 'This is what I did last, word for word.', [], { recalls: last.id })
+        setBusy(false)
+        return
+      }
       const control = new AbortController()
       run.current = control
       setBusy(true)
@@ -130,7 +197,7 @@ export function ChatPanel({
             const { seeking } = await import('@/memory/ask')
             const text = quote ? `${q} ${quote}` : seeking(project, q, before)
             const read = await bring(project, { job: 'chat', scene, text })
-            return { task: 'chat', text: askedOf(q, quote), read, history: historyOf(before) }
+            return { task: 'chat', text: askedOf(q, quote), read, history: historyOf(before, store.getState().edits.docs), pages: true }
           },
           {
             project: project.id,
@@ -144,8 +211,21 @@ export function ChatPanel({
           else {
             const { makeEdits, splitEdits } = await import('@/memory/edits')
             if (control.signal.aborted) return
-            const { done, undo } = makeEdits(project.id, splitEdits(made.text).asks)
-            reply(text, cites, { ai: made.ai, refs, done })
+            const asks = onlyAsks(q) ? [] : splitEdits(made.text).asks
+            const { done, undo } = makeEdits(project.id, asks.filter(a => a.do !== 'page'))
+            const pages: Asked[] = []
+            if (asks.some(a => a.do === 'page')) {
+              const { startEdit } = await import('@/edit/run')
+              if (control.signal.aborted) return
+              saving.current()
+              const story = store.getState().library.projects[project.id]
+              for (const { scene, wish, ask } of wishesOf(story, asks, { q, chat: before, quote, open: place.scene.id })) {
+                const edit = startEdit(project.id, { mode: 'deep', scenes: [scene], wish, asked: true, second: false })
+                if (edit) pages.push({ edit, scene, ask })
+                else done.push({ ask, text: 'That scene is still empty, so there’s nothing to change', failed: true })
+              }
+            }
+            reply(text || (pages.length ? 'Here is what I’d change in the scene.' : ''), cites, { ai: made.ai, refs, done, ...(pages.length && { pages }) })
             if (undo) {
               undos.set(id, undo)
               const count = done.filter(d => !d.failed).length
@@ -181,7 +261,7 @@ export function ChatPanel({
   )
 
   // Stopped, or the panel was closed, before anything came.
-  const isEmpty = (m: Message) => !m.failed && !m.done?.length && !m.text.some(Boolean)
+  const isEmpty = (m: Message) => !m.failed && !m.done?.length && !m.pages?.length && !m.text.some(Boolean)
   /** The last question, when it can be asked again because nothing answered it. */
   const [question, answer] = chat.slice(-2)
   const unanswered = !busy && question?.from === 'you' && answer?.from === 'ai' && (answer.failed || isEmpty(answer)) ? question : undefined
@@ -235,7 +315,7 @@ export function ChatPanel({
           {!chat.length && (
             <p className="mb-5 text-md text-ink-2">
               {projectWords(project)
-                ? 'Ask me anything about your story, or tell me what to change in your notes, like a name or who someone is. I won’t touch your pages.'
+                ? 'Ask me anything about your story, or tell me what to change, in a scene or in your notes. You see every change to a scene before it counts.'
                 : 'Write a few lines first. Then you can ask me anything about your story.'}
             </p>
           )}
@@ -282,35 +362,7 @@ export function ChatPanel({
                     )}
                   </div>
                 )}
-                {m.done && m.done.length > 0 && (
-                  <div className="rounded-lg border border-line px-4 py-3">
-                    <ul className="space-y-1.5">
-                      {m.done.map((d, j) => (
-                        <li key={j} className="flex items-start gap-2 text-sm font-medium">
-                          {d.failed ? (
-                            <X aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-ink-3" />
-                          ) : (
-                            <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-good" />
-                          )}
-                          <span className={cn('min-w-0 break-words', m.undone && !d.failed && 'text-ink-3 line-through')}>{d.text}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {m.undone ? (
-                      <p className="mt-2 text-sm text-ink-3">Undone</p>
-                    ) : (
-                      undos.has(m.id) && (
-                        <button
-                          type="button"
-                          onClick={() => takeBack(app, project.id, m.id)}
-                          className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-pencil hover:underline"
-                        >
-                          <Undo2 className="h-4 w-4" /> Undo
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
+                <Changes project={project} message={(m.recalls && chat.find(o => o.id === m.recalls)) || m} save={save} />
                 {(m.cites.length > 0 || m.refs) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {chapters(project, m.cites).map(c => (

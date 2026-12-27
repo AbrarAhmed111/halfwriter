@@ -232,3 +232,18 @@ it('gives an opinion without touching a word', async () => {
   expect(mockCompose).toHaveBeenCalledTimes(1)
 })
 
+it('makes a change the author asked for in the chat, in one go, and names it so', async () => {
+  const before = sceneOf(5).html
+  const id = begin('deep', 5, { asked: true, second: false, wish: 'A hint that they want business. '.repeat(30) })
+  await rests(id)
+  const [job] = mockCompose.mock.calls[0]
+  expect(job).toMatchObject({ task: 'edit', asked: true })
+  expect(job.idea!.length).toBeGreaterThan(500)
+  expect(mockCompose.mock.calls).toHaveLength(1)
+  expect(sceneOf(5).html).toBe(before)
+  accept(id, doc(id).changes.map(c => c.id))
+  expect(sceneOf(5).html).not.toBe(before)
+  expect(story().snapshots[0].label).toBe('Change from the chat')
+  expect(reopen(id, doc(id).changes.map(c => c.id))).toBe(true)
+  expect(sceneOf(5).html).toBe(before)
+})

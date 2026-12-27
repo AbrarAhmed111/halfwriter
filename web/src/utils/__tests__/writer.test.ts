@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import toast from 'react-hot-toast'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { takeCites } from '@/components/write/context'
+import { takeCites, unlabelled } from '@/components/write/context'
 import { novel } from '@/memory/__fixtures__/story'
 import { ais } from '@/store/aisSlice'
 import { defaultPrefs, desk } from '@/store/deskSlice'
@@ -286,6 +286,12 @@ describe('where an answer came from', () => {
 
   it('hides a label that is still arriving, and leaves other brackets alone', () => {
     expect(takeCites('The sack [c9', story).text).toBe('The sack')
-    expect(takeCites('He said [sic] so [c99s9].', story)).toEqual({ text: 'He said [sic] so [c99s9].', cites: [] })
+    expect(takeCites('He said [sic] so (twice).', story)).toEqual({ text: 'He said [sic] so (twice).', cites: [] })
+  })
+
+  it('never shows a label, not even one that was copied wrong', () => {
+    const said = 'A nod to the show [lore-bible-0o1hwzx-qylb4shdyq], but time isn’t straight [c9s1, lore-bible-0o1hwzx-2exwv6xcwwg] (c99s9).'
+    expect(takeCites(said, story)).toEqual({ text: 'A nod to the show, but time isn’t straight.', cites: ['c9s1'] })
+    expect(unlabelled(said)).toBe('A nod to the show, but time isn’t straight.')
   })
 })

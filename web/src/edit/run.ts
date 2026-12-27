@@ -114,6 +114,8 @@ export interface Wanted {
   only?: { from: number; to: number }
   wish?: string
   second?: boolean
+  /** From the chat: the wish may change the story itself. */
+  asked?: boolean
 }
 
 /** The paragraphs an edit would work on. */
@@ -129,6 +131,11 @@ export function parasFor(project: Project, { scenes, only }: Pick<Wanted, 'scene
       .map(p => ({ ...p, id: `P${++n}` }))
   })
 }
+
+/** What an edit is called in the versions of a scene. */
+const nameOf = (doc: EditSession) => (doc.asked ? 'Change from the chat' : modeOf(doc.mode).label)
+/** The most the server takes. */
+const LONGEST_WISH = 2_000
 
 /** How many requests an edit takes, to say so before it begins. */
 export function requestsFor(paras: Para[], mode: Mode, second: boolean) {
@@ -148,9 +155,9 @@ export function startEdit(project: string, wanted: Wanted): string | null {
   const whole = wanted.scenes.length > 1 || at.chapter.scenes.length === 1
   const doc: EditSession = {
     id: uid('edit'), mode, at: Date.now(), status: 'working',
-    name: book ? 'The whole book' : `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}`.slice(0, 300),
-    wish: (wanted.wish ?? '').trim().slice(0, 500), second: mode !== 'develop' && (wanted.second ?? modeOf(mode).second),
-    paras, parts: partsOf(paras, mode === 'develop' ? size.develop : size.edit, mode === 'develop'),
+    name: book ? 'The whole book' : `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}${wanted.asked ? ', from the chat' : ''}`.slice(0, 300),
+    wish: (wanted.wish ?? '').trim().slice(0, LONGEST_WISH), ...(wanted.asked && { asked: true }), second: mode !== 'develop' && (wanted.second ?? modeOf(mode).second),
+    paras, parts: partsOf(paras, mode === 'develop' ? size.develop : wanted.asked ? size.asked : size.edit, mode === 'develop'),
     changes: [], flags: [], notes: [], lost: 0,
   }
   dispatch(edits.opened({ project, doc }))
@@ -317,7 +324,7 @@ async function ask(
         return []
       }
       const [was, is] = [swap.from.join('\n'), c.to.join('\n')]
-      return [{ ...c, warnings: warningsFor(story, first.scene, doc.mode, was, is), checking: doc.second }]
+      return [{ ...c, warnings: warningsFor(story, first.scene, doc.mode, was, is, doc.asked), checking: doc.second }]
     })
     return { good, lost }
   }
@@ -328,7 +335,8 @@ async function ask(
       mode: doc.mode,
       text,
       context: doc.mode === 'develop' ? '' : before(docOf(id), doc.paras.indexOf(first), size.before),
-      idea: [doc.wish, wish].filter(Boolean).join('. ').slice(0, 500),
+      idea: [doc.wish, wish].filter(Boolean).join('. ').slice(0, LONGEST_WISH),
+      ...(doc.asked && { asked: true }),
       avoid: avoid.map(a => a.slice(0, 4_000)),
       read: await bring(story, { job: modeOf(doc.mode).reads, scene: first.scene, text: paras.map(p => bare(p.text)).join('\n') }),
     }),
@@ -439,9 +447,9 @@ export function accept(id: string, ids: string[]): { done: string[]; gone: strin
     const put = here.filter(c => !missed.includes(c.id)).map(c => c.id)
     done.push(...put)
     if (!put.length) continue
-    file(doc.project, scene, `Before the ${modeOf(doc.mode).label.toLowerCase()}`, html, 'you')
+    file(doc.project, scene, `Before the ${nameOf(doc).toLowerCase()}`, html, 'you')
     dispatch(library.sceneWritten({ project: doc.project, scene, html: next }))
-    file(doc.project, scene, modeOf(doc.mode).label, next, 'ai', doc.ai)
+    file(doc.project, scene, nameOf(doc), next, 'ai', doc.ai)
   }
   if (done.length) dispatch(edits.changesSet({ id, ids: done, change: { state: 'kept' } }))
   if (gone.length) dispatch(edits.changesSet({ id, ids: gone, change: { state: 'gone' } }))

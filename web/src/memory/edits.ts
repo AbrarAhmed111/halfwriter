@@ -4,7 +4,7 @@ import { entityNamed, LISTS, TEXTS } from '@/bible/compare'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { uid } from '@/utils/text'
-import type { Done, Entity, EntityKind, Project } from '@/utils/types'
+import type { Difference, Done, Entity, EntityKind, Project } from '@/utils/types'
 import { findEntity } from './notes'
 
 /** What the co-writer was asked to do to the story's notes. Nothing in it can be trusted to be there. */
@@ -195,6 +195,25 @@ const missed = (ask: Ask) => {
   return who ? `Couldn’t change ${who}` : 'Couldn’t make one of the changes'
 }
 
+const WORDS: Record<string, string> = {
+  name: 'Name', role: 'Role', summary: 'Summary', past: 'Before the story', wants: 'Wants', speech: 'How they talk',
+  aliases: 'Other names', traits: 'Traits', knows: 'Knows', unaware: 'Doesn’t know',
+}
+
+/** What is different about the entries that are still there, field by field. */
+function differences(before: Project, after: Project): Difference[] {
+  const old = new Map(before.entities.map(e => [e.id, e as Entity & Record<string, unknown>]))
+  const said = (value: unknown) => (Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '')
+  return after.entities.flatMap(e => {
+    const was = old.get(e.id)
+    if (was === e) return []
+    return Object.entries(WORDS).flatMap(([field, label]) => {
+      const [a, b] = [said(was?.[field]), said((e as Entity & Record<string, unknown>)[field])]
+      return a === b || (!was && field === 'name') ? [] : { label, was: a, now: b }
+    })
+  })
+}
+
 /** What the changes come to, without making them. */
 export function plan(project: Project, asks: Ask[]) {
   const done: Done[] = []
@@ -204,9 +223,10 @@ export function plan(project: Project, asks: Ask[]) {
     const after = createNextState(next, draft => {
       text = carryOut(draft as Project, ask)
     })
+    const what = text ? differences(next, after) : []
     // One that didn't work leaves nothing behind.
     if (text) next = after
-    done.push({ ask: JSON.stringify(ask), text: text ?? missed(ask), ...(!text && { failed: true }) })
+    done.push({ ask: JSON.stringify(ask), text: text ?? missed(ask), ...(!text && { failed: true }), ...(what.length && { what }) })
   }
   return { puts: changesBetween(project, next), done }
 }

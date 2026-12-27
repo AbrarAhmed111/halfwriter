@@ -374,6 +374,25 @@ export interface Message {
   done?: Done[]
   /** The author took those changes back. */
   undone?: boolean
+  /** Changes to the pages it is suggesting, each as an edit the author decides about. */
+  pages?: PageChange[]
+  /** The answer whose changes it shows again. */
+  recalls?: string
+}
+
+export interface PageChange {
+  /** The edit that holds the changes. */
+  edit: string
+  scene: string
+  /** As the co-writer asked for it. */
+  ask: string
+}
+
+/** One thing in the notes, before and after. */
+export interface Difference {
+  label: string
+  was: string
+  now: string
 }
 
 /** One change an answer made, or couldn't make. */
@@ -383,6 +402,8 @@ export interface Done {
   /** In words for the author. */
   text: string
   failed?: boolean
+  /** Exactly what is different now. */
+  what?: Difference[]
 }
 
 /** Something a conversation came up with, waiting for the author. */

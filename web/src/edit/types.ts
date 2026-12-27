@@ -66,6 +66,8 @@ export interface EditSession {
   status: 'working' | 'review' | 'finished'
   /** What the author asked for. */
   wish: string
+  /** Asked for in the chat. It may change the story itself, as far as the wish says. */
+  asked?: boolean
   /** Has a second reading compare each change with the original. */
   second: boolean
   paras: Para[]

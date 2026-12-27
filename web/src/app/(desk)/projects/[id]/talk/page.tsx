@@ -12,7 +12,7 @@ import { AiMark } from '@/components/ui/ai-mark'
 import { Button, LinkButton } from '@/components/ui/button'
 import { notify } from '@/components/ui/toast'
 import { chapters, historyOf } from '@/components/write/history'
-import { takeCites } from '@/components/write/context'
+import { takeCites, unlabelled } from '@/components/write/context'
 import { bring } from '@/memory/bring'
 import { splitNotes } from '@/memory/notes'
 import { useApp, useProject, useStore } from '@/store/hooks'
@@ -186,7 +186,7 @@ export default function TalkPage() {
                 <AiMark made={m.ai} named className="flex" />
                 {m.text.map((p, j) => (
                   <p key={j} className={cn('max-w-[68ch] text-md', busy && i === talk.messages.length - 1 && j === m.text.length - 1 && 'pencil-caret')}>
-                    {p}
+                    {unlabelled(p)}
                   </p>
                 ))}
                 {m.failed && !m.passing && (
