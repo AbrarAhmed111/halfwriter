@@ -70,11 +70,14 @@ const ADAM = { user: { id: 'adam' }, access_token: 'adams-token' }
 
 const held = new Map<string, string>()
 const heard = new Set<(e: { key: string; newValue: string | null }) => void>()
-const storage = {
-  getItem: (key: string) => held.get(key) ?? null,
-  setItem: (key: string, value: string) => void held.set(key, String(value)),
-  removeItem: (key: string) => void held.delete(key),
-}
+const storage = new Proxy(
+  {
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, String(value)),
+    removeItem: (key: string) => void held.delete(key),
+  },
+  { ownKeys: () => [...held.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) },
+)
 const page = {
   addEventListener: (type: string, hear: never) => void (type === 'storage' && heard.add(hear)),
   removeEventListener: (_: string, hear: never) => void heard.delete(hear),
@@ -83,10 +86,29 @@ const fetched = jest.fn<typeof fetch>()
 const real = global.fetch
 const { deleteAccount } = jest.requireActual<typeof import('../deleteAccount')>('../deleteAccount')
 const answer = (status: number) => fetched.mockResolvedValueOnce(new Response('{}', { status }))
-const until = async (isSo: () => boolean) => {
-  for (let i = 0; i < 200 && !isSo(); i++) await new Promise(done => setTimeout(done, 10))
-  expect(isSo()).toBe(true)
+const until = async (isSo: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 200 && !(await isSo()); i++) await new Promise(done => setTimeout(done, 10))
+  expect(await isSo()).toBe(true)
 }
+const answered = <T,>(request: IDBRequest<T>) =>
+  new Promise<T>((done, fail) => {
+    request.onsuccess = () => done(request.result)
+    request.onerror = () => fail(request.error)
+  })
+const openReal = IDBFactory.prototype.open
+
+/** What the browser's database holds in one place, by id. */
+async function rowsIn(place: string): Promise<string[]> {
+  if (!(await indexedDB.databases()).some(d => d.name === 'halfwriter')) return []
+  const db = await answered(openReal.call(indexedDB as never, 'halfwriter') as unknown as IDBOpenDBRequest)
+  const found = await answered(db.transaction('rows').objectStore('rows').getAllKeys())
+  db.close()
+  return (found as [string, string, string][]).filter(([name]) => name === place).map(([, id]) => id)
+}
+/** Whether anything of Emily's is here, in either place. */
+const hasHers = async () =>
+  [accountKey('emily'), talksKey('emily')].some(k => held.has(k)) ||
+  [...(await rowsIn(accountKey('emily'))), ...(await rowsIn(talksKey('emily')))].length > 0
 
 /** What has nothing to do with Emily's account. */
 const others = {
@@ -115,7 +137,8 @@ const kept = (name: string) => shelf(name, docs => docs.getAllKeys())
 
 let stopKeys = () => {}
 beforeEach(async () => {
-  globalThis.indexedDB = new IDBFactory()
+  // The app lets go of a database that is being deleted, and opens it again when it needs it.
+  for (const { name } of await indexedDB.databases()) await answered(indexedDB.deleteDatabase(name!))
   held.clear()
   heard.clear()
   rows.clear()
@@ -135,7 +158,8 @@ beforeEach(async () => {
   store.dispatch(library.projectPut(emptyProject('hers', 'Hers', '')))
   store.dispatch(memory.talkPut({ project: 'hers', talk: { id: 't', title: 'T', at: 1, messages: [] } as never }))
   store.dispatch(ais.keyAdded('gemini', 'sk-hers'))
-  await until(() => held.has(accountKey('emily')) && held.has(talksKey('emily')) && held.get(AIS_KEY)!.includes('sk-hers'))
+  await until(async () => (await rowsIn(accountKey('emily'))).includes('hers') && (await rowsIn(talksKey('emily'))).length > 0)
+  await until(() => held.get(AIS_KEY)!.includes('sk-hers'))
 })
 afterEach(async () => {
   turn(null)
@@ -144,9 +168,9 @@ afterEach(async () => {
   global.fetch = real
 })
 
-const expectOthersKept = () => {
+const expectOthersKept = async () => {
   for (const [key, value] of Object.entries(others)) expect(held.get(key)).toBe(value)
-  expect(JSON.parse(held.get(STORAGE_KEY)!).library.projects).toHaveProperty('stray')
+  expect(await rowsIn(STORAGE_KEY)).toEqual(['stray'])
 }
 
 describe('deleting an account', () => {
@@ -160,9 +184,10 @@ describe('deleting an account', () => {
     expect(JSON.parse(init!.body as string)).toEqual({ confirm: 'delete my account' })
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' })
     expect([...held.keys()].filter(k => k.includes('emily'))).toEqual([])
+    expect(await hasHers()).toBe(false)
     expect(held.has(LEFT_KEYS_KEY)).toBe(false)
     expect(held.get(AIS_KEY)).not.toContain('sk-hers')
-    expectOthersKept()
+    await expectOthersKept()
   })
 
   it('clears writing that never reached the account too', async () => {
@@ -172,9 +197,8 @@ describe('deleting an account', () => {
     expect(await deleteAccount('emily')).toBe('deleted')
     // Long enough for anything still waiting to be saved.
     await new Promise(done => setTimeout(done, 700))
-    expect(held.has(accountKey('emily'))).toBe(false)
-    expect(held.has(talksKey('emily'))).toBe(false)
-    expectOthersKept()
+    expect(await hasHers()).toBe(false)
+    await expectOthersKept()
   })
 
   it.each(['halfwriter-edits', 'halfwriter-bibles'])('clears what %s kept of stories that moved into the account', async name => {
@@ -184,19 +208,18 @@ describe('deleting an account', () => {
     expect(await deleteAccount('emily')).toBe('deleted')
     expect(await kept(name)).toEqual([['stray', 'one']])
     // The other one was never made, and still isn't, so the app can set it up later.
-    expect((await indexedDB.databases()).map(d => d.name)).toEqual([name])
+    expect((await indexedDB.databases()).map(d => d.name).sort()).toEqual(['halfwriter', name])
   })
 
   it('is deleted all the same when the browser’s database is out of order', async () => {
-    const said = jest.spyOn(console, 'error').mockImplementation(() => {})
+    jest.spyOn(console, 'error').mockImplementation(() => {})
     jest.spyOn(indexedDB, 'open').mockImplementation(() => {
       throw new Error('Out of order')
     })
     answer(200)
     expect(await deleteAccount('emily')).toBe('deleted')
-    expect(held.has(accountKey('emily'))).toBe(false)
-    expect(said).toHaveBeenCalledTimes(2)
-    said.mockRestore()
+    jest.restoreAllMocks()
+    expect(await hasHers()).toBe(false)
   })
 
   it('clears it again when another tab puts it back while closing', async () => {
@@ -206,7 +229,7 @@ describe('deleting an account', () => {
     heard.forEach(hear => hear({ key: accountKey('emily'), newValue: '{}' }))
     heard.forEach(hear => hear({ key: accountKey('adam'), newValue: '{}' }))
     expect(held.has(accountKey('emily'))).toBe(false)
-    expectOthersKept()
+    await expectOthersKept()
   })
 
   it.each([
@@ -218,11 +241,11 @@ describe('deleting an account', () => {
     answer(status)
     expect(await deleteAccount('emily')).toBe(outcome)
     expect(signOut).not.toHaveBeenCalled()
-    expect(held.has(accountKey('emily'))).toBe(true)
+    expect(await hasHers()).toBe(true)
     expect(store.getState().library.projects).toHaveProperty('hers')
     answer(200)
     expect(await deleteAccount('emily')).toBe('deleted')
-    expect(held.has(accountKey('emily'))).toBe(false)
+    expect(await hasHers()).toBe(false)
   })
 
   it('says so when the server can’t be reached', async () => {
