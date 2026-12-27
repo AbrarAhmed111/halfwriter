@@ -178,6 +178,11 @@ const librarySlice = createSlice({
       if (writeScene(state.projects[payload.project], payload.scene, payload.html, payload.counts))
         state.wrote = (state.wrote ?? 0) + 1
     },
+    /** Several scenes at once, so they change together or not at all. Replaced words are not new ones. */
+    scenesWritten(state, { payload }: In<{ scenes: { id: string; html: string }[] }>) {
+      const project = state.projects[payload.project]
+      if (project) payload.scenes.forEach(s => writeScene(project, s.id, s.html, false))
+    },
     sceneEdited(
       state,
       { payload }: In<{ scene: string; change: Partial<Omit<Scene, 'id' | 'html' | 'words'>> }>,

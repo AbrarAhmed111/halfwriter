@@ -12,6 +12,7 @@ import {
   Minus,
   NotebookText,
   Plus,
+  Replace,
   Scan,
   SpellCheck,
   SquarePen,
@@ -20,7 +21,7 @@ import {
 import { useRouter } from '@/components/shell/nav'
 import { useState } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
-import { pickWithArrows, Segmented, Switch } from '@/components/ui/bits'
+import { Keys, pickWithArrows, Segmented, Switch } from '@/components/ui/bits'
 import { Bump, Tick } from '@/components/ui/done'
 import { Floating, Menu, type Anchor } from '@/components/ui/overlay'
 import { IconButton } from '@/components/ui/tip'
@@ -51,6 +52,7 @@ export function WriteHeader({
   const { panel } = usePrefs()
   const failed = useStore(s => s.desk.keeping === 'failed')
   const saving = useStore(s => s.desk.saving === 'saving' || s.desk.keeping === 'waiting')
+  const finding = useStore(s => s.desk.find > 0)
   const offline = useStore(s => s.desk.offline)
   const [look, setLook] = useState<Anchor | null>(null)
   const waiting = project.facts.filter(
@@ -60,12 +62,12 @@ export function WriteHeader({
   const side = (id: Panel, label: string, icon: React.ReactNode, count = 0) => (
     <button
       type="button"
-      aria-pressed={panel === id}
+      aria-pressed={panel === id && !finding}
       aria-label={count ? `${label}, ${count} new` : label}
-      onClick={() => app(desk.prefsSet({ panel: panel === id ? null : id }))}
+      onClick={() => app(desk.prefsSet({ panel: panel === id && !finding ? null : id }))}
       className={cn(
         'flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10',
-        panel === id && 'bg-key-wash text-ink hover:bg-key-wash',
+        panel === id && !finding && 'bg-key-wash text-ink hover:bg-key-wash',
       )}
     >
       {icon}
@@ -133,6 +135,12 @@ export function WriteHeader({
               onSelect: onFullscreen,
             },
             'divider',
+            {
+              label: 'Find and replace',
+              icon: <Replace />,
+              hint: <Keys keys="Ctrl F" />,
+              onSelect: () => app(desk.findSet(true)),
+            },
             {
               label: 'Who and where',
               icon: <SquarePen />,

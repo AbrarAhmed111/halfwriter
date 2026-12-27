@@ -1,7 +1,7 @@
 'use client'
 
 import { X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { IconButton } from '@/components/ui/tip'
 import { desk } from '@/store/deskSlice'
 import { useApp } from '@/store/hooks'
@@ -11,12 +11,16 @@ export function SidePanel({
   title,
   tools,
   children,
+  onClose,
 }: {
   title: string
   tools?: ReactNode
   children: ReactNode
+  /** For a panel that isn’t one of the two in the header. */
+  onClose?: () => void
 }) {
   const app = useApp()
+  const close = useCallback(() => (onClose ? onClose() : app(desk.prefsSet({ panel: null }))), [app, onClose])
 
   // Closing it puts the writer back where they were before it opened.
   const [opener] = useState(() => document.activeElement as HTMLElement | null)
@@ -29,11 +33,11 @@ export function SidePanel({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || window.innerWidth >= 1024) return
-      if (!document.querySelector('dialog[open]')) app(desk.prefsSet({ panel: null }))
+      if (!document.querySelector('dialog[open]')) close()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [app])
+  }, [close])
 
   return (
     <aside
@@ -45,7 +49,7 @@ export function SidePanel({
         {tools}
         <IconButton
           label={`Close ${title.toLowerCase()}`}
-          onClick={() => app(desk.prefsSet({ panel: null }))}
+          onClick={close}
         >
           <X />
         </IconButton>

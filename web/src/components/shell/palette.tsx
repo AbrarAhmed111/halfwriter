@@ -4,13 +4,14 @@ import {
   BookOpen,
   CornerDownLeft,
   FileText,
+  Replace,
   Search,
   Settings,
   Tag,
 } from 'lucide-react'
-import { useParams } from 'next/navigation'
+import { useParams, usePathname } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Keys } from '@/components/ui/bits'
+import { Keys, mac } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
 import { useApp, useStore } from '@/store/hooks'
 import { clip, findScenes } from '@/utils/cowriter'
@@ -52,6 +53,7 @@ export function Palette() {
   const { id } = useParams<{ id?: string }>()
   const projects = useStore(s => s.library.projects)
   const project = id ? projects[id] : undefined
+  const writing = usePathname() === `/projects/${id}/write`
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -59,10 +61,23 @@ export function Palette() {
         e.preventDefault()
         app(desk.paletteSet(true))
       }
+      // Only where there is a page to search. From inside the panel, the browser’s own search opens.
+      if (
+        writing &&
+        (mac ? e.metaKey : e.ctrlKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'f' &&
+        !document.querySelector('dialog[open]') &&
+        !(e.target as Element).closest?.('[data-find]')
+      ) {
+        e.preventDefault()
+        app(desk.findSet(true))
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [app])
+  }, [app, writing])
 
   if (!open) return null
   return (
@@ -90,6 +105,7 @@ function Finder({
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
+  const app = useApp()
   const open = useGo(project?.id ?? '')
 
   useEffect(() => {
@@ -188,6 +204,17 @@ function Finder({
             run: () => go(`/projects/${project.id}/${slug}`),
           })
       })
+      if (!q || 'find and replace'.includes(q))
+        out.push({
+          id: 'find',
+          group: 'Go to',
+          icon: <Replace />,
+          title: 'Find and replace',
+          run: () => {
+            app(desk.findSet(true))
+            go(`/projects/${project.id}/write`)
+          },
+        })
     }
     projects.forEach(p => {
       if (p.id !== project?.id && (!q || p.title.toLowerCase().includes(q)))
@@ -209,7 +236,7 @@ function Finder({
         run: () => go('/settings'),
       })
     return out
-  }, [query, project, projects, go, open])
+  }, [app, query, project, projects, go, open])
 
   const choose = (hit?: Hit) => {
     if (!hit) return

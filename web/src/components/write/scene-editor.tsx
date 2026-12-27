@@ -25,6 +25,7 @@ import { pageFont } from '@/utils/fonts'
 import { countWords, locate, scenesOf, toPlain, type Place } from '@/utils/text'
 import type { Project, Scene } from '@/utils/types'
 import { compose, WriterError, type Job } from '@/utils/writer'
+import { useOpenPage } from '@/find/page'
 import { bring } from '@/memory/bring'
 import { bare, blocksIn, losesMarks, putBack } from '@/edit/format'
 import { ConflictCard, EntityCard } from './cards'
@@ -179,6 +180,7 @@ export function SceneEditor({
     )
     app(desk.savingSet('saved'))
   }, [app, editor, project.id, scene.id])
+  useOpenPage(editor, scene.id, flush)
 
   useEffect(() => {
     if (!editor) return

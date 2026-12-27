@@ -36,6 +36,8 @@ export interface DeskState {
   prefs: Prefs
   focus: boolean
   palette: boolean
+  /** Find and replace: 0 when closed, and one more each time it is asked for. */
+  find: number
   saving: 'saved' | 'saving'
   /** Whether what was written is stored. Failed means it is only in this tab. */
   keeping: 'safe' | 'waiting' | 'failed'
@@ -85,6 +87,7 @@ const initialState: DeskState = {
   prefs: defaultPrefs,
   focus: false,
   palette: false,
+  find: 0,
   saving: 'saved',
   keeping: 'safe',
   failing: false,
@@ -114,12 +117,18 @@ const deskSlice = createSlice({
     },
     prefsSet(state, action: PayloadAction<Partial<Prefs>>) {
       Object.assign(state.prefs, action.payload)
+      // Both stand beside the page.
+      if (action.payload.panel) state.find = 0
     },
     focusSet(state, action: PayloadAction<boolean>) {
       state.focus = action.payload
     },
     paletteSet(state, action: PayloadAction<boolean>) {
       state.palette = action.payload
+    },
+    findSet(state, action: PayloadAction<boolean>) {
+      state.find = action.payload ? state.find + 1 : 0
+      if (action.payload) state.focus = false
     },
     savingSet(state, action: PayloadAction<DeskState['saving']>) {
       state.saving = action.payload

@@ -4,7 +4,7 @@ import { useId, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/utils/text'
 import type { FactStatus } from '@/utils/types'
 
-const mac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
+export const mac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
 
 /** Keys to press, named the way the keyboard in front of the writer names them. */
 export const Keys = ({ keys, inverse }: { keys: string; inverse?: boolean }) => (
