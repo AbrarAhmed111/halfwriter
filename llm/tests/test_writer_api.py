@@ -260,6 +260,25 @@ def test_the_chat_can_change_the_notes_when_the_page_can_carry_it_out():
     assert '"do":' not in prompt(task="check", text="Jay left.", pieces=[entries])[0]
 
 
+@pytest.mark.parametrize("task", ["chat", "plan"])
+def test_the_partner_takes_a_position_and_keeps_facts_apart_from_ideas(task):
+    rules = " ".join(prompt(task=task, text="Is chapter 3 any good?", context="Jay left.")[0].split())
+    for rule in ("Take a position in the first sentence", "Give reasons from the text", "Name the biggest weakness plainly",
+                 "Challenge a questionable choice", "what would change your mind", "up to ten"):
+        assert rule in rules
+    for kind in ('"only an idea so far"', '"Ruled out by the author"', '"Meant to be unclear"', '"Already decided"',
+                 "is only a suggestion until the author has agreed to it", "only a summary"):
+        assert kind in rules
+    assert "{_" not in rules and "{{" not in rules
+
+
+def test_a_what_if_changes_nothing():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    rules = " ".join(prompt(task="chat", text="what if Jay died?", pieces=[entries])[0].split())
+    assert "what if Mara were his sister?" in rules and "add no line" in rules and '"against":' in rules
+    assert '@@ {"kind":"event"' in prompt(task="plan", text="What if Jay died?")[0]
+
+
 def test_a_rewrite_adds_nothing_to_the_plot():
     assert "Never add events, characters or facts" in prompt(task="rewrite", action="expand", text="It was cold.")[0]
 
