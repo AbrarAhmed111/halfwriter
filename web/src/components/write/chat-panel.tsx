@@ -38,6 +38,8 @@ export function ChatPanel({
   const asked = useStore(s => s.desk.asked)
   const [text, setText] = useState('')
   const [reads, setReads] = useState(false)
+  // Other questions each time the panel opens, and after every answer.
+  const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31))
   const { end, away, jump } = useEnd(messages, project.id)
   const box = useRef<HTMLTextAreaElement>(null)
   const scene = place.scene.id
@@ -85,9 +87,15 @@ export function ChatPanel({
     notify('Chat cleared', () => app(memory.talkPut({ project: project.id, talk })))
   }
 
-  const ideas = (quoted ? [CHECK] : [...suggestions(project), ...(place.scene.words ? [CHECK] : [])]).filter(
-    s => (quoted ? true : !messages.some(m => m.from === 'you' && !m.about && m.text[0] === s)),
-  )
+  const ideas = quoted
+    ? [CHECK]
+    : suggestions(
+        project,
+        place,
+        seed + messages.length,
+        messages.filter(m => m.from === 'you' && !m.about).map(m => m.text[0]),
+        messages.length ? 2 : 3,
+      )
 
   return (
     <SidePanel
@@ -132,7 +140,7 @@ export function ChatPanel({
           <Conversation project={project} at={at} messages={messages} busy={busy} stage={stage} scene={scene} />
           {!busy && ideas.length > 0 && (
             <div className={cn('flex flex-col items-start gap-2', messages.length > 0 && 'mt-7')}>
-              {ideas.slice(0, messages.length ? 2 : 5).map(s => (
+              {ideas.map(s => (
                 <button
                   key={s}
                   type="button"

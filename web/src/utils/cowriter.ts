@@ -1,5 +1,5 @@
 import type { Project } from './types'
-import { chaptersOf, projectWords, toParagraphs } from './text'
+import { chaptersOf, projectWords, toParagraphs, type Place } from './text'
 
 export const actions = [
   { id: 'rewrite', label: 'Improve' },
@@ -60,8 +60,67 @@ const openings = ['Start with a strange sound', 'Start with someone arriving', '
 
 export const ideasFor = (blank: boolean) => (blank ? openings : next)
 
-export const suggestions = (project: Project) =>
-  projectWords(project) ? ['What happens in the latest chapter?', 'Who appears in my story?'] : []
+/** A fixed order for the same seed, so the questions hold still while the writer types. */
+function rank(seed: number, text: string) {
+  let h = seed | 0
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  h = Math.imul(h ^ (h >>> 15), 2246822507)
+  return (h ^ (h >>> 13)) >>> 0
+}
+
+/**
+ * Questions to ask about the story, made from who and what is in it. Another seed gives other ones.
+ * No two are of the same kind, and none was asked before.
+ */
+export function suggestions(project: Project, place: Place, seed: number, asked: string[] = [], limit = 3) {
+  if (!projectWords(project)) return []
+  const { scene, chapterNo } = place
+  const people = project.entities.filter(e => e.kind === 'character')
+  const here = people.filter(e => scene.who.includes(e.id))
+  const cast = here.length ? here : people.filter(e => e.appears.some(n => n <= chapterNo))
+  const open = project.threads.filter(t => t.status !== 'resolved' && !t.unclear)
+
+  const kinds = [
+    scene.words
+      ? [
+          'What is the weakest part of this scene?',
+          'Where does this scene drag?',
+          'What would make this scene more tense?',
+          'What could I cut from this scene?',
+          'Does the dialogue here sound natural?',
+          'How could this scene end stronger?',
+        ]
+      : ['How could this scene open?', 'What does this scene need to do?'],
+    cast.flatMap(({ name }) => [
+      `What does ${name} want right now?`,
+      `What is ${name} hiding?`,
+      `Does ${name} act in character here?`,
+      `How has ${name} changed so far?`,
+    ]),
+    open.flatMap(({ name }) => [
+      `Where did I leave “${name}”?`,
+      `How could “${name}” pay off?`,
+    ]),
+    [
+      'What could happen next?',
+      'What would surprise the reader here?',
+      'What could go wrong next?',
+      'Give me three ways to raise the stakes',
+    ],
+    [
+      'What have I left unanswered?',
+      'What will readers be wondering by now?',
+      ...(chapterNo > 1
+        ? ['Does anything here clash with earlier chapters?', 'Catch me up on the story so far']
+        : []),
+    ],
+  ]
+  const by = (a: string, b: string) => rank(seed, a) - rank(seed, b)
+  return kinds
+    .flatMap(kind => kind.filter(q => !asked.includes(q)).sort(by).slice(0, 1))
+    .sort(by)
+    .slice(0, limit)
+}
 
 const STOP = new Set(
   'about after again also been before chapter could does from have into more much scene should some story tell than that their them then there these they this what when where which while with would your feel make'.split(
