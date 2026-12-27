@@ -23,13 +23,37 @@ export function readSaved<T>(key: string): T | undefined {
   }
 }
 
-export function writeSaved(key: string, value: unknown) {
+/** The text kept under a name, or null when there is none or storage is blocked. */
+export function keptIn(key: string) {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    return localStorage.getItem(key)
   } catch {
-    // Storage can be full or blocked. The session keeps working without it.
+    return null
   }
 }
+
+let warn: ((failed: boolean) => void) | undefined
+/** Hears whether each small thing, like a setting, could be stored. */
+export const onSmall = (hear: typeof warn) => void (warn = hear)
+
+/** For small things. Stories and conversations go through store/box.ts. False when it wasn't stored. */
+export function writeSaved(key: string, value: unknown) {
+  let failed = false
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch (error) {
+    failed = true
+    console.error('This could not be stored:', key, error)
+  }
+  warn?.(failed)
+  return !failed
+}
+
+/** The account whose stories this browser has all of, so they can show before it is asked. */
+export const SEEN_KEY = 'halfwriter-account-here'
+
+/** The last goals a writer was told they met, by story. */
+export const TOLD_KEY = 'halfwriter-goals-told'
 
 /** Holds a sentence typed on the front page until its story is created. */
 export const FIRST_LINE = 'halfwriter-first-line'

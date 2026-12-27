@@ -25,7 +25,6 @@ export function emptyProject(
     target: 80_000,
     planned: 30,
     dailyGoal: 1000,
-    today: 0,
     editedAt,
     current: scene,
     parts: [

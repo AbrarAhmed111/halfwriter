@@ -14,6 +14,7 @@ import {
   Plus,
   Scan,
   SquarePen,
+  TriangleAlert,
 } from 'lucide-react'
 import { useRouter } from '@/components/shell/nav'
 import { useState } from 'react'
@@ -47,7 +48,8 @@ export function WriteHeader({
   const app = useApp()
   const router = useRouter()
   const { panel } = usePrefs()
-  const saving = useStore(s => s.desk.saving === 'saving')
+  const failed = useStore(s => s.desk.keeping === 'failed')
+  const saving = useStore(s => s.desk.saving === 'saving' || s.desk.keeping === 'waiting')
   const offline = useStore(s => s.desk.offline)
   const [look, setLook] = useState<Anchor | null>(null)
   const waiting = project.facts.filter(
@@ -89,7 +91,9 @@ export function WriteHeader({
           {num(chapterWords(place.chapter))} words
         </span>
         <span role="status" className="flex items-center gap-1 text-sm">
-          {saving ? (
+          {failed ? (
+            <TriangleAlert className="h-3.5 w-3.5 text-proof" />
+          ) : saving ? (
             <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
           ) : offline ? (
             <CloudOff className="h-3.5 w-3.5" />
@@ -97,7 +101,7 @@ export function WriteHeader({
             <Tick className="text-good" />
           )}
           <span className="max-sm:sr-only">
-            {saving ? 'Saving' : offline ? 'Saved on this device only' : 'Saved'}
+            {failed ? 'Not saved' : saving ? 'Saving' : offline ? 'Saved on this device only' : 'Saved'}
           </span>
         </span>
       </p>

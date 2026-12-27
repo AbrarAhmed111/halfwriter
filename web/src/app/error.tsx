@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { Logo } from '@/components/shell/logo'
 import { Button, LinkButton } from '@/components/ui/button'
+import { useStore } from '@/store/hooks'
 
 export default function ErrorPage({
   error,
@@ -11,6 +12,7 @@ export default function ErrorPage({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const saved = useStore(s => s.desk.keeping === 'safe')
   useEffect(() => {
     console.error(error)
   }, [error])
@@ -21,7 +23,9 @@ export default function ErrorPage({
       <div className="m-auto max-w-md py-16">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Something went wrong</h1>
         <p className="mt-2 text-md text-ink-2">
-          Your writing is saved. Try again, or go back to your stories.
+          {saved
+            ? 'Your writing is saved. Try again, or go back to your stories.'
+            : 'Your latest writing isn’t saved yet. Keep this tab open and try again.'}
         </p>
         <div className="mt-7 flex gap-2">
           <Button look="primary" size="lg" onClick={reset}>

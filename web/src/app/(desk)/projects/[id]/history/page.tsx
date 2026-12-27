@@ -92,7 +92,7 @@ export default function HistoryPage() {
     const old = place.scene.html
     const write = (html: string) =>
       app(
-        library.sceneWritten({ project: project.id, scene: snap.scene, html }),
+        library.sceneWritten({ project: project.id, scene: snap.scene, html, counts: false }),
       )
     app(
       library.snapshotTaken({
