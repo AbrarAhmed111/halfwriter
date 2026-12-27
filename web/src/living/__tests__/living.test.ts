@@ -44,6 +44,32 @@ describe('what a character can know', () => {
     expect(mind.passages).toBeLessThan(mindOf(story, mara(story), 12, 60_000).passages)
   })
 
+  it('gives them what the notes on others say about them, except what is hidden', () => {
+    const story = novel()
+    story.entities = story.entities.map(e => e.name.startsWith('John')
+      ? { ...e, past: 'Mara’s parents took John in when he was nine. John keeps a debt secret from Mara. He once stole a boat. He spent years looking for Mara after she vanished.', relationships: [...e.relationships!, { to: 'mara', verb: 'is mourning', since: 'Chapter 1' }, { to: 'mara', verb: 'is married to', since: 'Chapter 9' }] }
+      : e).concat({ ...story.entities[3], id: 'theory', kind: 'lore', name: 'Theory', summary: 'Mara may never have existed since childhood.' })
+    const { text } = mindOf(story, mara(story), 2, 60_000)
+    expect(text).toContain('About John Hale: Mara’s parents took John in when he was nine.')
+    expect(text).toContain('John Hale is in love with Mara Voss')
+    expect(text).not.toMatch(/debt|stole a boat|vanished|mourning|married|existed/)
+  })
+
+  it('takes pages only from the chapters picked', () => {
+    const story = novel()
+    const { text } = mindOf(story, mara(story), 5, 60_000, [5])
+    expect(text).toContain('(Chapter 5)')
+    expect(text).not.toContain('(Chapter 2)')
+    expect(meetKey('novel', 'mara', 5, [2, 5])).not.toBe(meetKey('novel', 'mara', 5))
+  })
+
+  it('keeps a note that shares only a few words with a long secret', () => {
+    const secret = 'Believes they give something valuable to grieving people and deserve to earn a living, and does not know that the business practices sometimes involve deception'
+    const past = 'His family took in grieving people.'
+    expect(without(past, [secret], new Set())).toBe(past)
+    expect(without('The business practices involve deception.', [secret], new Set())).toBe('')
+  })
+
   it('takes out the sentence, not the whole note', () => {
     expect(without('He likes tea. He poisoned the well. He sings.', ['Poisoned the well'], new Set())).toBe('He likes tea. He sings.')
   })

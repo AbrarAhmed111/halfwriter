@@ -17,6 +17,7 @@ import { cn } from '@/utils/text'
 import type { Message, Note, Project } from '@/utils/types'
 import { NoteCard } from './note-card'
 import { Refs } from './refs'
+import { said, untagged } from './said'
 import { Source } from './source'
 
 const PageChange = dynamic(() => import('@/components/write/page-change').then(m => m.PageChange))
@@ -239,7 +240,7 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
       <AiMark made={m.ai} named className="flex" />
       {text.map((p, j) => (
         <p key={j} className={cn('max-w-[68ch] break-words text-md', busy && !stage && j === text.length - 1 && 'pencil-caret')}>
-          {unlabelled(p)}
+          {said(unlabelled(p))}
         </p>
       ))}
       {busy && stage && <p className="pencil-caret text-md text-ink-3">{stage}…</p>}
@@ -291,7 +292,7 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
             <IconButton
               label={copied ? 'Copied' : 'Copy'}
               onClick={() => {
-                navigator.clipboard.writeText(text.join('\n\n')).then(() => {
+                navigator.clipboard.writeText(untagged(text.join('\n\n'))).then(() => {
                   setCopied(true)
                   clearTimeout(timer.current)
                   timer.current = setTimeout(() => setCopied(false), 2_000)

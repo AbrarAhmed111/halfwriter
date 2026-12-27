@@ -1,4 +1,4 @@
-import { chaptersOf, firstName, writtenChapters } from '@/utils/text'
+import { chaptersOf, firstName, locate, writtenChapters } from '@/utils/text'
 import { namedIn, remember } from '@/memory/chunks'
 import { termsOf } from '@/memory/search'
 import type { Entity, Project } from '@/utils/types'
@@ -24,6 +24,17 @@ export function darkTo(project: Project, person: Entity, chapter: number): strin
   ]
 }
 
+/** How many words must be shared with a secret to give it away. A long one shares a few with nearly anything. */
+const enough = (secret: string[]) => (secret.length <= 2 ? 1 : Math.max(2, Math.ceil(secret.length / 5)))
+
+/** Notes about others that say outright they are hidden from somebody. */
+const HUSHED = /\b(?:secret|hid(?:e|es|ing|den)?|lie[sd]?|lying|deceiv|decept|betray|cheat|pretend|conceal|never (?:told|tells)|know(?:s|ing)? nothing|unaware|without (?:his|her|their|\p{Lu}\p{L}+[’']s) knowledge|(?:doesn|don|didn)[’']t know|(?:does|do|did) not (?:\w+ )?know)/iu
+
+/** A shared upbringing, which both sides remember. Anything else in a note may be yet to come, or only for the author. */
+const UPBRINGING = /\b(?:parents|raised|grew up|growing up|brought up|childhood|adopted|orphan(?:ed)?|took (?:\S+ )?in|taken in|as (?:children|kids|boys|girls)|(?:at|in) school|schoolmates?|classmates?)\b/iu
+/** Ends that nobody can speak of while they live. */
+const DOOM = /\b(?:kill|murder|mourn|griev|dead|death|dies|avenge|haunt)/iu
+
 const sentences = (text: string) => text.match(/[^.!?…]+(?:[.!?…]+[”"’']?|$)\s*/g) ?? []
 
 /** Leaves out the sentences of a note that say something they don't know. An AI can't give away what it never gets. */
@@ -34,15 +45,34 @@ export function without(text: string | undefined, dark: string[], names: Set<str
       const said = new Set(termsOf(s))
       return !secrets.some(secret => {
         const shared = secret.filter(t => said.has(t)).length
-        return shared >= 2 || (shared === 1 && secret.length <= 2)
+        return shared >= enough(secret)
       })
     })
     .join('')
     .trim()
 }
 
-/** Everything a character has to go on at the end of a chapter, and nothing that comes later or is kept from them. */
-export function mindOf(project: Project, person: Entity, chapter: number, room: number) {
+/** What the notes on everyone else say about this person. A shared past is often only written down on one side. */
+function toldOf(project: Project, person: Entity, chapter: number) {
+  const names = (text: string) => namedIn([person], text).length > 0
+  const others = project.entities.filter(e => e.id !== person.id && e.kind === 'character')
+  const later = (since: string) => Number(/\d+/.exec(since)?.[0] ?? 0) > chapter
+  return [
+    ...others.flatMap(e => [
+      ...(e.relationships ?? []).filter(r => r.to === person.id && !later(r.since) && !DOOM.test(r.verb)).map(r => `${e.name} ${r.verb} ${person.name}`),
+      ...[e.past, e.summary].flatMap(text => sentences(text ?? '')).filter(s => names(s) && UPBRINGING.test(s)).map(s => `About ${e.name}: ${s.trim()}`),
+    ]),
+    ...project.facts
+      .filter(f => f.status === 'canon' && (f.entity === person.id || names(f.text)) && (locate(project, f.scene)?.chapterNo ?? Infinity) <= chapter)
+      .map(f => f.text),
+  ].filter(text => !HUSHED.test(text))
+}
+
+/**
+ * Everything a character has to go on at the end of a chapter, and nothing that comes later or is kept from them.
+ * With `only`, the pages come from just those chapters.
+ */
+export function mindOf(project: Project, person: Entity, chapter: number, room: number, only?: number[]) {
   const dark = darkTo(project, person, chapter)
   const names = new Set(project.entities.flatMap(e => termsOf([e.name, ...e.aliases].join(' '))))
   const open = (text?: string) => without(text, dark, names)
@@ -73,12 +103,13 @@ export function mindOf(project: Project, person: Entity, chapter: number, room: 
       .filter(p => p.status !== 'rejected' && p.status !== 'proposed' && p.knows?.some(k => k.who === person.id && (k.from ?? 0) <= chapter))
       .map(p => `- You are in on this, and keep it to yourself unless you have a reason not to: ${p.text}`)
       .join('\n'),
+    list('What other notes say about you:', [...new Set(toldOf(project, person, chapter))]),
   ].filter(Boolean).join('\n').slice(0, Math.floor(room / 2))
 
   // How someone has talked so far says more than any note. The latest passages come first when there isn't room for all.
   let left = room - about.length
   const lived = remember(project).chunks
-    .filter(c => c.kind === 'prose' && (c.chapter ?? 0) <= chapter && c.who.includes(person.id))
+    .filter(c => c.kind === 'prose' && (c.chapter ?? 0) <= chapter && (!only || only.includes(c.chapter ?? 0)) && c.who.includes(person.id))
     .reverse()
     .filter(c => (left -= c.body.length + 20) >= 0)
     .reverse()
@@ -95,7 +126,7 @@ export function letsSlip(project: Project, person: Entity, chapter: number, aske
   return darkTo(project, person, chapter).find(d => {
     const telling = [...new Set(termsOf(d))].filter(t => !names.has(t))
     const hit = telling.filter(t => fresh.has(t)).length
-    return hit >= 2 || (hit === 1 && telling.length <= 2)
+    return telling.length > 0 && hit >= enough(telling)
   })
 }
 

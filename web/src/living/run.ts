@@ -111,7 +111,8 @@ export function refuseUpdate(id: string, update: NoteUpdate) {
 }
 
 /** What this talk is kept under. Someone in chapter 3 isn't who they are in chapter 20. */
-export const meetKey = (project: string, who: string, chapter: number) => `${project}/${who}/${chapter}`
+export const meetKey = (project: string, who: string, chapter: number, only?: number[]) =>
+  `${project}/${who}/${only ? only.join('+') : chapter}`
 
 export const stopMeet = (key: string) => running.get(key)?.abort()
 
@@ -122,11 +123,11 @@ const historyOf = (lines: Said[]): Turn[] =>
     return [{ role: 'user' as const, content: line.text }, { role: 'assistant' as const, content: reply.text }]
   }).slice(-40)
 
-/** Asks a character something. They get only what they can know at the end of that chapter. */
-export async function askThem(id: string, who: string, chapter: number, text: string) {
+/** Asks a character something. They get only what they can know at the end of that chapter, from the pages of `only` if given. */
+export async function askThem(id: string, who: string, chapter: number, text: string, only?: number[]) {
   const story = storyOf(id)
   const person = story?.entities.find(e => e.id === who)
-  const key = meetKey(id, who, chapter)
+  const key = meetKey(id, who, chapter, only)
   if (!story || !person || running.has(key) || !text.trim()) return
   const history = historyOf(getState().living.meets[key] ?? [])
   const reply = uid('said')
@@ -136,8 +137,8 @@ export async function askThem(id: string, who: string, chapter: number, text: st
   running.set(key, stop)
   let soFar = ''
   try {
-    const { text: mind } = mindOf(story, person, chapter, isOwn() ? ROOM.own : ROOM.online)
-    const when = `It is the end of chapter ${chapter}.`
+    const { text: mind } = mindOf(story, person, chapter, isOwn() ? ROOM.own : ROOM.online, only)
+    const when = `It is the end of chapter ${chapter}.${only ? ` You get only the pages of these chapters: ${only.join(', ')}.` : ''}`
     const made = await compose(
       { task: 'meet', context: `${when}\n\n${mind}`, text: text.trim(), history },
       { project: id, signal: stop.signal, onText: (said, ai) => show({ text: (soFar = said), ...(ai && { ai }) }) },

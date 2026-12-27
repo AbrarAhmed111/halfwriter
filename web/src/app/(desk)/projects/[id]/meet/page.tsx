@@ -3,6 +3,8 @@
 import { ArrowUp, Copy, RefreshCw, Square, TriangleAlert, Trash2 } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChapterPick } from '@/components/story/chapter-pick'
+import { said, untagged } from '@/components/story/said'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -19,7 +21,7 @@ import { cn } from '@/utils/text'
 
 const none: Said[] = []
 
-/** A talk with someone from the story, as they are at the end of one chapter. Nothing said here becomes part of the story. */
+/** A talk with someone from the story, as they are at the end of the last chapter picked. Nothing said here becomes part of the story. */
 export default function MeetPage() {
   const project = useProject()!
   const app = useApp()
@@ -27,12 +29,16 @@ export default function MeetPage() {
   const people = project.entities.filter(e => e.kind === 'character')
   const chapters = useMemo(() => chaptersToMeet(project), [project])
   const [who, setWho] = useState(params.get('who') ?? '')
-  const [at, setAt] = useState(chapters.length)
+  /** Null stands for every chapter. */
+  const [at, setAt] = useState<number[] | null>(null)
   const [text, setText] = useState('')
   const connected = useStore(s => anyConnected(s.ais))
   const person = people.find(p => p.id === who) ?? people[0]
-  const chapter = Math.min(Math.max(1, at), chapters.length)
-  const key = meetKey(project.id, person?.id ?? '', chapter)
+  const picked = chapters.map(c => c.no).filter(no => !at || at.includes(no))
+  const chapter = picked[picked.length - 1] ?? 0
+  // Every chapter up to the last one picked needs no list.
+  const only = picked.length === chapter ? undefined : picked
+  const key = meetKey(project.id, person?.id ?? '', chapter, only)
   const lines = useStore(s => s.living.meets[key] ?? none)
   const last = lines[lines.length - 1]
   const [busyKeys, setBusyKeys] = useState<string[]>([])
@@ -61,9 +67,9 @@ export default function MeetPage() {
 
   const name = shortName(person)
   const ask = (question: string) => {
-    if (!question.trim() || busy) return
+    if (!question.trim() || busy || !chapter) return
     setBusyKeys(k => [...k, key])
-    void askThem(project.id, person.id, chapter, question).finally(() => setBusyKeys(k => k.filter(x => x !== key)))
+    void askThem(project.id, person.id, chapter, question, only).finally(() => setBusyKeys(k => k.filter(x => x !== key)))
   }
   const again = () => {
     const question = lines[lines.length - 2]
@@ -76,7 +82,7 @@ export default function MeetPage() {
   return (
     <Page
       title={`Talk to ${name}`}
-      lead="They answer as they are at the end of the chapter you pick. What they say is a rehearsal: nothing here changes your story or your notes."
+      lead="They answer as they are at the end of the last chapter you pick, from the chapters you pick. What they say is a rehearsal: nothing here changes your story or your notes."
       className="max-w-3xl"
     >
       <div className="flex flex-wrap items-end gap-3">
@@ -87,12 +93,10 @@ export default function MeetPage() {
             {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <label className="min-w-0 flex-1 basis-40 text-sm font-semibold text-ink-2">
-          At the end of
-          <select className="field mt-1 w-full font-normal text-ink" value={chapter} onChange={e => setAt(Number(e.target.value))}>
-            {chapters.map(c => <option key={c.no} value={c.no}>Chapter {c.no}: {c.title}</option>)}
-          </select>
-        </label>
+        <div className="min-w-0 flex-1 basis-40 text-sm font-semibold text-ink-2">
+          Chapters they know
+          <ChapterPick chapters={chapters} picked={picked} onPick={setAt} />
+        </div>
         {lines.length > 0 && (
           <Button
             look="quiet"
@@ -110,7 +114,7 @@ export default function MeetPage() {
       <div className="mt-8 space-y-6" role="log" aria-label={`Talk with ${name}`}>
         {!lines.length && (
           <div className="flex flex-wrap gap-2">
-            {starts.map(s => <Button key={s} onClick={() => ask(s)}>{s}</Button>)}
+            {starts.map(s => <Button key={s} disabled={!chapter} onClick={() => ask(s)}>{s}</Button>)}
           </div>
         )}
         {lines.map((l, i) =>
@@ -119,7 +123,7 @@ export default function MeetPage() {
           ) : (
             <div key={l.id} className="max-w-[92%]">
               <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink-2">{name} <AiMark made={l.ai} /></p>
-              {l.text ? <p className={cn('whitespace-pre-wrap text-md leading-relaxed', l.failed && 'text-ink-3')}>{l.text}</p> : <Caret busy />}
+              {l.text ? <p className={cn('whitespace-pre-wrap text-md leading-relaxed', l.failed && 'text-ink-3')}>{said(l.text)}</p> : <Caret busy />}
               {l.slip && (
                 <p className="mt-2 flex gap-2.5 rounded-xl bg-draft-wash px-4 py-3 text-sm">
                   <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
@@ -130,7 +134,7 @@ export default function MeetPage() {
               {!busy && l.text && (
                 <div className="mt-1 flex gap-1">
                   {!l.failed && (
-                    <Button size="sm" look="quiet" onClick={() => navigator.clipboard.writeText(l.text).then(() => notifyDone('Copied'), () => notifyOops('Your browser didn’t let me copy that'))}>
+                    <Button size="sm" look="quiet" onClick={() => navigator.clipboard.writeText(untagged(l.text)).then(() => notifyDone('Copied'), () => notifyOops('Your browser didn’t let me copy that'))}>
                       <Copy className="h-4 w-4" /> Copy
                     </Button>
                   )}
@@ -147,7 +151,7 @@ export default function MeetPage() {
         className="sticky bottom-0 mt-6 bg-sheet pb-4 pt-2"
         onSubmit={e => {
           e.preventDefault()
-          if (busy || !text.trim()) return
+          if (busy || !chapter || !text.trim()) return
           ask(text)
           setText('')
         }}
@@ -170,7 +174,7 @@ export default function MeetPage() {
           {busy ? (
             <Button aria-label="Stop" className="h-11" onClick={() => stopMeet(key)}><Square className="h-3 w-3 fill-current" /> Stop</Button>
           ) : (
-            <Button type="submit" look="primary" aria-label="Send" className="h-11" disabled={!text.trim()}><ArrowUp className="h-[18px] w-[18px]" /></Button>
+            <Button type="submit" look="primary" aria-label="Send" className="h-11" disabled={!chapter || !text.trim()}><ArrowUp className="h-[18px] w-[18px]" /></Button>
           )}
         </div>
         <p className="mt-2 text-sm text-ink-3">This talk is gone once you close or reload the tab. Copy what you want to keep.</p>
