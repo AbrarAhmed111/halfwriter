@@ -280,7 +280,8 @@ export function prepare(project: Project, reads: Reads | undefined, person: Enti
     pieces.push({ id: 'voice', name: 'Things you have said around whoever this is about', text: voice, tier: 'found', score: 0.95 })
     why.voice = 'It is how they talk'
   }
-  let left = room - context.length - voice.length
+  // Where there is room, how they talk takes nothing from what they know.
+  let left = room - context.length - (room < 10_000 ? voice.length : 0)
   // Half of what is left is for what they know, so that long pages can't push it out.
   let forKnown = Math.floor(left / 2)
   // A handful to a piece, so that the server can leave out the least useful ones when a model holds little.

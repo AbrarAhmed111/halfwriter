@@ -1,6 +1,36 @@
 # AI token use, context and cost: audit and plan
 
-Date: 2026-12-27. Status: **waiting for the author's approval. Nothing here has been built.**
+Date: 2026-12-27. Status: **partly built.** The author asked for the savings that cost no intelligence. The sections below describe the app as it was before.
+
+## What was built
+
+| Improvement | Built |
+| --- | --- |
+| 1. Record all use | Stopped and broken-off answers (as marked estimates), file imports, embeddings, cache writes, tries and times. Prices for Haiku 5.5 and two Gemini Flash-Lite models. Not yet: which chapter or conversation, asked or background, thinking tokens |
+| 2. Caching in story chat | Marks fixed, earlier messages marked, and everything that depends on the question placed next to it. Old messages leave five exchanges at a time |
+| 3. Caching in Character Talk | One stable part for each person and moment. Lines said around the person asked about now come with the question |
+| 10. Search places | Lines of up to 40 words have their own places, so they can't push out pages |
+| 13. Rereads | Scenes are compared by their words. Older stamps still count, so nothing is read again because of this change |
+| 14. Edit context | The instructions for an edit are marked. Context is still sent for each part |
+
+Also fixed: a broad question filled the budget and dropped the rules of the world, because they scored lowest. They now score higher than scenes nobody asked about, and chat and plan have 2,000 tokens more room.
+
+Not built, because each could cost quality or needs its own tests: 4 to 9, 11, 12 and 15. Number 16 was left for the author to decide.
+
+### Measured before and after
+
+The old and the new code built the same 24-question conversation and the same 24-question talk for the synthetic books. Claude's caching was simulated with its published prices, with no pause of more than 5 minutes. No AI was called. "Paid" is input in normal-price tokens, on average for each question.
+
+| | Sent before | Sent now | Paid before | Paid now | Change |
+| --- | --- | --- | --- | --- | --- |
+| Chat, 10 chapters | 11,903 | 12,664 | 11,708 | 7,143 | -39% |
+| Chat, 60 chapters | 16,605 | 17,380 | 16,251 | 7,929 | -51% |
+| Chat, 100 chapters | 19,164 | 20,041 | 18,663 | 7,422 | -60% |
+| Talk, 10 chapters | 10,540 | 10,786 | 10,540 | 8,928 | -15% |
+| Talk, 60 chapters | 10,515 | 10,843 | 10,515 | 8,977 | -15% |
+| Talk, 100 chapters | 10,436 | 10,673 | 10,436 | 8,941 | -14% |
+
+Every line the old code gave the AI in chat is still sent. In talks 99.7% is, and the rest are the least relevant passages, exchanged for others. Slightly more is sent now, so an AI that reuses nothing costs 2% to 6% more for each question.
 
 The brief this answers was cut off at "C. Optimization opportunities, rank improvements". Sections C to H below continue it in the way the rest of the brief suggests.
 

@@ -34,6 +34,13 @@ describe('what an AI can reuse from one question to the next', () => {
     }
   })
 
+  it('keeps the rules of the world when a broad question fills the room', async () => {
+    const { pieces } = await start('How is the story progressing?', 'chat')
+    const score = (id: string) => pieces.find(p => p.id === id)!.score
+    const nearby = pieces.filter(p => p.tier === 'found' && p.id.includes(':part-')).map(p => p.score)
+    expect(score('lore-tide')).toBeGreaterThan(Math.min(...nearby))
+  })
+
   it('still holds whoever the question is about, next to it', async () => {
     const { found } = await start('What does John Hale want?', 'chat')
     expect(found.join('\n')).toContain('John Hale')

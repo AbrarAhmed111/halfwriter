@@ -198,7 +198,7 @@ Things worth knowing when changing it:
 - **No AI where none is needed.** Searching, ranking, spotting names and the check after a rewrite all run in code.
 
 The Memory page shows this for each answer: tokens read, reused and written, what was sent and why, what was left out
-and why, and the cost when the price is known. Signed in, the numbers are also kept in `ai_usage`. It holds no story text.
+and why, and the cost when the price is known. Signed in, the numbers are also kept in `ai_usage`, also for answers that were stopped or broke off (as estimates), for a file being imported (story `import`) and for search by meaning (story `meaning`). It holds no story text.
 
 Tokens are estimated from the length of the text before a request, separately for each family of models, and corrected
 by what the provider really counted. "Not sent" is an estimate, not a bill.

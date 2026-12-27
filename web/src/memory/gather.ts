@@ -122,6 +122,8 @@ const depths: Record<JobId, Depth> = {
 const PATIENCE = 1_500
 /** A piece has to be at least this relevant, or it is only noise. */
 const WORTH = 0.3
+/** What holds everywhere is worth more than a scene nobody asked about, which a broad question brings several of. */
+const KEPT = 0.8
 /** Words up to which a piece is only a line, like a fact or a tie. */
 const LINE = 40
 const HERE = '[…the passage goes here…]'
@@ -398,7 +400,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   from('style', { tier: 'story', score: 1, must: true })
   from('rules', { tier: 'story', score: 1, must: true })
   if (depth.cast !== 'names') {
-    from('overview', { tier: 'story', score: 0.75, brief: project.overview?.premise })
+    from('overview', { tier: 'story', score: talking ? KEPT : 0.75, brief: project.overview?.premise })
     const settled = project.decisions.filter(d => d.status !== 'rejected')
     // A long list is searched like everything else, so only what matters here is sent.
     if (settled.length <= 12) from('decisions', { tier: 'story', score: 0.95, must: true })
@@ -449,10 +451,12 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       }, close ? 'They are in it' : 'They are in this scene')
     }
     // The rules of a world hold everywhere.
-    project.entities.filter(e => e.kind === 'lore' && (talking || !present.includes(e.id))).forEach(e => {
+    const lore = project.entities.filter(e => e.kind === 'lore' && (talking || !present.includes(e.id)))
+    const few = talking && lore.reduce((n, e) => n + profile(e, false, past).length, 0) <= 12_000
+    lore.forEach(e => {
       const id = `lore-${e.id}`
       const close = near.has(e.id)
-      add({ id, name: `${e.name} [${e.id}]`, tier: 'story', score: close ? 0.96 : 0.55, text: profile(e, false, past), brief: profile(e, true, past) })
+      add({ id, name: `${e.name} [${e.id}]`, tier: 'story', score: close ? 0.96 : few ? KEPT : 0.55, text: profile(e, false, past), brief: profile(e, true, past) })
       if (talking && present.includes(e.id) && !off.includes(id))
         add({
           id: `more-${e.id}`, name: `More about ${e.name} [${e.id}]`, tier: 'found', score: close ? 0.96 : 0.45,
