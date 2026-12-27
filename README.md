@@ -180,6 +180,10 @@ npm run test:web    # Jest (web)
 npm run test:llm    # pytest (llm)
 ```
 
+[`.github/workflows/checks.yml`](.github/workflows/checks.yml) runs both suites, the
+type check, the linter and the build on every pull request and every push to `main`.
+It needs no secrets.
+
 ## Root scripts reference
 
 | Command | Runs |
