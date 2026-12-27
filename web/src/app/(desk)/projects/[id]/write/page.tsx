@@ -1,6 +1,8 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState } from 'react'
+import { Opening } from '@/components/find/opening'
 import { ChatPanel } from '@/components/write/chat-panel'
 import { NotesPanel } from '@/components/write/notes-panel'
 import { SceneDetails } from '@/components/write/scene-details'
@@ -11,11 +13,14 @@ import { desk } from '@/store/deskSlice'
 import { useApp, usePrefs, useProject, useStore } from '@/store/hooks'
 import { cn, locate, scenesOf } from '@/utils/text'
 
+const FindPanel = dynamic(() => import('@/components/find/find-panel'), { ssr: false, loading: Opening })
+
 export default function WritePage() {
   const app = useApp()
   const project = useProject()!
   const { panel } = usePrefs()
   const focus = useStore(s => s.desk.focus)
+  const finding = useStore(s => s.desk.find > 0)
   const api = useRef<EditorApi | null>(null)
   const [exitShown, setExitShown] = useState(false)
   const [details, setDetails] = useState(false)
@@ -60,12 +65,12 @@ export default function WritePage() {
       }
       if (e.key === '/') {
         e.preventDefault()
-        app(desk.prefsSet({ panel: panel ? null : 'chat' }))
+        app(desk.prefsSet({ panel: panel && !finding ? null : 'chat' }))
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [app, focus, panel])
+  }, [app, finding, focus, panel])
 
   // In focus mode the way out appears only when the mouse moves.
   useEffect(() => {
@@ -122,10 +127,11 @@ export default function WritePage() {
         )}
       </main>
 
-      {!focus && panel === 'chat' && (
+      {!focus && finding && <FindPanel project={project} place={place} />}
+      {!focus && !finding && panel === 'chat' && (
         <ChatPanel project={project} place={place} opened={shown.current !== panel} />
       )}
-      {!focus && panel === 'notes' && (
+      {!focus && !finding && panel === 'notes' && (
         <NotesPanel
           project={project}
           place={place}

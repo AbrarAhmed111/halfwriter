@@ -36,6 +36,8 @@ export interface DeskState {
   prefs: Prefs
   focus: boolean
   palette: boolean
+  /** Find and replace: 0 when closed, and one more each time it is asked for. */
+  find: number
   saving: 'saved' | 'saving'
   engine: 'ready' | 'reading' | 'writing'
   /** Stories an AI is checking right now, and how many parts of each it has read. */
@@ -81,6 +83,7 @@ const initialState: DeskState = {
   prefs: defaultPrefs,
   focus: false,
   palette: false,
+  find: 0,
   saving: 'saved',
   engine: 'ready',
   checks: {},
@@ -108,12 +111,18 @@ const deskSlice = createSlice({
     },
     prefsSet(state, action: PayloadAction<Partial<Prefs>>) {
       Object.assign(state.prefs, action.payload)
+      // Both stand beside the page.
+      if (action.payload.panel) state.find = 0
     },
     focusSet(state, action: PayloadAction<boolean>) {
       state.focus = action.payload
     },
     paletteSet(state, action: PayloadAction<boolean>) {
       state.palette = action.payload
+    },
+    findSet(state, action: PayloadAction<boolean>) {
+      state.find = action.payload ? state.find + 1 : 0
+      if (action.payload) state.focus = false
     },
     savingSet(state, action: PayloadAction<DeskState['saving']>) {
       state.saving = action.payload
