@@ -1,6 +1,7 @@
 import { chaptersOf, writtenChapters } from '@/utils/text'
-import type { Project } from '@/utils/types'
+import type { Message, Project } from '@/utils/types'
 import { namedIn, type ChunkKind } from './chunks'
+import { termsOf } from './search'
 
 /** What a question or a passage is about, as far as its words tell. */
 export interface Aim {
@@ -19,7 +20,7 @@ const SORTS: [RegExp, ChunkKind[]][] = [
   [/\b(why|motiv\w*|wants?|reasons?|feels?|feelings?|believes?)\b/i, ['person', 'bond', 'plan', 'secret']],
   [/\b(relationship|between|each other|together|friends?|love|trust|hate|married|history with|first (?:meet|met))\b/i, ['bond', 'person', 'event']],
   [/\b(when|timeline|before|after|year|how long|order of)\b/i, ['event', 'summary']],
-  [/\b(plan\w*|going to|will|future|later|ending|ends?|dies?|death|kill\w*|twist|reveal\w*|what if|foreshadow\w*|mystery)\b/i, ['plan', 'secret', 'question', 'overview']],
+  [/\b(plan\w*|going to|will|future|later|ending|ends?|die[sd]?|dying|dead|death|kill\w*|twist|reveal\w*|what if|foreshadow\w*|mystery)\b/i, ['plan', 'secret', 'question', 'overview']],
   [/\b(decided?|decision|agreed?|canon|ruled out|rejected)\b/i, ['decision', 'plan']],
   [/\b(where|place|city|town|house|room)\b/i, ['place', 'prose']],
   [/\b(magic|rules?|law|world|works?|allowed)\b/i, ['rule', 'fact', 'group']],
@@ -55,4 +56,28 @@ export function aimOf(project: Project, text: string, chapter: number): Aim {
     chapters: [...chapters],
     kinds: [...new Set(SORTS.flatMap(([test, kinds]) => (test.test(text) ? kinds : [])))],
   }
+}
+
+/** Words that point back at something said before. */
+const BACK = /\b(?:he|she|it|they|him|her|his|hers|its|them|their|theirs|again|else|more)\b|^\W*(?:and|but|so|or|then|also|what about|how about)\b/i
+
+/** Whether a question says by itself what it is about. “?”, “why?” and “what does he want?” don't. */
+function standsAlone(project: Project, question: string) {
+  if (BACK.test(question)) return false
+  const { who, chapters } = aimOf(project, question, 1)
+  return who.length > 0 || chapters.length > 0 || termsOf(question).length > 1
+}
+
+/** What to look a question up by: its own words, and what came before when it leans on that. */
+export function seeking(project: Project, question: string, before: Message[]) {
+  if (!before.length || standsAlone(project, question)) return question
+  const said: string[] = []
+  const last = before[before.length - 1]
+  if (last.from === 'ai' && !last.failed) said.unshift(last.text.join(' ').slice(0, 300))
+  for (const m of before.filter(b => b.from === 'you').slice(-4).reverse()) {
+    const asked = m.text.join(' ')
+    said.unshift([asked, m.about].filter(Boolean).join(' ').slice(0, 600))
+    if (standsAlone(project, asked)) break
+  }
+  return [...said, question].filter(Boolean).join('\n')
 }

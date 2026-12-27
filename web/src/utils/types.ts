@@ -329,8 +329,12 @@ export interface Message {
   from: 'you' | 'ai'
   text: string[]
   cites: string[]
+  /** The words of the story a question is about. */
+  about?: string
   /** No answer came. The text says why. */
   failed?: boolean
+  /** Nothing in Settings would have helped, only another try. */
+  passing?: boolean
   /** The AI that answered. Ready-made answers have none. */
   ai?: Made
   /** Entries, plans and decisions the answer drew on. */

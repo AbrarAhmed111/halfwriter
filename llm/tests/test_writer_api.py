@@ -224,6 +224,18 @@ def test_prompts_carry_the_job():
     assert [m["content"] for m in messages] == ["Who?", "Emily.", "Why?"]
 
 
+def test_the_chat_answers_the_author_and_not_the_open_page():
+    system, messages, _ = prompt(
+        task="chat", text="?", history=[
+            {"role": "user", "content": "how do jay dies?"}, {"role": "assistant", "content": "(never answered)"}],
+        pieces=[{"id": "now", "name": "The scene that is open", "text": "Manchester.", "tier": "scene"},
+                {"id": "f", "name": "Chapter 9", "text": "Jay fell.", "tier": "found"}])
+    rules = " ".join(system.split())
+    assert "still waiting for an answer" in rules and "Don't comment on it" in rules
+    assert messages[0]["content"] == "how do jay dies?"
+    assert messages[-1]["content"].endswith("</found>\n\nThe author's message:\n?")
+
+
 def test_planning_says_what_to_do_with_a_no():
     system, messages, _ = prompt(task="plan", text="naa", history=[
         {"role": "user", "content": "How should it end?"}, {"role": "assistant", "content": "She dies."}])

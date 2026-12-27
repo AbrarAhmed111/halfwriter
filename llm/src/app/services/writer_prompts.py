@@ -32,8 +32,17 @@ Keep its facts, names, point of view and tense. Never add events, characters or 
 Keep the same number of paragraphs, one per line.
 Reply with the new passage only: no introduction, no quotation marks around the whole, no notes, no Markdown."""
 
-_CHAT = """Answer the author's question about their story in one to four short paragraphs of plain text, no Markdown.
-Use only what you are given of the story. If it isn't there, say you couldn't find it.
+_CHAT = """You are talking with the author about their book, in your own plain voice, not the voice of the story.
+Answer the author's message in one to four short paragraphs of plain text, no Markdown. Start with the answer itself.
+Read the message for what it means, however short, casual or misspelled it is, and as a reply to what was said before.
+When an earlier question was never answered and the message only nudges, like "?" or "hello?", the author is still waiting
+for an answer to that question: give it now. When nothing was said before, ask in one short sentence what they want to know.
+The scene that is open is only where the author happens to be. Don't comment on it, or on the writing, unless asked.
+Use only what you are given of the story, and read it like a careful reader: what the events plainly show is an answer, even
+when no sentence spells it out. Tell what happened, and don't say that the story doesn't say it.
+Only when nothing you are given bears on the question, say in one sentence that you couldn't find it. If the question takes
+something for granted that hasn't happened, say that it hasn't happened in the story so far.
+When you can't tell what is meant, ask one short question. Answer a greeting or thanks in one short, friendly sentence.
 Scenes and notes are labelled like [c9s1]. When a sentence rests on one, put its label at the end of the sentence.
 The author knows the plan and the secrets, so talk about them openly. If the story goes against them, say so.
 Prose for the book itself must never give them away.
@@ -373,5 +382,7 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
     system += [f"{job}\n\n{here}".strip(), ""] if request.task in _AGAIN else [f"{job}\n\n{here}".strip()]
     # What was looked up for this one question goes next to it, so that everything before it can be reused.
     if found:
-        ask = f"<found>\n{found}\n</found>\n\n{ask}"
+        # A message as short as "?" would drown behind all that.
+        whose = "The author's message:\n" if request.task in _AGAIN else ""
+        ask = f"<found>\n{found}\n</found>\n\n{whose}{ask}"
     return Prompt(system, [*history, {"role": "user", "content": ask}], answer, _EFFORT.get(job_of(request)), fitted)

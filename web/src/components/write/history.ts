@@ -10,19 +10,24 @@ const changed = ({ done = [], undone }: Message) => {
   return [...(undone && made.length ? ['(The author took these changes back:)'] : []), ...made, ...missed]
 }
 
+/** Stands in for an answer that never came. Without the question, a “?” sent after it would be about nothing. */
+const UNANSWERED = '(This was never answered.)'
+
+/** A question as it is sent, with the words of the story it is about. */
+export const askedOf = (q: string, about?: string) => (about ? `About “${about}”: ${q}` : q)
+
 /** What was asked and answered so far, for a follow-up question to build on. */
 export const historyOf = (chat: Message[]): Turn[] =>
   chat
     .flatMap((question, i) => {
       const reply = chat[i + 1]
-      if (question.from !== 'you' || reply?.from !== 'ai' || reply.failed) return []
-      const content = question.text.join('\n').trim().slice(0, 20_000)
+      if (question.from !== 'you' || reply?.from !== 'ai') return []
+      const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = [...reply.text, ...(reply.notes ?? []).map(noteLine), ...changed(reply)].join('\n').trim().slice(0, 20_000)
-      if (!said) return []
+      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(noteLine), ...changed(reply)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
-        { role: 'assistant' as const, content: said },
+        { role: 'assistant' as const, content: said || UNANSWERED },
       ]
     })
     .slice(-20)

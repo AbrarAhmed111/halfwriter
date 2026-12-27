@@ -106,7 +106,7 @@ export default function TalkPage() {
       if (made) show(made.text, { ai: made.ai }, true)
     } catch (error) {
       if (!control.signal.aborted) {
-        show(error instanceof WriterError ? error.message : 'Something went wrong. Try again.', { failed: true })
+        show(error instanceof WriterError ? error.message : 'Something went wrong. Try again.', { failed: true, passing: !(error instanceof WriterError) || error.passing })
         setText(typed => typed || q)
       }
     }
@@ -189,7 +189,7 @@ export default function TalkPage() {
                     {p}
                   </p>
                 ))}
-                {m.failed && (
+                {m.failed && !m.passing && (
                   <LinkButton href="/settings" size="sm">
                     Open Settings
                   </LinkButton>

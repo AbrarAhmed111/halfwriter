@@ -9,6 +9,8 @@ const STOP = new Set(
 /** The stem of a word, roughly: enough for “rings” to find “ring” and “promised” to find “promise”. */
 function stem(word: string) {
   const w = word.replace(/[’']s$|[’']/g, '')
+  // “How does he die?” is answered by “He died that night.”
+  if (/^(?:die[sd]?|dying|dead|deaths?)$/.test(w)) return 'die'
   if (w.length < 5) return w.length === 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w
   return w
     .replace(/(?:ies|ied)$/, 'y')

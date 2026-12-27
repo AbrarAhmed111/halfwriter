@@ -22,8 +22,17 @@ describe('what the co-writer remembers of a conversation', () => {
     expect(text).toBe('Like this.')
     expect(notes[0]).toMatchObject({ kind: 'twist', status: 'rejected', text: 'She died that night.', chapter: 41, knows: ['Kevin'] })
   })
-  it('still leaves out a question nothing answered', () => {
-    expect(historyOf([you('How?'), ai('')])).toEqual([])
-    expect(historyOf([you('How?'), { ...ai('No key.'), failed: true }])).toEqual([])
+  it('keeps a question nothing answered, so a “?” after it makes sense', () => {
+    for (const nothing of [ai(''), { ...ai('We couldn’t reach the server.'), failed: true }]) {
+      const turns = historyOf([you('How does Jay die?'), nothing])
+      expect(turns.map(t => t.role)).toEqual(['user', 'assistant'])
+      expect(turns[0].content).toBe('How does Jay die?')
+      expect(turns[1].content).toContain('never answered')
+      expect(turns[1].content).not.toContain('server')
+    }
+  })
+  it('keeps all of the words a question was about', () => {
+    const quote = 'The tide came in. '.repeat(20).trim()
+    expect(historyOf([{ ...you('Is this right?'), about: quote }, ai('Yes.')])[0].content).toBe(`About “${quote}”: Is this right?`)
   })
 })

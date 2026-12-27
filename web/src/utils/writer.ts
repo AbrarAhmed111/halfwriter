@@ -4,7 +4,7 @@ import type { Gathered } from '@/memory/gather'
 import { memory, type Run } from '@/store/memorySlice'
 import store from '@/store/store'
 import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Made, type Used } from './ais'
-import type { ActionId } from './cowriter'
+import { wait, type ActionId } from './cowriter'
 
 // Not taken from axios.ts, which would add all of axios to the writing page.
 const server = process.env.NEXT_PUBLIC_BASE_URL
@@ -38,7 +38,15 @@ type WriterEvent =
   | { type: 'error' }
 
 /** Something the writer can act on, in words to show them. */
-export class WriterError extends Error {}
+export class WriterError extends Error {
+  constructor(
+    message: string,
+    /** The connection was at fault, so another try may work and Settings can't help. */
+    readonly passing = false,
+  ) {
+    super(message)
+  }
+}
 
 const problems = {
   none: 'Connect an AI in Settings first.',
@@ -47,6 +55,13 @@ const problems = {
   settings: 'Your AI settings or your text didn’t fit. Check your models in Settings.',
   signIn: 'Sign in again to use your saved keys.',
 }
+
+const unreachable = () => new WriterError(problems.server, true)
+
+/** Waits before asking a server again that is starting up or lost for a moment. */
+const TRIES = [300, 1_200]
+/** What a proxy says while there is nothing behind it. */
+const AWAY = [502, 503, 504]
 
 /** How long to wait for the sign-in, which may have to be renewed first. */
 const SIGN_IN_WAIT = 8_000
@@ -59,14 +74,14 @@ export async function signInToken(signal: AbortSignal) {
   const givenUp = new Promise<never>((_, fail) => {
     stop = () => fail(signal.reason)
     signal.addEventListener('abort', stop)
-    timer = setTimeout(() => fail(new WriterError(problems.server)), SIGN_IN_WAIT)
+    timer = setTimeout(() => fail(unreachable()), SIGN_IN_WAIT)
   })
   // The account's client is bigger than the writing page needs for browser keys.
   const asked = import('@/lib/supabaseClient').then(m => m.supabase.auth.getSession())
   try {
     const { data, error } = await Promise.race([asked, givenUp])
     if (data.session) return data.session.access_token
-    throw new WriterError(error?.name === 'AuthRetryableFetchError' ? problems.server : problems.signIn)
+    throw error?.name === 'AuthRetryableFetchError' ? unreachable() : new WriterError(problems.signIn)
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', stop)
@@ -125,6 +140,21 @@ function note(
       .catch(error => console.error('Usage was not saved:', error))
 }
 
+/** Sends a request, again after a moment when nobody was there to take it. */
+async function reach(url: string, init: RequestInit & { signal: AbortSignal }) {
+  for (let tried = 0; ; tried++) {
+    const last = tried === TRIES.length
+    try {
+      const response = await fetch(url, init)
+      if (last || !AWAY.includes(response.status)) return response
+    } catch (error) {
+      if (last || init.signal.aborted) throw error
+    }
+    await wait(TRIES[tried], init.signal)
+    init.signal.throwIfAborted()
+  }
+}
+
 /**
  * Has the co-writer do something, showing the words as they come. Moves across the
  * writer's keys and AIs as they fail. Null when it was stopped.
@@ -167,7 +197,7 @@ export async function compose(
     // Only saved keys need it, so browser keys never wait on the account.
     const token = saved ? await signInToken(signal) : null
     const { read, ...rest } = { read: undefined, ...job }
-    const response = await fetch(`${server}/api/writer/stream`, {
+    const response = await reach(`${server}/api/writer/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify({ ...rest, ...(read && { pieces: read.pieces, whole: read.whole }), ais: route }),
@@ -175,7 +205,7 @@ export async function compose(
     })
     if (response.status === 401) throw new WriterError(problems.signIn)
     if (response.status === 422) throw new WriterError(problems.settings)
-    if (!response.ok || !response.body) throw new WriterError(problems.server)
+    if (!response.ok || !response.body) throw unreachable()
     for await (const event of readEvents(response.body)) {
       if (signal.aborted) return null
       switch (event.type) {
@@ -211,8 +241,8 @@ export async function compose(
   } catch (error) {
     if (signal.aborted) return null
     if (error instanceof WriterError) throw error
-    throw new WriterError(problems.server)
+    throw unreachable()
   }
   if (signal.aborted) return null
-  throw new WriterError(problems.server)
+  throw unreachable()
 }

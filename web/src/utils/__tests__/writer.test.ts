@@ -123,6 +123,23 @@ describe('asking the co-writer', () => {
     await expect(run()).rejects.toThrow('Settings')
   })
 
+  it('tries again by itself when the server is away for a moment', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fetched.mockResolvedValueOnce(new Response('', { status: 502 }))
+    fetched.mockResolvedValueOnce(new Response(bytes(...lines({ type: 'using', ...at(0) }, { type: 'text', text: 'Here.' }, { type: 'done', cut: false }))))
+    expect((await run())?.text).toBe('Here.')
+    expect(fetched).toHaveBeenCalledTimes(3)
+  })
+
+  it('doesn’t ask twice once words have come, and knows Settings can’t mend a connection', async () => {
+    reply({ type: 'using', ...at(0) }, { type: 'text', text: 'Cut o' })
+    await expect(run()).rejects.toMatchObject({ passing: true })
+    expect(fetched).toHaveBeenCalledTimes(1)
+    fetched.mockResolvedValue(new Response('{}', { status: 422 }))
+    await expect(run()).rejects.toMatchObject({ passing: false })
+    expect(fetched).toHaveBeenCalledTimes(2)
+  })
+
   it('stops quietly when the writer stops it', async () => {
     const control = new AbortController()
     fetched.mockImplementation(async () => {

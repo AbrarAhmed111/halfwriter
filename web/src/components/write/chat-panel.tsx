@@ -1,10 +1,10 @@
 'use client'
 
-import { ArrowUp, Check, Ellipsis, Eraser, Eye, Square, Undo2, X } from 'lucide-react'
+import { ArrowUp, Check, Ellipsis, Eraser, Eye, RotateCcw, Square, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Source } from '@/components/story/source'
 import { AiMark } from '@/components/ui/ai-mark'
-import { LinkButton } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { Dialog, Menu } from '@/components/ui/overlay'
 import { notifyDone } from '@/components/ui/toast'
 import { desk } from '@/store/deskSlice'
@@ -17,7 +17,7 @@ import { compose, WriterError } from '@/utils/writer'
 import { bring } from '@/memory/bring'
 import { Refs } from '@/components/story/refs'
 import { takeCites } from './context'
-import { chapters, historyOf } from './history'
+import { askedOf, chapters, historyOf } from './history'
 import { Reads } from './reads'
 import { SidePanel } from './side-panel'
 
@@ -87,26 +87,29 @@ export function ChatPanel({
   useEffect(() => () => run.current?.abort(), [])
 
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, again?: Message) => {
       const q = question.trim()
       if (!q) return
       run.current?.abort()
       follow.current = true
-      setText('')
-      const { quoted: quote, chats } = store.getState().desk
-      const history = historyOf(chats[project.id] ?? none)
+      // Asked again, it takes the place of the first try, and what is being typed stays.
+      if (again) app(desk.unsaid({ project: project.id, from: again.id }))
+      else setText('')
+      const { quoted, chats } = store.getState().desk
+      const quote = again ? again.about : quoted
+      const before = chats[project.id] ?? none
       const said = (message: Message) =>
         app(desk.said({ project: project.id, message }))
       said({
         id: uid('msg'),
         from: 'you',
-        text: [quote ? `About “${clip(quote, 80)}”: ${q}` : q],
+        text: [q],
         cites: [],
+        ...(quote && { about: quote }),
       })
-      app(desk.quotedSet(''))
-      const about = quote ? `${q} ${quote}` : q
+      if (!again) app(desk.quotedSet(''))
       const id = uid('msg')
-      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'refs' | 'done'>) =>
+      const reply = (text: string, cites: string[] = [], more?: Pick<Message, 'ai' | 'failed' | 'passing' | 'refs' | 'done'>) =>
         said({ id, from: 'ai', text: text.trim().split(/\n+/), cites, ...more })
       const control = new AbortController()
       run.current = control
@@ -124,8 +127,10 @@ export function ChatPanel({
                 text: passage.slice(0, 60_000),
                 read: await bring(project, { job: 'check', scene, text: passage }),
               }
-            const read = await bring(project, { job: 'chat', scene, text: about })
-            return { task: 'chat', text: quote ? `About “${quote}”: ${q}` : q, read, history }
+            const { seeking } = await import('@/memory/ask')
+            const text = quote ? `${q} ${quote}` : seeking(project, q, before)
+            const read = await bring(project, { job: 'chat', scene, text })
+            return { task: 'chat', text: askedOf(q, quote), read, history: historyOf(before) }
           },
           {
             project: project.id,
@@ -153,11 +158,8 @@ export function ChatPanel({
         reply(
           error instanceof WriterError ? error.message : 'Something went wrong. Try again.',
           [],
-          { failed: true },
+          { failed: true, passing: !(error instanceof WriterError) || error.passing },
         )
-        // The question goes back in the box, ready to send again.
-        setText(typed => typed || q)
-        if (quote) app(desk.quotedSet(quote))
       }
       if (run.current === control) setBusy(false)
     },
@@ -175,8 +177,14 @@ export function ChatPanel({
   }, [app, ask, asked])
 
   const ideas = (quoted ? [CHECK] : [...suggestions(project), ...(place.scene.words ? [CHECK] : [])]).filter(
-    s => (quoted ? true : !chat.some(m => m.from === 'you' && m.text[0] === s)),
+    s => (quoted ? true : !chat.some(m => m.from === 'you' && !m.about && m.text[0] === s)),
   )
+
+  // Stopped, or the panel was closed, before anything came.
+  const isEmpty = (m: Message) => !m.failed && !m.done?.length && !m.text.some(Boolean)
+  /** The last question, when it can be asked again because nothing answered it. */
+  const [question, answer] = chat.slice(-2)
+  const unanswered = !busy && question?.from === 'you' && answer?.from === 'ai' && (answer.failed || isEmpty(answer)) ? question : undefined
 
   return (
     <SidePanel
@@ -240,12 +248,12 @@ export function ChatPanel({
                   i > 0 && 'mt-7',
                 )}
               >
-                {m.text[0]}
+                {m.about ? `About “${clip(m.about, 80)}”: ${m.text[0]}` : m.text[0]}
               </p>
             ) : (
               <div key={m.id} className="mt-4 space-y-3">
                 <AiMark made={m.ai} named className="flex" />
-                {m.text.map((p, j) => (
+                {(m.text.some(Boolean) || (busy && i === chat.length - 1)) && m.text.map((p, j) => (
                   <p
                     key={j}
                     className={cn(
@@ -259,10 +267,20 @@ export function ChatPanel({
                     {p}
                   </p>
                 ))}
-                {m.failed && (
-                  <LinkButton href="/settings" size="sm">
-                    Open Settings
-                  </LinkButton>
+                {isEmpty(m) && !(busy && i === chat.length - 1) && <p className="text-md text-ink-3">Stopped before it could answer.</p>}
+                {((m.failed && !m.passing) || (unanswered && m === answer)) && (
+                  <div className="flex flex-wrap gap-2">
+                    {unanswered && m === answer && (
+                      <Button size="sm" onClick={() => ask(unanswered.text[0], unanswered)}>
+                        <RotateCcw aria-hidden className="h-3.5 w-3.5" /> Try again
+                      </Button>
+                    )}
+                    {m.failed && !m.passing && (
+                      <LinkButton href="/settings" size="sm">
+                        Open Settings
+                      </LinkButton>
+                    )}
+                  </div>
                 )}
                 {m.done && m.done.length > 0 && (
                   <div className="rounded-lg border border-line px-4 py-3">

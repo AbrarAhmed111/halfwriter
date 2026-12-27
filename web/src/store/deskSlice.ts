@@ -149,6 +149,12 @@ const deskSlice = createSlice({
       if (index >= 0) chat[index] = message
       else chat.push(message)
     },
+    /** Takes a message and everything after it out, so its question can be asked again. */
+    unsaid(state, action: PayloadAction<{ project: string; from: string }>) {
+      const chat = state.chats[action.payload.project]
+      const index = chat?.findIndex(m => m.id === action.payload.from) ?? -1
+      if (index >= 0) chat.splice(index)
+    },
     chatCleared(state, action: PayloadAction<string>) {
       state.chats[action.payload] = []
     },
