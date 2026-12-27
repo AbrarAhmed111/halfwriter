@@ -4,13 +4,17 @@ import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { toHtml } from '@/utils/text'
 import type { Project } from '@/utils/types'
-import { makeEdits, splitEdits } from '../edits'
+import { isWondering, makeEdits, splitEdits } from '../edits'
 import { gather } from '../gather'
 import { entry, novel } from '../__fixtures__/story'
 
 const story = () => store.getState().library.projects.novel
 const named = (name: string) => story().entities.find(e => e.name === name)
-const say = (...asks: object[]) => makeEdits('novel', splitEdits(asks.map(a => `@@ ${JSON.stringify(a)}`).join('\n')).asks)
+const send = (asks: object[], agreed: boolean) => makeEdits('novel', splitEdits(asks.map(a => `@@ ${JSON.stringify(a)}`).join('\n')).asks, agreed)
+/** As an answer asks for it. */
+const ask = (...asks: object[]) => send(asks, false)
+/** With the author's yes to all of it. */
+const say = (...asks: object[]) => send(asks, true)
 
 /** Jay and Jahanzaib are one man, noted down as two. */
 function twice(): Project {
@@ -105,6 +109,54 @@ describe('changing the notes from the chat', () => {
     ])[1].content
     expect(chat(false)).toBe('Jay is gone.\n@@ {"do":"remove","who":"jay"}')
     expect(chat(true)).toContain('took these changes back')
+  })
+})
+
+describe('changes that could lose something', () => {
+  const him = { do: 'change', who: 'jay' }
+  it('are only suggested: deleting, merging and replacing what the author wrote', () => {
+    const before = story()
+    const { done, undo } = ask(
+      { do: 'remove', who: 'fenn' },
+      { do: 'merge', who: ['jay', 'jahanzaib'] },
+      { do: 'change', who: 'mara', set: { summary: 'A surgeon from Lahore.' } },
+      { do: 'change', who: 'mara', drop: { traits: ['quiet'] }, set: { role: '' } },
+    )
+    expect(done.slice(0, 3).map(d => d.asks)).toEqual([true, true, true])
+    expect(done.map(d => d.text).slice(0, 2)).toEqual(['Delete Fenn', 'Merge Jay and Jahanzaib'])
+    expect(done[2].why).toContain('Mends nets and keeps accounts.')
+    expect(undo).toBeUndefined()
+    expect(story()).toBe(before)
+  })
+
+  it('are only suggested when they go against the story', () => {
+    const { done } = ask({ ...him, add: { traits: ['rich'] }, against: 'Chapter 1 says he owes everyone money.' })
+    expect(done[0]).toMatchObject({ asks: true, why: 'It goes against this: Chapter 1 says he owes everyone money.' })
+    expect(named('Jay')!.traits).toEqual(['charming'])
+    say({ ...him, add: { knows: ['Mara burned the ledger'] } })
+    expect(ask({ ...him, add: { unaware: ['Mara burned the ledger'] } }).done[0]).toMatchObject({ asks: true, why: expect.stringContaining('knows this') })
+  })
+
+  it('leave the simple ones to happen at once, with a way back', () => {
+    const { done, undo } = ask({ ...him, set: { role: 'Gambler', summary: 'He owes everyone money, and he is proud.' }, add: { traits: ['proud'] } }, { do: 'add', kind: 'person', name: 'Lena' }, { do: 'remove', who: 'zed' })
+    expect(done.map(d => Boolean(d.asks))).toEqual([false, false, true])
+    expect(named('Jay')).toMatchObject({ role: 'Gambler', traits: ['charming', 'proud'] })
+    expect(named('Zed')).toBeDefined()
+    undo!()
+    expect(named('Lena')).toBeUndefined()
+    expect(named('Jay')!.role).not.toBe('Gambler')
+  })
+
+  it('wait together with what only makes sense after them', () => {
+    const { done } = ask({ do: 'merge', who: ['jay', 'jahanzaib'], set: { name: 'Jahanzaib Khan' } }, { do: 'bond', who: 'Jahanzaib Khan', to: 'fenn', text: 'owes money to' })
+    expect(done.map(d => d.asks)).toEqual([true, true])
+    done.forEach(d => makeEdits('novel', [JSON.parse(d.ask)], true))
+    expect(named('Jahanzaib Khan')!.relationships).toContainEqual(expect.objectContaining({ to: 'fenn', verb: 'owes money to' }))
+  })
+
+  it('never follow from wondering aloud', () => {
+    for (const q of ['What if Mara dies in chapter 3?', 'suppose Jay is his brother', 'Imagine if they never met', 'Let’s say she leaves']) expect(isWondering(q)).toBe(true)
+    for (const q of ['Delete Jay', 'Jay and Jahanzaib are the same man', 'Mara is 34 now']) expect(isWondering(q)).toBe(false)
   })
 })
 
