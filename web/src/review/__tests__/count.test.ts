@@ -144,7 +144,8 @@ describe('a book of 120,000 words', () => {
     console.info(`Took ${Math.round(took)} ms, held the page for ${Math.round(worst)} ms at most, ${turns} turns`)
     expect(repeats.words).toBeGreaterThan(115_000)
     expect(pace.whole.words).toBe(repeats.words)
-    expect(turns).toBeGreaterThan(10)
+    // It pauses by the clock, so a fast machine needs fewer turns.
+    expect(turns).toBeGreaterThan(took / 50)
     expect(worst).toBeLessThan(200)
     // Nothing changed, so it is there at once.
     expect(repeatsOf({ ...story, days: { '2026-12-27': 5 } })).toBe(repeatsOf(story))
