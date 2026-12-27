@@ -165,6 +165,7 @@ Available endpoints:
 | `POST` | `/api/writer/stream` | Chat, next lines and rewrites with the writer's keys |
 | `POST` | `/api/writer/embed` | Turns text into numbers for searching by meaning, with the writer's key |
 | `POST` | `/api/writer/seal` | Encrypts a signed-in writer's key, for the browser to save |
+| `POST` | `/api/account/delete` | Deletes the signed-in writer's account and everything in it |
 | `POST` | `/api/chat` | Chat completion with intent detection and RAG |
 | `POST` | `/api/errors` | Reports of unexpected errors in the browser |
 | `GET` | `/api/chat/fast-prompts` | Suggested prompts |
@@ -227,6 +228,9 @@ relevant app directory — see [`web/README.md`](web/README.md) and
 - `/api/chat` spends the keys in `llm/.env` and has no sign-in, only a limit that
   each running copy of `llm` counts for itself. Leave the keys blank or protect that
   route on a public server.
+- `SUPABASE_SECRET_KEY` lets `llm` delete accounts and could do anything else in the
+  project too. It belongs only in `llm`'s environment. A writer can only ever delete
+  [their own account](llm/README.md#deleting-an-account).
 - Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser and must
   never contain secrets.
 - `.env` files are gitignored in both apps and at the repo root; never commit
@@ -245,8 +249,8 @@ Go in this order, for the first deploy and for updates that touch saved keys:
 
 1. Run the new files in [`supabase/migrations`](supabase/migrations). Saved keys
    need the `ai_keys` table.
-2. Deploy `llm` with `SUPABASE_URL`, `SEAL_KEYS` and
-   `CLIENT_ADDRESS_HEADER=x-vercel-forwarded-for` set.
+2. Deploy `llm` with `SUPABASE_URL`, `SEAL_KEYS`, `SUPABASE_SECRET_KEY`,
+   `ENVIRONMENT=production` and `CLIENT_ADDRESS_HEADER=x-vercel-forwarded-for` set.
 3. Copy its production URL into the web project and deploy `web`.
 
 `SEAL_KEYS` is the master key for writers' saved keys. Whoever runs the server
@@ -259,7 +263,7 @@ For generic hosts:
 - `web`: `npm ci` + `npm run build` + `npm start`.
 - `llm`: `uv sync --frozen --no-dev` + `uv run uvicorn src.app.main:app
   --host 0.0.0.0 --port 8000` (no `--reload`), set `ENVIRONMENT=production`,
-  `ALLOWED_ORIGINS`, `SUPABASE_URL` and `SEAL_KEYS`. In production, Ollama and LM Studio are off unless
+  `ALLOWED_ORIGINS`, `SUPABASE_URL`, `SEAL_KEYS` and `SUPABASE_SECRET_KEY`. In production, Ollama and LM Studio are off unless
   `ALLOW_LOCAL_AI=true`; only set it when `llm` runs on the writer's own computer.
 
 ## Related docs

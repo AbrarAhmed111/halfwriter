@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { AiOrder } from '@/components/settings/ai-order'
 import { AiRow } from '@/components/settings/ai-row'
+import { DeleteAccount } from '@/components/settings/delete-account'
 import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { Segmented, Switch } from '@/components/ui/bits'
@@ -292,6 +293,7 @@ export default function SettingsPage() {
               </Button>
             </div>
           )}
+          {user && <DeleteAccount user={user.id} />}
         </Section>
       </main>
 

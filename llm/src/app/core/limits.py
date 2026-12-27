@@ -44,6 +44,7 @@ LIMITS = {
     # Spends the server's own keys.
     "/api/chat": Limit(burst=20, per_minute=20, max_bytes=256_000),
     "/api/errors": Limit(burst=20, per_minute=10, max_bytes=4_000),
+    "/api/account/delete": Limit(burst=10, per_minute=2, max_bytes=1_000),
 }
 
 

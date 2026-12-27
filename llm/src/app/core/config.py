@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SEAL_KEYS: SecretStr = SecretStr("")
 
+    # Deleting accounts. This key can read and change everything in the project, so it belongs nowhere but here.
+    SUPABASE_SECRET_KEY: SecretStr = SecretStr("")
+
     # Provider models (keys are discovered dynamically, see gateway/providers.py)
     GEMINI_MODEL: str = "gemini-2.5-flash-lite"
     GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
