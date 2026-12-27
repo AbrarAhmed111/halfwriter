@@ -3,6 +3,7 @@
 import { Check, CornerUpLeft, Lock, PenLine, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { KindTag } from '@/components/ui/kind-tag'
 import { isWhole, wordingOf } from '@/edit/apply'
 import { hunksOf, withoutSome } from '@/edit/hunks'
 import { bare } from '@/edit/format'
@@ -11,19 +12,6 @@ import { cn } from '@/utils/text'
 import { rich } from './rich'
 
 export type View = 'changes' | 'both' | 'clean'
-
-export const kindLook = {
-  mistake: ['Mistake', 'bg-proof-wash text-proof'],
-  craft: ['Craft', 'bg-pencil-wash text-pencil'],
-  taste: ['Matter of taste', 'bg-ink/[0.07] text-ink-2'],
-  good: ['Works well', 'bg-good-wash text-good'],
-} as const
-
-export const KindTag = ({ kind }: { kind: keyof typeof kindLook }) => (
-  <span className={cn('whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-semibold', kindLook[kind][1])}>
-    {kindLook[kind][0]}
-  </span>
-)
 
 const settled = {
   kept: 'Changed in your story',

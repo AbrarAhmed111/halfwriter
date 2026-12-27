@@ -4,6 +4,7 @@ import type { Made } from '@/utils/ais'
 import { wayTo } from './series'
 import { dayOf, wordsOn } from '@/utils/days'
 import { countWords, toPlain, uid } from '@/utils/text'
+import { blankReview, type Review } from '@/review/types'
 import { learn, settle, type Find } from '@/utils/learn'
 import type {
   Chapter,
@@ -363,6 +364,10 @@ const librarySlice = createSlice({
       const { scene, text } = payload
       const others = (project.leave ?? []).filter(l => l.scene !== scene || l.text !== text)
       project.leave = payload.on ? [...others, { scene, text }] : others
+    },
+    reviewSet(state, { payload }: In<{ change: Partial<Review> }>) {
+      const project = state.projects[payload.project]
+      if (project) project.review = { ...(project.review ?? blankReview), ...payload.change }
     },
     issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
       const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)

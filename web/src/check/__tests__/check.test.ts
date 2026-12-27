@@ -40,7 +40,9 @@ describe('sending the story', () => {
     const { issues } = readAnswer(conflict(), story, turn, [])
     const settled = { ...story, issues: [{ ...issues[0], status: 'intentional' as const }] }
     expect(contextOf(settled, turn, [], true, SIZES.online)).toContain('<settled>\n- "“You’re late,” said Mara." and "folded it small"')
-    expect(contextOf(story, turn, [], true, SIZES.online)).not.toMatch(/facts|settled|known/)
+    expect(contextOf(story, turn, [], true, SIZES.online)).not.toMatch(/facts|settled|known|meant/)
+    const unclear = { ...story, threads: [{ id: 't', name: 'The bell', question: 'Who rings it?', status: 'active' as const, beats: [], note: '', unclear: true }] }
+    expect(contextOf(unclear, turn, [], true, SIZES.online)).toContain('<meant>\n- The bell: Who rings it? (left unclear on purpose)\n</meant>')
     const known = [{ text: 'Mara mends nets.', scene: 'c2s1', quote: 'She was mending a net' }]
     expect(contextOf(story, turn, known, false, SIZES.online)).toMatch(/K1\. Chapter 2: Mara mends nets[^]*facts/)
   })

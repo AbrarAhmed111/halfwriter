@@ -7,8 +7,11 @@ import {
   RefreshCw,
   Square,
 } from 'lucide-react'
+import dynamic from 'next/dynamic'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { checkStory, proseStamp, stopCheck } from '@/check/run'
+import { CheckTabs, viewOf } from '@/components/review/tabs'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Quoted, Source } from '@/components/story/source'
@@ -34,7 +37,33 @@ const outcome: Record<Exclude<IssueStatus, 'open'>, string> = {
   fixed: 'Fixed',
 }
 
+// None of these is needed to show the first tab, so they follow right after it.
+const loadOpinion = () => import('@/components/review/opinion')
+const loadRepeats = () => import('@/components/review/repetition')
+const loadPace = () => import('@/components/review/pacing')
+const views = {
+  opinion: dynamic(loadOpinion, { loading: Opening }),
+  repetition: dynamic(loadRepeats, { loading: Opening }),
+  pacing: dynamic(loadPace, { loading: Opening }),
+}
+
+function Opening() {
+  return <Page title="Check" className="max-w-4xl" tabs={<CheckTabs />}>{null}</Page>
+}
+
 export default function CheckPage() {
+  const project = useProject()!
+  const view = viewOf(useSearchParams())
+  useEffect(() => {
+    const timer = setTimeout(() => void Promise.all([loadOpinion(), loadRepeats(), loadPace()]).catch(() => {}), 300)
+    return () => clearTimeout(timer)
+  }, [])
+  if (view === 'contradictions') return <Contradictions />
+  const View = views[view]
+  return <View project={project} />
+}
+
+function Contradictions() {
   const app = useApp()
   const project = useProject()!
   const settle = useIssue(project)
@@ -98,6 +127,7 @@ export default function CheckPage() {
           : undefined
       }
       className="max-w-4xl"
+      tabs={<CheckTabs />}
       actions={
         check ? (
           <Button onClick={() => stopCheck(project.id)}>

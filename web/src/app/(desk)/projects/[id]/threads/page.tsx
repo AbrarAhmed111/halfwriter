@@ -3,6 +3,7 @@
 import { ChevronDown } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import { AddClue, ClueLinks } from '@/components/review/clues'
 import { Origins } from '@/components/story/origins'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
@@ -13,6 +14,7 @@ import { Button, LinkButton } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
 import { notify, notifyDone } from '@/components/ui/toast'
 import { Caret } from '@/components/write/cowriter-bar'
+import { chaptersWith, isOpenClue, lastChapter } from '@/review/clues'
 import { useApp, useProject } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { chaptersOf, cn, writtenChapters } from '@/utils/text'
@@ -35,9 +37,12 @@ export default function PlotPage() {
         <Empty
           title="No open questions yet"
           action={
-            <LinkButton look="primary" href={`/projects/${project.id}/write`}>
-              Start writing
-            </LinkButton>
+            <>
+              <LinkButton look="primary" href={`/projects/${project.id}/write`}>
+                Start writing
+              </LinkButton>
+              <AddClue project={project} />
+            </>
           }
         >
           Good stories make readers wonder. The questions yours raises will
@@ -48,14 +53,19 @@ export default function PlotPage() {
 
   // One from a story bible may not have come up on the page yet. It can't be forgotten before that.
   // One left open on purpose can't be forgotten either.
-  const gap = (t: Thread) => (t.beats.length && !t.unclear ? now - t.beats[t.beats.length - 1].chapter : 0)
+  const gap = (t: Thread) => {
+    const last = lastChapter(project, t)
+    return last && !t.unclear ? now - last : 0
+  }
+  const clue = (t: Thread) => isOpenClue(t) && !t.unclear
   const open = threads.filter(t => t.status !== 'resolved')
   const groups = [
+    { title: 'Planted, and still open', list: open.filter(clue) },
     {
       title: 'You may have forgotten',
-      list: open.filter(t => gap(t) >= QUIET),
+      list: open.filter(t => !clue(t) && gap(t) >= QUIET),
     },
-    { title: 'Readers are wondering', list: open.filter(t => gap(t) < QUIET) },
+    { title: 'Readers are wondering', list: open.filter(t => !clue(t) && gap(t) < QUIET) },
     { title: 'Answered', list: threads.filter(t => t.status === 'resolved') },
   ]
 
@@ -87,6 +97,7 @@ export default function PlotPage() {
             </section>
           ),
       )}
+      <AddClue project={project} />
     </StoryPage>
   )
 }
@@ -113,7 +124,7 @@ function Question({
   const row = useRef<HTMLLIElement>(null)
   const chapters = chaptersOf(project)
   const done = thread.status === 'resolved'
-  const touched = new Set(thread.beats.map(b => b.chapter))
+  const touched = chaptersWith(project, thread)
 
   useEffect(() => {
     if (start) row.current?.scrollIntoView({ block: 'center' })
@@ -202,6 +213,7 @@ function Question({
               </p>
             </div>
           )}
+          <ClueLinks project={project} thread={thread} />
           <Origins project={project} id={thread.id} className="mt-3" />
           {!done && (
             <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">

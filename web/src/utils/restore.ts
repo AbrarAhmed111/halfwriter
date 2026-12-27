@@ -1,5 +1,6 @@
 import { emptyProject } from '@/data'
 import { freeId } from '@/store/sync'
+import type { Finding, Kept, Review } from '@/review/types'
 import { aiList, type Made } from './ais'
 import { cleanHtml } from './prose'
 import { chaptersOf, countWords, scenesOf, toPlain, uid } from './text'
@@ -26,6 +27,7 @@ import type {
   Rule,
   Scene,
   Snapshot,
+  Spot,
   StateTrack,
   StoryEvent,
   StyleBible,
@@ -274,6 +276,7 @@ const issue = record<Issue>({
   status: or(one('open', 'ignored', 'intentional', 'canon-updated', 'fixed'), 'open'),
   ai: made,
 })
+const spot = record<Spot>({ scene: words, quote: text })
 const thread = record<Thread>({
   id: id('thread'),
   name: words,
@@ -282,7 +285,35 @@ const thread = record<Thread>({
   beats: list(record<Thread['beats'][number]>({ chapter: or(count, 1), text: words })),
   payoff: count,
   unclear: yes,
+  planted: spot,
+  touched: maybeList(spot),
+  paid: spot,
   note: words,
+  ai: made,
+})
+const review = record<Review>({
+  read: or(map(text), () => ({})),
+  facts: records(record<Kept>({ id: id('fact'), text: words, scene: words, quote: words, open: yes, closed: text }), 'fact'),
+  findings: records(
+    record<Finding>({
+      id: id('finding'),
+      area: or(one('voice', 'dialogue', 'plot', 'telling', 'pacing'), 'plot'),
+      kind: or(one('mistake', 'craft', 'taste', 'good'), 'taste'),
+      text: words,
+      at: excerpt,
+      against: v => (isObject(v) ? excerpt(v) : undefined),
+      loose: yes,
+      who: text,
+      idea: text,
+      status: or(one('open', 'meant', 'ignored', 'gone'), 'open'),
+      ai: made,
+    }),
+    'finding',
+  ),
+  meant: names,
+  finished: yes,
+  at: count,
+  lost: count,
   ai: made,
 })
 const event = record<StoryEvent>({
@@ -394,6 +425,7 @@ const project = record<Project>({
   updates: maybeRecords(noteUpdate, 'update'),
   unwanted: maybeList(text),
   summaries: one('auto', 'off'),
+  review,
 })
 
 /** More than any story needs, and still quick to read. */

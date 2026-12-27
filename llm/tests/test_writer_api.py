@@ -552,7 +552,7 @@ async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(pr
     assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
 
 
-@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("conflicts", "continuity")])
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("conflicts", "continuity"), ("review", "across it")])
 def test_importing_and_checking_send_only_what_they_were_handed(task, said):
     system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
     assert said in system

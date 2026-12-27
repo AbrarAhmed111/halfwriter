@@ -10,6 +10,11 @@ There is no separate pass over the joins between
 parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
 on any of it yet.
 
+**Phase 5, on `claude/book-review-1de910`:** the Check section has tabs for contradictions, an editor's opinion,
+repetition and pacing. Repetition and pacing are counted without an AI. The opinion reads only the scenes that changed,
+and leaves out anything whose quote isn't in the story. A thread can say where a clue is planted, comes up again and is
+paid off. The opinion has only been tried with made-up answers, never with a live AI.
+
 **The aim:** authors write their own stories. The AI helps them think, critiques honestly and edits carefully. It never
 takes over, and never changes the story without the author seeing it.
 
