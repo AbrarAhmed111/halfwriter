@@ -161,6 +161,12 @@ function testOf(e: Entity) {
   return test
 }
 
+/** Where a text first names someone or something. */
+export function firstNamed(e: Entity, text: string) {
+  const found = testOf(e).exec(text)
+  return found && { at: found.index, name: found[0] }
+}
+
 const proseCache = new WeakMap<Scene, { entities: Entity[]; chapter: number; chunks: Chunk[] }>()
 
 function proseOf(scene: Scene, chapter: number, entities: Entity[]): Chunk[] {

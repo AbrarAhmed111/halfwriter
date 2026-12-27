@@ -216,6 +216,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
   const timer = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => () => clearTimeout(timer.current), [])
   const text = m.text.filter(Boolean)
+  const clean = useMemo(() => m.text.filter(Boolean).map(t => unlabelled(t, project)), [m.text, project])
   const empty = isEmpty(m)
   const unanswered = !busy && (m.failed || empty)
 
@@ -228,7 +229,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
           <span className="min-w-0 break-words">{text.join(' ')}</span>
         </p>
       ) : (
-        text.length > 0 && <Prose text={text.map(unlabelled)} writing={busy && !stage} />
+        text.length > 0 && <Prose text={clean} writing={busy && !stage} cast={project.entities} />
       )}
       {/* Without words and without a stage, all that came so far are changes. */}
       {busy && (stage || !text.length) && <Thinking stage={stage || 'Working on the change'} bare={text.length > 0} />}
@@ -280,7 +281,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
             <IconButton
               label={copied ? 'Copied' : 'Copy'}
               onClick={() => {
-                navigator.clipboard.writeText(untagged(text.map(unlabelled).join('\n\n'))).then(() => {
+                navigator.clipboard.writeText(untagged(clean.join('\n\n'))).then(() => {
                   setCopied(true)
                   clearTimeout(timer.current)
                   timer.current = setTimeout(() => setCopied(false), 2_000)

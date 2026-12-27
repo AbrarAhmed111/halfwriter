@@ -1,7 +1,30 @@
 import { describe, expect, it } from '@jest/globals'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { Entity } from '@/utils/types'
 import { blocksOf, closed, Prose } from '../story/prose'
+
+describe('names in an answer', () => {
+  const entity = (name: string, kind: Entity['kind']) => ({ id: name, kind, name, aliases: [], role: '', summary: '', traits: [], appears: [] }) as Entity
+  const cast = [entity('Kevin Hale', 'character'), entity('The Onis', 'faction'), entity('Harbour', 'location'), entity('Golden Door', 'lore')]
+  const shown = (...text: string[]) => renderToStaticMarkup(createElement(Prose, { text, cast }))
+  const bold = (html: string) => [...html.matchAll(/<strong>(.*?)<\/strong>/g)].map(m => m[1])
+
+  it('are bold where someone, a place or a group is first named', () => {
+    expect(bold(shown('Kevin fears the Onis. Kevin runs.', '- Harbour: where Kevin Hale hides'))).toEqual(['Kevin', 'the Onis', 'Harbour'])
+  })
+  it('are bold in front of every item of a list, even when they were named before', () => {
+    expect(bold(shown('Kevin runs.', '- Kevin: a boy', '- The end: it burns', '- He left at 5:30.'))).toEqual(['Kevin', 'Kevin', 'The end'])
+  })
+  it('are bold only once when the AI made them bold itself', () => {
+    expect(bold(shown('**Kevin** runs. Kevin hides.'))).toEqual(['Kevin'])
+  })
+  it('leave ordinary words and rules of the world alone, and lose no words', () => {
+    const text = 'In any harbour the Golden Door may open.'
+    expect(bold(shown(text))).toEqual([])
+    expect(shown('Kevin fears the Onis at Harbour.').replace(/<[^>]+>/g, '')).toBe('Kevin fears the Onis at Harbour.')
+  })
+})
 
 describe('an answer sorted into what its lines are', () => {
   it('puts items that follow each other into one list, with their numbers', () => {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/utils/text'
-import { said, untagged } from './said'
+import type { Entity } from '@/utils/types'
+import { namesOnce, said, untagged } from './said'
 
 export interface Item {
   /** The number it was given. A bullet has none. */
@@ -17,6 +18,9 @@ const ITEM = /^(\s*)(?:[-*•]|(\d{1,3})[.)])\s+(\S.*)$/
 const HEADING = /^\s*#{1,6}\s+(\S.*)$/
 const QUOTE = /^\s*>\s?(.*)$/
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/
+
+/** What an item is about, like “Mara: mends nets”. All of them in bold, so a list can be skimmed. */
+const led = (text: string) => text.replace(/^([^*:.!?]{1,60}):(?=\s)/, '**$1**:')
 
 /** An answer sorted into what its lines are, because AIs write lists and headings with signs. */
 export function blocksOf(paragraphs: string[]): Block[] {
@@ -49,27 +53,31 @@ export function closed(text: string) {
   return open ? text.trimEnd() + open[1] : text
 }
 
-/** The words of an answer, set as they were meant. `writing` puts the co-writer's caret behind the last of them. */
-export function Prose({ text, writing, className }: { text: string[]; writing?: boolean; className?: string }) {
+/**
+ * The words of an answer, set as they were meant. `writing` puts the co-writer's caret behind the last of them, and
+ * `cast` is who and what gets its name in bold.
+ */
+export function Prose({ text, writing, cast, className }: { text: string[]; writing?: boolean; cast?: Entity[]; className?: string }) {
   const lines = writing && text.length ? [...text.slice(0, -1), closed(text[text.length - 1])] : text
   const blocks = blocksOf(lines)
+  const names = cast && namesOnce(cast)
   const caret = (last: boolean) => (writing && last ? 'pencil-caret' : undefined)
   const block = (b: Block, i: number): ReactNode => {
     const last = i === blocks.length - 1
     if (b.kind === 'list')
       return (
-        <ul key={i} className="space-y-1.5">
+        <ul key={i} className="space-y-2">
           {b.items.map((item, j) => (
             <li key={j} className="flex gap-2.5" style={item.deep ? { marginLeft: `${item.deep * 1.25}rem` } : undefined}>
               <span className={cn('shrink-0 text-ink-3', item.no ? 'min-w-[1.25rem]' : 'w-2 text-center')}>{item.no ? `${item.no}.` : '•'}</span>
-              <span className={cn('min-w-0 break-words', caret(last && j === b.items.length - 1))}>{said(item.text)}</span>
+              <span className={cn('min-w-0 break-words', caret(last && j === b.items.length - 1))}>{said(led(item.text), names)}</span>
             </li>
           ))}
         </ul>
       )
     if (b.kind === 'heading') return <p key={i} className={cn('break-words pt-1 font-bold', caret(last))}>{said(b.text)}</p>
-    if (b.kind === 'quote') return <blockquote key={i} className={cn('break-words rounded bg-desk-soft px-3.5 py-2 text-ink-2', caret(last))}>{said(b.text)}</blockquote>
-    return <p key={i} className={cn('break-words', caret(last))}>{said(b.text)}</p>
+    if (b.kind === 'quote') return <blockquote key={i} className={cn('break-words rounded bg-desk-soft px-3.5 py-2 text-ink-2', caret(last))}>{said(b.text, names)}</blockquote>
+    return <p key={i} className={cn('break-words', caret(last))}>{said(b.text, names)}</p>
   }
-  return <div className={cn('max-w-[68ch] space-y-3 text-md', className)}>{blocks.map(block)}</div>
+  return <div className={cn('max-w-[68ch] space-y-3.5 text-md', className)}>{blocks.map(block)}</div>
 }

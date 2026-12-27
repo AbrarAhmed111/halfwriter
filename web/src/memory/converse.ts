@@ -293,7 +293,7 @@ const goesOn = (topic: string) =>
 
 /** What was said so far. Beside the page, that includes what became of every change to it. */
 const said = (at: Where, before: Message[]) =>
-  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs), pages: true, tells: true } : { history: historyOf(before), tells: true }
+  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs, storyOf(at.project)), pages: true, tells: true } : { history: historyOf(before, {}, storyOf(at.project)), tells: true }
 
 /** Asks the co-writer something. With `again`, the question takes the place of an earlier one and all that followed. */
 export function ask(at: Where, asked: string, { about, scene, again }: { about?: string; scene?: string; again?: string } = {}) {

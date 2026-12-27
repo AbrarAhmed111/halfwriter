@@ -84,14 +84,14 @@ export function apart(chat: Message[]) {
 }
 
 /** What was asked and answered so far, for a follow-up question to build on. */
-export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] => {
+export const historyOf = (chat: Message[], edits: Edits = {}, project?: Project): Turn[] => {
   const turns = present(chat)
     .flatMap((question, i, all) => {
       const reply = all[i + 1]
       if (question.from !== 'you' || reply?.from !== 'ai') return []
       const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = reply.failed ? '' : [...reply.text.map(unlabelled), ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
+      const said = reply.failed ? '' : [...reply.text.map(t => unlabelled(t, project)), ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
         { role: 'assistant' as const, content: said || UNANSWERED },

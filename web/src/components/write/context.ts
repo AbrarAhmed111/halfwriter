@@ -271,53 +271,67 @@ function labelsIn(inside: string, real: (id: string) => boolean = () => false) {
 }
 
 /** Square brackets behind some words. At the start of a line they are more likely part of the answer. */
-const BEHIND = /(?<=\S)[ \t]*\[([^[\]\n]{1,200})\]/g
+const BEHIND = /(?<=\S)[ \t]*\[([^[\]\n]{1,600})\]/g
 const NUMBERED = /^(?:(?:ch(?:apter|\.)?|scene)\s*)?\d{1,3}$/i
+/** People found in the pages have their name in their label, like kevin-8gm92kk. */
+const PERSON = /^[\p{L}\d-]+-(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{7}$/u
+/** From this length on, the title of a note is a sentence that nobody writes by chance. */
+const TELLING = 20
+
+const plainly = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()
+
+/** Every note by what it is called. */
+const titlesOf = (project: Project) =>
+  [
+    ...project.entities.flatMap(e => namesFor(e).map(name => ({ id: e.id, name }))),
+    ...project.threads.map(t => ({ id: t.id, name: t.name })),
+    ...project.events.map(e => ({ id: e.id, name: e.title })),
+  ].map(t => ({ id: t.id, name: plainly(t.name) }))
 
 /**
- * Takes out sources that an AI made up, like [the door’s rule, 1]. They are told from the author's own brackets by a
- * bare number in the list, or by holding nothing but names of notes. Those notes are what the answer rests on.
+ * Takes out sources that an AI wrote its own way, like [the door’s rule, 1] or the title of a note. They are told from
+ * the author's own brackets by a label or a bare number in the list, by a long title, or by holding nothing but names
+ * of notes. What can be recognized is what the answer rests on.
  */
-function withoutMadeUp(text: string, named: (name: string) => string | undefined = () => undefined, found?: (id: string) => void) {
+function withoutMadeUp(text: string, project?: Project, real: (id: string) => boolean = () => false, found?: (id: string) => void) {
+  let titles: ReturnType<typeof titlesOf> | undefined
   return text.replace(BEHIND, (whole, inside: string) => {
-    const items = inside.split(/[,;]/).map(item => item.trim())
-    const ids = items.map(named)
-    if (!items.some(item => NUMBERED.test(item)) && !ids.every(Boolean)) return whole
-    ids.forEach(id => id && found?.(id))
+    titles ??= project ? titlesOf(project) : []
+    const all = titles
+    const items = inside.split(/[,;]/).map(item => item.trim()).filter(Boolean)
+    const labels = items.filter(real)
+    const named = items.map(item => labels.includes(item) || all.find(t => t.name === plainly(item))?.id)
+    // Titles have commas of their own, and an AI may copy only how one begins.
+    const words = plainly(inside)
+    const long = all.filter(t => t.name.length >= TELLING && (words.includes(t.name) || t.name.startsWith(words)) && words.length >= TELLING)
+    const told = items.some(item => NUMBERED.test(item) || LABEL.test(item) || PERSON.test(item))
+    if (!told && !long.length && !(items.length && named.every(Boolean))) return whole
+    new Set([...labels, ...named.filter((id): id is string => typeof id === 'string'), ...long.map(t => t.id)]).forEach(id => found?.(id))
     return ''
   })
 }
 
-/** The note that goes by a name, however it is capitalised. */
-function noteNamed(project: Project, name: string) {
-  const same = (other: string) => other.toLowerCase() === name.toLowerCase()
-  return (
-    project.entities.find(e => namesFor(e).some(same)) ??
-    project.threads.find(t => same(t.name)) ??
-    project.events.find(e => same(e.title))
-  )?.id
-}
-
 /** Words without labels, for answers that were saved with some. */
-export const unlabelled = (text: string) =>
-  withoutMadeUp(text.replace(LABELS, (whole, a?: string, b?: string) => (labelsIn((a ?? b)!) ? '' : whole)))
+export const unlabelled = (text: string, project?: Project) =>
+  withoutMadeUp(text.replace(LABELS, (whole, a?: string, b?: string) => (labelsIn((a ?? b)!) ? '' : whole)), project)
 
 /** Takes the labels out of an answer: scenes to open, and notes it rests on. */
 export function takeCites(answer: string, project: Project) {
   const cites = new Set<string>()
   const refs = new Set<string>()
+  const real = (id: string) => Boolean(locate(project, id)) || hasNote(project, id)
+  const rest = (id: string) => void (locate(project, id) ? cites : refs).add(id)
   const known = answer
     .replace(LABELS, (whole, square?: string, round?: string) => {
-      const scene = (id: string) => Boolean(locate(project, id))
       // Round brackets are the author's own, unless what is in them can't be anything but a label.
       if (round && !labelsIn(round)) return whole
-      const ids = labelsIn((square ?? round)!, id => scene(id) || hasNote(project, id))
+      const ids = labelsIn((square ?? round)!, real)
       if (!ids) return whole
-      ids.forEach(id => (scene(id) ? cites.add(id) : hasNote(project, id) && refs.add(id)))
+      ids.filter(real).forEach(rest)
       return ''
     })
-  const text = withoutMadeUp(known, name => noteNamed(project, name), id => refs.add(id))
+  const text = withoutMadeUp(known, project, real, rest)
     // A label still on its way in.
-    .replace(/\s*\[[^[\]\n]{0,200}$/, '')
+    .replace(/\s*\[[^[\]\n]{0,600}$/, '')
   return { text, cites: [...cites], ...(refs.size && { refs: [...refs] }) }
 }

@@ -381,4 +381,38 @@ describe('where an answer came from', () => {
     const noted = { ...story, entities: [...story.entities, { ...story.entities[0], id: 'lore-door1', name: 'Golden Door', kind: 'lore' as const }] }
     expect(takeCites('It turns on the selfish [golden door].', noted)).toEqual({ text: 'It turns on the selfish.', cites: [], refs: ['lore-door1'] })
   })
+
+  it('knows the label of someone whose name it starts with, even with numbers behind it', () => {
+    const someone = (id: string, name: string) => ({ ...story.entities[0], id, name })
+    const noted = { ...story, entities: [...story.entities, someone('kevin-8gm92kk', 'Kevin'), someone('josé-4tz81ab', 'José')] }
+    const said = 'He died [kevin-8gm92kk, 43, 44]. He was alone [kevin-8gm92kk]. José wept [josé-4tz81ab, c9s1].'
+    const clean = 'He died. He was alone. José wept.'
+    expect(takeCites(said, noted)).toEqual({ text: clean, cites: ['c9s1'], refs: ['kevin-8gm92kk', 'josé-4tz81ab'] })
+    expect(takeCites(said, story)).toEqual({ text: clean, cites: ['c9s1'] })
+    expect(unlabelled(said)).toBe(clean)
+    for (const own of ['It was long ago [mid-1990s].', 'He left [half-heartedly].']) {
+      expect(takeCites(own, noted).text).toBe(own)
+      expect(unlabelled(own)).toBe(own)
+    }
+  })
+
+  it('never shows the titles of notes as sources', () => {
+    const event = (id: string, title: string) => ({ id, title, detail: '', day: '', place: '', chapter: 1, who: [] })
+    const prophecy = 'The prophecy states that the fragile ones will one day rule when humans have liv'
+    const noted = {
+      ...story,
+      events: [event('event-qvms6sm', 'The Roth King proposes intermarriage, the Onis corrupt five Roths, massacre the '), event('event-abc12de', prophecy)],
+    }
+    const said =
+      'They cannot reproduce [onis-n7eocaw, The Onis exist as a fixed population of three to four hundred who cannot reprodu]. ' +
+      'They were banished [The Roth King proposes intermarriage, the Onis corrupt five Roths, massacre the , l-qvms6sm]. ' +
+      `They fear a prophecy [The Onis' quarrel, ${prophecy}]. It is old [The prophecy states that the fragile ones].`
+    const clean = 'They cannot reproduce. They were banished. They fear a prophecy. It is old.'
+    expect(takeCites(said, noted)).toEqual({ text: clean, cites: [], refs: ['event-qvms6sm', 'event-abc12de'] })
+    expect(unlabelled(said, noted)).toBe(clean)
+    for (const own of ['It says [the door opens, slowly].', 'He said [sic].', 'She smiled [the prophecy, perhaps].']) {
+      expect(takeCites(own, noted).text).toBe(own)
+      expect(unlabelled(own, noted)).toBe(own)
+    }
+  })
 })

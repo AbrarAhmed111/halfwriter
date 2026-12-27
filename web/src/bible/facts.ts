@@ -1,4 +1,5 @@
 import type { EntityKind, PlanKind, Telling } from '@/utils/types'
+import { clip } from '@/utils/cowriter'
 import type { BibleFact, EntryField, OverviewKey, Section } from './types'
 
 export type Loose = Record<string, unknown>
@@ -156,9 +157,9 @@ export function factsIn(reply: string, sections: Section[]): BibleFact[] {
       const season = line(o.season, 20)
       const place = line(o.place, 100)
       const year = whole(o.year, -99_999, 99_999)
-      return [{ ...base, kind: 'event', name: line(o.title, 100) || text.slice(0, 80), ...about, ...(year !== undefined && { year }), ...(season && { season }), ...(place && { place }) }]
+      return [{ ...base, kind: 'event', name: line(o.title, 100) || clip(text, 80), ...about, ...(year !== undefined && { year }), ...(season && { season }), ...(place && { place }) }]
     }
-    if (o.kind === 'question') return base.open ? idea(text) : [{ ...base, kind: 'thread', name: name || text.slice(0, 60) }]
+    if (o.kind === 'question') return base.open ? idea(text) : [{ ...base, kind: 'thread', name: name || clip(text, 60) }]
     if (o.kind === 'style') return standing === 'confirmed' ? [{ ...base, kind: 'style' }] : idea(text)
     return [{ ...base, kind: 'decision' }]
   })
