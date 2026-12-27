@@ -53,12 +53,22 @@ export function useEnd(moved: unknown, opened: unknown) {
   useEffect(() => {
     const el = mark.current
     if (!el) return
-    const watch = new IntersectionObserver(([seen]) => {
-      follow.current = seen.isIntersecting
-      setAway(!seen.isIntersecting)
-    })
+    const watch = new IntersectionObserver(([seen]) => setAway(!seen.isIntersecting))
     watch.observe(el)
-    return () => watch.disconnect()
+    // New words come faster than the observer tells, so the first move up has to count at once.
+    let top = 0
+    const moved = ({ target }: Event) => {
+      const box = target === document ? document.scrollingElement : (target as Element)
+      if (!box?.contains(el)) return
+      if (box.scrollHeight - box.scrollTop - box.clientHeight < 4) follow.current = true
+      else if (box.scrollTop < top) follow.current = false
+      top = box.scrollTop
+    }
+    document.addEventListener('scroll', moved, { capture: true, passive: true })
+    return () => {
+      watch.disconnect()
+      document.removeEventListener('scroll', moved, { capture: true })
+    }
   }, [opened])
   useLayoutEffect(() => {
     if (follow.current) void mark.current?.scrollIntoView({ block: 'nearest' })
