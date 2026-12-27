@@ -103,8 +103,6 @@ class ChatService:
             clean_messages[-1].content,
         )
 
-        logger.info(f"📨 Incoming Query: \"{latest_user_content}\"")
-
         # 1. Intent Detection (Zero LLM, Zero Cost)
         intent_result = detect_intent(latest_user_content)
 

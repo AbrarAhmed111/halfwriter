@@ -33,6 +33,8 @@ Writers connect their own AIs in Settings. Each AI takes up to 20 keys, and when
 
 Signed in, a new key is encrypted by the backend and saved to the account, so it works on every device. That needs `SUPABASE_URL` and `SEAL_KEYS` in `llm`; see [its guide](../llm/README.md#saved-keys). Signed out, keys stay unencrypted in the browser under `halfwriter-ais-v1`, apart from the stories. A writer who signs in with keys in the browser is asked whether to move them, and none is uploaded without a yes. Signing out clears every key from the browser. `src/store/keys.ts` adds, removes and moves keys, and `src/lib/keyCloud.ts` makes the calls.
 
+Writers can delete their account in Settings. The backend does it, with a key the browser never sees; see [its guide](../llm/README.md#deleting-an-account). `src/store/forget.ts` then clears what this browser held for that account.
+
 Start the development server:
 
 ```bash

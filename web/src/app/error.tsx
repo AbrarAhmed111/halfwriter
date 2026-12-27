@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { Logo } from '@/components/shell/logo'
 import { Button, LinkButton } from '@/components/ui/button'
+import { report } from '@/utils/report'
 
 export default function ErrorPage({
   error,
@@ -13,6 +14,7 @@ export default function ErrorPage({
 }) {
   useEffect(() => {
     console.error(error)
+    report('page', error)
   }, [error])
 
   return (

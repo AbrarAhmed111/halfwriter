@@ -3,6 +3,7 @@ FastAPI Application Entrypoint.
 Initializes FastAPI, configures CORS, mounts API routes, and manages application lifecycle.
 """
 
+import logging
 import threading
 from contextlib import asynccontextmanager
 
@@ -12,7 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src.app.core.config import get_settings
+from src.app.core.limits import Limits, address_unknown
 from src.app.core.logging import setup_logging
+from src.app.core.request_log import HEADER, RequestLog
 from src.app.core.sealing import get_sealer
 from src.app.api.router import api_router
 from src.app.api.routes.health import router as health_router
@@ -20,7 +23,8 @@ from src.app.gateway import load_anthropic
 from src.app.services import rag_pipeline
 
 settings = get_settings()
-setup_logging(settings.LOG_LEVEL)
+setup_logging(settings.LOG_LEVEL, as_json=settings.ENVIRONMENT != "development")
+logger = logging.getLogger("Server")
 
 
 @asynccontextmanager
@@ -32,6 +36,8 @@ async def lifespan(app: FastAPI):
     # A mistyped SEAL_KEYS stops the server here, not on a writer's first request.
     if get_settings().SEAL_KEYS.get_secret_value():
         get_sealer()
+    if address_unknown():
+        logger.warning("Only signed-in writers are limited. Set CLIENT_ADDRESS_HEADER=x-vercel-forwarded-for.")
     threading.Thread(target=load_anthropic, daemon=True).start()
     rag_pipeline.initialize()
     yield
@@ -44,6 +50,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# The last one added runs first. CORS has to, or a browser can't read an answer that never got further.
+app.add_middleware(Limits)
+app.add_middleware(RequestLog)
+
 # -----------------------------------------------------------------------------
 # CORS Middleware
 # -----------------------------------------------------------------------------
@@ -53,6 +63,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After", HEADER],
 )
 
 

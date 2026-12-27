@@ -110,6 +110,25 @@ python -c "import base64, os; print('1:' + base64.b64encode(os.urandom(32)).deco
 
 Tokens are checked against the project's public keys, which are fetched from Supabase and kept for 5 minutes. The project must sign tokens with an ES256 key. Tokens signed with Supabase's older shared secret (HS256) are refused with 401; switch under JWT signing keys in the Supabase dashboard.
 
+### Deleting an account
+
+`POST /api/account/delete` with `{ "confirm": "delete my account" }` deletes the account of the writer whose token is in the `Authorization` header, and everything in it. Nothing else in the request says whose it is.
+
+1. Supabase is asked whether the sign-in is still good. A token outlives signing out by up to an hour, and here that isn't enough.
+2. The writer's files are deleted, because Supabase keeps a sign-in that still owns some.
+3. The sign-in is deleted. Stories, memory, conversations, story bibles, keys and usage hang on it with `on delete cascade`, so the database removes all of them with it, or none.
+
+| Answer | Meaning |
+| --- | --- |
+| 200 | Deleted, or already gone |
+| 401 | Not signed in, or not anymore |
+| 502 | Not finished. Ask again: every step can be repeated, and the stories are there until the last one |
+| 503 | `SUPABASE_URL` or `SUPABASE_SECRET_KEY` isn't set, or tokens can't be checked right now |
+
+To turn it on, create a secret key for this server alone in Supabase, under Settings, API Keys, and set it as `SUPABASE_SECRET_KEY` here. It passes by every row's protection, so never put it in the web app, in a `NEXT_PUBLIC_` variable or in git. If it leaks, delete it there and make a new one.
+
+A new table with a `user_id` needs `on delete cascade`, and a new storage bucket belongs in `BUCKETS` in `src/app/core/deletion.py`. A test reads the migrations and fails when either is missing. Copies in Supabase's own backups last until those expire.
+
 ### Chat
 
 `POST /api/chat`
@@ -132,6 +151,42 @@ curl -X POST http://localhost:8000/api/chat \
 ```
 
 The response includes the assistant reply, provider and model, token usage, detected intent, retrieved sources, and provider status events.
+
+### Limits
+
+A request over a limit gets 429 with `Retry-After` in seconds, and one that is too big gets 413. `src/app/core/limits.py` holds the numbers. They leave room for checking a whole story or bringing in a story bible, which send hundreds of requests in a row.
+
+| Path | At once | Then, per minute | Biggest request |
+| --- | --- | --- | --- |
+| `/api/writer/stream`, `/api/writer/embed` | 300 | 300 | 4.5 MB |
+| `/api/writer/seal` | 200 | 60 | 16 KB |
+| `/api/chat` | 20 | 20 | 256 KB |
+| `/api/errors` | 20 | 10 | 4 KB |
+| `/api/account/delete` | 10 | 2 | 1 KB |
+
+A request with a valid sign-in token counts for that writer, any other for the address it came from. The web app sends the token only when it uses saved keys, so writers with browser keys count by address, and people behind one address share it.
+
+**Behind a proxy, set `CLIENT_ADDRESS_HEADER`** to the header your host always writes itself. On Vercel that is `x-vercel-forwarded-for`. Without it no header is believed, because anyone can send one: elsewhere the proxy's own address is counted, so everyone shares one limit. On Vercel, where that would lock everyone out together, signed-out requests aren't limited at all until it is set, and the server warns about it when it starts.
+
+**What this does and doesn't cover.** The counts are in the memory of one running copy of the server. Vercel runs as many copies as it needs, each counts for itself, and a new one starts from zero. So the real limit is the one above times the number of copies. It stops a script gone wrong or one eager visitor. It doesn't stop a flood from many addresses, and it isn't a spending cap for `/api/chat`. For that, add a rate limit rule in Vercel's Firewall, which counts before a request reaches any copy. To share the counts between copies, write a class with the one method of `RateStore` over a database such as Redis, and pass it in `main.py`: `app.add_middleware(Limits, store=...)`. If a store fails, requests are let through and the failure is logged.
+
+### Errors and logs
+
+`POST /api/errors` takes reports of unexpected errors in the browser. The web app sends them, and they end up in this server's log; nothing else keeps them.
+
+```json
+{ "kind": "error", "name": "TypeError", "page": "/projects/[id]/write", "at": ["/_next/static/chunks/app/page-0f3.js:1:2345"] }
+```
+
+An error's message can quote the story, so there is no field for one and extra fields are refused. A page whose address holds an unknown word is logged as `other`.
+
+Every request gets an id. It is in the `X-Request-ID` header of the answer and on every line logged for it, so one can be found from the other. While `ENVIRONMENT=development` the log is lines to read, and otherwise one JSON object per line:
+
+```json
+{"time": "...", "level": "info", "logger": "Requests", "request": "5f0c...", "message": "Request", "method": "POST", "path": "/api/writer/stream", "status": 200, "ms": 5120}
+```
+
+The log never holds story text, prompts, keys, tokens or emails. Errors are logged as their kind and their place in the code, without their message, by whichever logger. To keep it so, never put anything a writer sent into a log message. On Vercel, find these lines under the project's Logs.
 
 ### Other endpoints
 
@@ -157,7 +212,7 @@ uv run pytest
 ```text
 src/app/
 ├── api/          # FastAPI routes
-├── core/         # Settings, logging, sign-in tokens, and key encryption
+├── core/         # Settings, logging, limits, sign-in tokens, key encryption, and account deletion
 ├── gateway/      # Providers, key switching, failover, and status
 ├── intent/       # Rule-based intent detection
 ├── rag/          # Ingestion, chunking, retrieval, and context building
