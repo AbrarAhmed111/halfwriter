@@ -26,7 +26,10 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
   const here = locate(project, scene ?? project.current)
   // A chapter's id, a scene's id, or the words that were selected.
   const [target, setTarget] = useState(only && scene ? 'passage' : (scene ?? here?.chapter.id ?? ''))
-  const [mode, setMode] = useState<Mode>(only ? 'line' : 'copy')
+  const [chosen, setMode] = useState<Mode>(only ? 'line' : 'copy')
+  // Changes are decided a chapter at a time. Only an opinion makes sense about all of it.
+  const mode = target === 'book' ? 'develop' : chosen
+  const offered = target === 'book' ? modes.filter(m => m.id === 'develop') : modes
   const [wish, setWish] = useState('')
   const [seconds, setSeconds] = useState<Partial<Record<Mode, boolean>>>({})
   const [failed, setFailed] = useState(false)
@@ -39,10 +42,11 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
     })
   }, [project.id])
 
-  const known = target === 'passage' || chapters.some(c => c.id === target || c.scenes.some(s => s.id === target))
+  const known = target === 'passage' || target === 'book' || chapters.some(c => c.id === target || c.scenes.some(s => s.id === target))
   const picked = known ? target : (chapters[0]?.id ?? '')
   const wanted = useMemo(() => {
     if (picked === 'passage' && scene) return { scenes: [scene], only }
+    if (picked === 'book') return { scenes: chapters.flatMap(c => c.scenes.map(s => s.id)) }
     const chapter = chapters.find(c => c.id === picked)
     return { scenes: chapter ? chapter.scenes.map(s => s.id) : [picked] }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `chapters` is made anew each time from `project`.
@@ -74,6 +78,7 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
               className="mt-2 block h-11 w-full rounded-lg border border-line bg-raised px-3 font-normal"
             >
               {only && scene && <option value="passage">The words you selected</option>}
+              {chapters.length > 1 && <option value="book">The whole book, for story feedback</option>}
               {chapters.map(c => (
                 <optgroup key={c.id} label={`Chapter ${c.no}: ${c.title}`}>
                   <option value={c.id}>Whole chapter {c.no}</option>
@@ -88,10 +93,10 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
             <div
               role="radiogroup"
               aria-labelledby="how-far"
-              onKeyDown={e => pickWithArrows(e, modes.map(m => m.id), mode, setMode)}
+              onKeyDown={e => pickWithArrows(e, offered.map(m => m.id), mode, setMode)}
               className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line"
             >
-              {modes.map(m => (
+              {offered.map(m => (
                 <button
                   key={m.id}
                   type="button"

@@ -122,6 +122,8 @@ class WriterRequest(BaseModel):
     text: str = Field("", max_length=60_000, description="The question, or the passage to rewrite")
     action: Action = "rewrite"
     mode: Mode = Field("proofread", description="How far an `edit` may go")
-    idea: str = Field("", max_length=500, description="Where the next lines should go, or what the author asks of an edit")
+    idea: str = Field("", max_length=2_000, description="Where the next lines should go, or what the author asks of an edit")
+    asked: bool = Field(False, description="The author wants an `edit` to change the story itself, the way `idea` says")
+    pages: bool = Field(False, description="The browser can show changes to the pages that a `chat` asks for")
     avoid: List[str] = Field(default_factory=list, max_length=10, description="Suggestions already turned down")
     history: List[Turn] = Field(default_factory=list, max_length=40)

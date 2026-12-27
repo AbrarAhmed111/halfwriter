@@ -327,6 +327,14 @@ const librarySlice = createSlice({
       const project = state.projects[payload.project]
       if (project) project.checked = payload.checked
     },
+    /** Marks a paragraph as meant exactly as it is, or takes the mark away. Editing it takes it away too. */
+    leaveSet(state, { payload }: In<{ scene: string; text: string; on: boolean }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      const { scene, text } = payload
+      const others = (project.leave ?? []).filter(l => l.scene !== scene || l.text !== text)
+      project.leave = payload.on ? [...others, { scene, text }] : others
+    },
     issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
       const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)
       if (issue) issue.status = payload.status

@@ -59,7 +59,9 @@ function apart(a: string, b: string) {
 
 const some = (list: string[]) => list.slice(0, 3).map(w => `“${w}”`).join(', ')
 
-export function warningsFor(project: Project, scene: string, mode: Mode, was: string, now: string): string[] {
+const LOST = 'Some italics, bold or line breaks are missing.'
+
+export function warningsFor(project: Project, scene: string, mode: Mode, was: string, now: string, asked = false): string[] {
   const rules = modeOf(mode)
   const [before, after] = [bare(was), bare(now)]
   const [a, b] = [wordsIn(before), wordsIn(after)]
@@ -80,6 +82,9 @@ export function warningsFor(project: Project, scene: string, mode: Mode, was: st
   const left = names.filter(list => nameTest(list).test(before) && !nameTest(list).test(after)).map(list => list[0])
   if (left.length) found.push(`It no longer names ${some([...new Set(left)])}.`)
 
+  // The author asked for the story to change, so the rest is what they asked for.
+  if (asked) return losesMarks(was, now) ? [...found, LOST] : found
+
   const numbers = moved(a.flatMap(w => numeral.get(w) ?? (/\d/.test(w) ? w : [])), b.flatMap(w => numeral.get(w) ?? (/\d/.test(w) ? w : [])))
   if (numbers.gone.length || numbers.came.length) found.push('A number is different.')
   const times = moved(a.filter(w => TIMES.has(w)), b.filter(w => TIMES.has(w)))
@@ -96,7 +101,7 @@ export function warningsFor(project: Project, scene: string, mode: Mode, was: st
   else if (b.length >= 8 && other.length / b.length > rules.most) found.push('It changes more than this kind of edit should.')
   if (a.length >= 12 && b.length < a.length * rules.least) found.push('It leaves out a good part of the paragraph.')
   if (a.length >= 12 && b.length > a.length * (mode === 'proofread' ? 1.15 : 1.4)) found.push('It is much longer, so something may have been added.')
-  if (losesMarks(was, now)) found.push('Some italics, bold or line breaks are missing.')
+  if (losesMarks(was, now)) found.push(LOST)
   return found
 }
 

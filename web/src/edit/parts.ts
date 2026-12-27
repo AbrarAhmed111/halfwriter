@@ -3,8 +3,8 @@ import type { Part, Para } from './types'
 
 /** Letters of story sent at once. Models on the writer's own computer hold far less, and drift sooner. */
 export const SIZES = {
-  online: { edit: 6_000, develop: 50_000, before: 1_500, atOnce: 3 },
-  own: { edit: 1_600, develop: 4_000, before: 500, atOnce: 1 },
+  online: { edit: 6_000, asked: 24_000, develop: 50_000, before: 1_500, atOnce: 3 },
+  own: { edit: 1_600, asked: 4_000, develop: 4_000, before: 500, atOnce: 1 },
 }
 
 const talks = (p: Para) => /^\s*(?:[“"«‘]|[-–—]\s)/.test(bare(p.text))

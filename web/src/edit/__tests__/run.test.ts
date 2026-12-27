@@ -41,7 +41,7 @@ jest.mock('../page', () => {
 
 const store = jest.requireActual<typeof import('@/store/store')>('@/store/store').default
 const { WriterError } = jest.requireMock<typeof import('@/utils/writer')>('@/utils/writer')
-const { accept, goOn, openEdit, refuse, reopen, reword, startEdit, stopEdit, tryAgain, turn } = jest.requireActual<typeof import('../run')>('../run')
+const { accept, goOn, leave, openEdit, refuse, reopen, reword, startEdit, stopEdit, tryAgain, turn } = jest.requireActual<typeof import('../run')>('../run')
 
 const ai = { provider: 'openai', model: 'm' } as const
 const doc = (id: string) => store.getState().edits.docs[id]
@@ -201,10 +201,49 @@ it('drops a warning once the words behind it are turned down', async () => {
   expect(doc(id).changes[0].warnings.join()).not.toContain('never')
 })
 
+it('never touches a paragraph the author wants left alone, now or later', async () => {
+  const id = begin('copy')
+  await rests(id)
+  leave(id, 'P2')
+  expect(doc(id).changes.find(c => c.id === 'P2')!.state).toBe('refused')
+  const later = begin('deep')
+  await rests(later)
+  expect(mockCompose.mock.calls.filter(([job]) => job.task === 'edit')[1][0].text).toContain('[P2] (keep) John')
+  expect(doc(later).changes.map(c => c.id)).toEqual(['P1', 'P3'])
+  leave(later, 'P2', false)
+  const last = begin('copy')
+  await rests(last)
+  expect(doc(last).changes).toHaveLength(3)
+})
+
+it('reads the whole book with its chapters named', async () => {
+  mockCompose.mockImplementation(async () => say({ done: true }))
+  const id = startEdit('novel', { mode: 'develop', scenes: story().parts[0].chapters.flatMap(c => c.scenes.map(s => s.id)) })!
+  await rests(id)
+  expect(doc(id).name).toBe('The whole book')
+  expect(mockCompose.mock.calls[0][0].text).toMatch(/## Chapter 1: [^\n]+\n\[P1\][^]+## Chapter 12: /)
+})
+
 it('gives an opinion without touching a word', async () => {
   mockCompose.mockImplementation(async () => say({ note: 'It holds back well.', area: 'tension', kind: 'good', q: 'The kitchen was cold' }, { p: 'P1', to: 'No.' }, { done: true }))
   const id = begin('develop')
   await rests(id)
   expect(doc(id)).toMatchObject({ status: 'finished', changes: [], notes: [{ para: 'P1' }] })
   expect(mockCompose).toHaveBeenCalledTimes(1)
+})
+
+it('makes a change the author asked for in the chat, in one go, and names it so', async () => {
+  const before = sceneOf(5).html
+  const id = begin('deep', 5, { asked: true, second: false, wish: 'A hint that they want business. '.repeat(30) })
+  await rests(id)
+  const [job] = mockCompose.mock.calls[0]
+  expect(job).toMatchObject({ task: 'edit', asked: true })
+  expect(job.idea!.length).toBeGreaterThan(500)
+  expect(mockCompose.mock.calls).toHaveLength(1)
+  expect(sceneOf(5).html).toBe(before)
+  accept(id, doc(id).changes.map(c => c.id))
+  expect(sceneOf(5).html).not.toBe(before)
+  expect(story().snapshots[0].label).toBe('Change from the chat')
+  expect(reopen(id, doc(id).changes.map(c => c.id))).toBe(true)
+  expect(sceneOf(5).html).toBe(before)
 })

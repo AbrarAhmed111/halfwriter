@@ -2,8 +2,14 @@ import { bare } from './format'
 import { modeOf } from './modes'
 import type { Change, Flag, Kind, Mode, Note, Para } from './types'
 
-/** The passage as an AI sees it. */
-export const labelled = (paras: Para[]) => paras.map(p => `[${p.id}] ${p.text.trim()}`).join('\n')
+/** The passage as an AI sees it. `headOf` may name what begins at a paragraph, such as a chapter. */
+export const labelled = (paras: Para[], headOf?: (p: Para) => string | undefined) =>
+  paras
+    .flatMap(p => {
+      const head = headOf?.(p)
+      return [...(head ? [`## ${head}`] : []), `[${p.id}]${p.leave ? ' (keep)' : ''} ${p.text.trim()}`]
+    })
+    .join('\n')
 
 const KINDS: Kind[] = ['mistake', 'craft', 'taste', 'good']
 const AREAS = [
@@ -76,7 +82,7 @@ export function readAnswer(text: string, paras: Para[], mode: Mode): Answer {
       const [from, to] = [at.get(first.trim()), at.get(last.trim())]
       const lines = (Array.isArray(said.to) ? said.to : [said.to])
         .flatMap(t => (typeof t === 'string' ? t.split('\n') : []))
-        .map(t => t.replace(/^\s*\[P\d+\]\s*/, '').trim())
+        .map(t => t.replace(/^\s*\[P\d+\]\s*(?:\(keep\)\s*)?/, '').trim())
         .filter(Boolean)
       if (from === undefined || to === undefined || to < from || !lines.length) {
         answer.lost++
@@ -85,6 +91,7 @@ export function readAnswer(text: string, paras: Para[], mode: Mode): Answer {
       const ids = paras.slice(from, to + 1).map(p => p.id)
       const same = lines.length === ids.length && ids.every((id, i) => paras[at.get(id)!].text.trim() === lines[i])
       if (same) continue
+      if (ids.some(id => paras[at.get(id)!].leave)) continue
       const across = new Set(paras.slice(from, to + 1).map(p => p.scene)).size > 1
       if (across || ids.some(id => taken.has(id)) || (!reshape && (ids.length > 1 || lines.length > 1))) {
         answer.lost++

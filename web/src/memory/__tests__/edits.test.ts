@@ -66,6 +66,14 @@ describe('changing the notes from the chat', () => {
     expect(named('Mara Khan')).toMatchObject({ role: 'Net mender', aliases: ['Mara Voss'], traits: ['quiet'], summary: 'Mends nets and keeps accounts.' })
   })
 
+  it('says exactly what is different', () => {
+    const { done } = say({ do: 'change', who: 'mara', set: { role: 'Net mender' }, add: { traits: ['quiet'] } })
+    expect(done[0].what).toEqual([
+      { label: 'Role', was: expect.any(String), now: 'Net mender' },
+      { label: 'Traits', was: '', now: 'quiet' },
+    ])
+  })
+
   it('takes a scene along when its place gets another name', () => {
     store.dispatch(library.sceneEdited({ project: 'novel', scene: 'c5s1', change: { place: 'Harbour' } }))
     say({ do: 'change', who: 'Harbour', set: { name: 'North Harbour' } })
