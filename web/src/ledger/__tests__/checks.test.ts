@@ -11,7 +11,7 @@ const reads = readsOf(story, told)
 describe('what the record can tell the author', () => {
   it('keeps apart when it happened, when readers learn it and who knows it since when', () => {
     const text = recordFor(story, reads, 'Who knows that the king is the father of Nevare?')
-    expect(text).toMatch(/The king is Nevare’s father\. So since: before the story\. Readers learn it: chapter 8\. Known to: Nevare \(chapter 3, keeps it secret\)/)
+    expect(text).toMatch(/- \[c\d+s\d+\] The king is Nevare’s father\. So since: before the story\. Readers learn it: chapter 8\. Known to: Nevare \(chapter 3, keeps it secret\)/)
   })
 
   it('answers for one person in one chapter', () => {

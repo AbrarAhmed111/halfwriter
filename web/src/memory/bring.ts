@@ -9,7 +9,7 @@ async function recorded(project: Project, need: Omit<Need, 'off'>, found: Gather
   try {
     const [{ loadReads, readsOf }, { recordFor }] = await Promise.all([import('@/ledger/run'), import('@/ledger/brief')])
     await loadReads(project.id)
-    const text = recordFor(project, readsOf(project.id), need.ask ?? need.text)
+    const text = recordFor(project, readsOf(project.id), need.text)
     if (!text) return found
     const piece = { id: 'record', name: 'Who knows what and since when, as the pages have it', text, tier: 'found' as const, score: 0.96 }
     return { ...found, pieces: [...found.pieces.slice(0, 299), piece], why: { ...found.why, record: 'It says who knows what' } }

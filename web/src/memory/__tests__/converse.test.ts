@@ -77,6 +77,19 @@ beforeEach(() => {
   store.dispatch(library.projectPut(novel()))
 })
 
+describe('a question about “him”', () => {
+  it('is sent with who was talked about, not only with who is in the open scene', async () => {
+    const boy = { ...novel().entities[2], id: 'boy', name: 'The boy', summary: 'Climbs the stalk twice.' }
+    store.dispatch(library.projectPut(novel({ entities: [...novel().entities, boy] })))
+    await talkTo('who is the afghan boy', 'An unnamed youth [the boy, 1].')
+    expect(last()).toMatchObject({ text: ['An unnamed youth.'], refs: ['boy'] })
+    await talkTo('what happens to him, provide full story', 'He climbs.')
+    const { pieces } = (sent[1] as Talking).read
+    const score = (id: string) => pieces.find(p => p.id === id)?.score ?? 0
+    expect(score('who-boy')).toBeGreaterThan(score('who-john'))
+  })
+})
+
 describe('an answer', () => {
   it('is saved with its conversation, with what was read for it, and only when it is whole', async () => {
     says('She is tired [c5s1].', { hang: true })

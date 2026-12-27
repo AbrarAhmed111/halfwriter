@@ -3,6 +3,7 @@ import type { EditSession } from '@/edit/types'
 import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
 import { startOf } from '@/memory/window'
+import { unlabelled } from './context'
 import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
 
@@ -90,7 +91,7 @@ export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] => {
       if (question.from !== 'you' || reply?.from !== 'ai') return []
       const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
+      const said = reply.failed ? '' : [...reply.text.map(unlabelled), ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
         { role: 'assistant' as const, content: said || UNANSWERED },

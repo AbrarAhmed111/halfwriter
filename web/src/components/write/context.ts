@@ -1,4 +1,4 @@
-import { namedIn, profile, remember, RUMOUR } from '@/memory/chunks'
+import { namedIn, namesFor, profile, remember, RUMOUR } from '@/memory/chunks'
 import { isPast, sideOf } from '@/store/series'
 import type { Decision, Entity, Fact, Overview, Project, Scene } from '@/utils/types'
 import { chaptersOf, countWords, locate, plansOf, toPlain } from '@/utils/text'
@@ -270,15 +270,43 @@ function labelsIn(inside: string, real: (id: string) => boolean = () => false) {
   return ids.every(id => sure(id) || (loose && START.test(id))) ? ids : undefined
 }
 
+/** Square brackets behind some words. At the start of a line they are more likely part of the answer. */
+const BEHIND = /(?<=\S)[ \t]*\[([^[\]\n]{1,200})\]/g
+const NUMBERED = /^(?:(?:ch(?:apter|\.)?|scene)\s*)?\d{1,3}$/i
+
+/**
+ * Takes out sources that an AI made up, like [the door’s rule, 1]. They are told from the author's own brackets by a
+ * bare number in the list, or by holding nothing but names of notes. Those notes are what the answer rests on.
+ */
+function withoutMadeUp(text: string, named: (name: string) => string | undefined = () => undefined, found?: (id: string) => void) {
+  return text.replace(BEHIND, (whole, inside: string) => {
+    const items = inside.split(/[,;]/).map(item => item.trim())
+    const ids = items.map(named)
+    if (!items.some(item => NUMBERED.test(item)) && !ids.every(Boolean)) return whole
+    ids.forEach(id => id && found?.(id))
+    return ''
+  })
+}
+
+/** The note that goes by a name, however it is capitalised. */
+function noteNamed(project: Project, name: string) {
+  const same = (other: string) => other.toLowerCase() === name.toLowerCase()
+  return (
+    project.entities.find(e => namesFor(e).some(same)) ??
+    project.threads.find(t => same(t.name)) ??
+    project.events.find(e => same(e.title))
+  )?.id
+}
+
 /** Words without labels, for answers that were saved with some. */
 export const unlabelled = (text: string) =>
-  text.replace(LABELS, (whole, a?: string, b?: string) => (labelsIn((a ?? b)!) ? '' : whole))
+  withoutMadeUp(text.replace(LABELS, (whole, a?: string, b?: string) => (labelsIn((a ?? b)!) ? '' : whole)))
 
 /** Takes the labels out of an answer: scenes to open, and notes it rests on. */
 export function takeCites(answer: string, project: Project) {
   const cites = new Set<string>()
   const refs = new Set<string>()
-  const text = answer
+  const known = answer
     .replace(LABELS, (whole, square?: string, round?: string) => {
       const scene = (id: string) => Boolean(locate(project, id))
       // Round brackets are the author's own, unless what is in them can't be anything but a label.
@@ -288,7 +316,8 @@ export function takeCites(answer: string, project: Project) {
       ids.forEach(id => (scene(id) ? cites.add(id) : hasNote(project, id) && refs.add(id)))
       return ''
     })
+  const text = withoutMadeUp(known, name => noteNamed(project, name), id => refs.add(id))
     // A label still on its way in.
-    .replace(/\s*\[[\w-]*(?:[,;]\s*[\w-]*)*$/, '')
+    .replace(/\s*\[[^[\]\n]{0,200}$/, '')
   return { text, cites: [...cites], ...(refs.size && { refs: [...refs] }) }
 }

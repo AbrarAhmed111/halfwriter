@@ -1,4 +1,4 @@
-import { namedIn } from '@/memory/chunks'
+import { aimOf } from '@/memory/ask'
 import { chaptersOf } from '@/utils/text'
 import type { Project, StoryEvent } from '@/utils/types'
 import { ledgerOf, type Entry, type Ledger } from './ledger'
@@ -68,7 +68,7 @@ export function recordFor(project: Project, reads: Reads, ask: string): string {
   if (!ledger.items.length) return ''
   const nameOf = (id: string) => project.entities.find(e => e.id === id)?.name ?? 'someone'
   const people = project.entities.filter(e => e.kind === 'character')
-  const named = new Set(namedIn(people, ask))
+  const named = new Set(aimOf(project, ask, 1).who)
   const at = (span: Span) => {
     const no = chapterOf(ledger, span)
     return no === undefined ? 'earlier, not said when' : no ? `chapter ${no}` : 'before the story'
@@ -78,7 +78,7 @@ export function recordFor(project: Project, reads: Reads, ask: string): string {
   const lines = near.map(item => {
     const knowers = knowersOf(ledger, item).map(k => `${nameOf(k.who)} (${at(k.since)}${k.stance === 'knows' ? '' : `, only ${k.stance} it`}${k.hides ? ', keeps it secret' : ''})`)
     const truth = item.truth === 'claimed' ? ` [only claimed${item.by ? ` by ${nameOf(item.by)}` : ''}]` : item.truth === 'false' ? ' [not true]' : ''
-    return `- ${item.text}${truth}. ${item.kind === 'event' ? 'Happens' : 'So since'}: ${at(item.span)}. Readers learn it: chapter ${toldIn(ledger, item)}. Known to: ${item.common ? 'everyone' : knowers.join('; ') || 'nobody the pages name'}.`
+    return `- [${item.told[0]}] ${item.text}${truth}. ${item.kind === 'event' ? 'Happens' : 'So since'}: ${at(item.span)}. Readers learn it: chapter ${toldIn(ledger, item)}. Known to: ${item.common ? 'everyone' : knowers.join('; ') || 'nobody the pages name'}.`
   })
   const parts = lines.length ? [lines.join('\n')] : []
   // “What does she know in chapter 4?” is answered for that very moment.

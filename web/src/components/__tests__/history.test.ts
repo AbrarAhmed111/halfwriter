@@ -37,6 +37,9 @@ describe('what the co-writer remembers of a conversation', () => {
       expect(turns[1].content).not.toContain('server')
     }
   })
+  it('leaves out made-up sources of older answers, so they aren’t copied', () => {
+    expect(historyOf([you('Why?'), ai('He was selfish [door use, 1].')])[1].content).toBe('He was selfish.')
+  })
   it('keeps all of the words a question was about', () => {
     const quote = 'The tide came in. '.repeat(20).trim()
     expect(historyOf([{ ...you('Is this right?'), about: quote }, ai('Yes.')])[0].content).toBe(`About “${quote}”: Is this right?`)

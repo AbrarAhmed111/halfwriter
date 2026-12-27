@@ -1,6 +1,6 @@
 import { chaptersOf, writtenChapters } from '@/utils/text'
-import type { Message, Project } from '@/utils/types'
-import { namedIn, type ChunkKind } from './chunks'
+import type { Entity, Message, Project } from '@/utils/types'
+import { namedIn, namesFor, type ChunkKind } from './chunks'
 import { termsOf } from './search'
 
 /** What a question or a passage is about, as far as its words tell. */
@@ -46,6 +46,23 @@ const PLAIN = new Set('will mark rose grace hope faith joy may june april august
 /** The same words with capitals, because nobody types “who is jay” with care. */
 const spelled = (text: string) => text.replace(/\p{L}[\p{L}’']*/gu, w => (PLAIN.has(w) ? w : w[0].toUpperCase() + w.slice(1)))
 
+/** What people without a name are called. */
+const NAMELESS = /^(?:the\s+.+|(?:.+\s)?(?:boy|girl|man|woman|child|kid|stranger|king|queen|prince|princess|priest|witch))$/i
+
+/** People who have no name are described, and never twice the same: “the Afghan boy” is “The boy” in the notes. */
+function describedIn(entities: Entity[], text: string) {
+  return entities
+    .filter(e => e.kind === 'character')
+    .filter(e =>
+      namesFor(e).some(name => {
+        if (!NAMELESS.test(name)) return false
+        const called = name.replace(/^the\s+/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        return new RegExp(`(?<!\\p{L})(?:the|that|this)\\s+(?:[\\p{L}’'-]+\\s+){0,2}${called}(?!\\p{L})`, 'iu').test(text)
+      }),
+    )
+    .map(e => e.id)
+}
+
 export function aimOf(project: Project, text: string, chapter: number): Aim {
   const last = chaptersOf(project).length
   const chapters = new Set<number>()
@@ -64,7 +81,7 @@ export function aimOf(project: Project, text: string, chapter: number): Aim {
     if (c.title.length > 5 && !/^chapter\b/i.test(c.title) && text.toLowerCase().includes(c.title.toLowerCase())) chapters.add(i + 1)
   })
   return {
-    who: [...new Set([...namedIn(project.entities, text), ...namedIn(project.entities, spelled(text))])],
+    who: [...new Set([...namedIn(project.entities, text), ...namedIn(project.entities, spelled(text)), ...describedIn(project.entities, text)])],
     chapters: [...chapters],
     kinds: [...new Set(SORTS.flatMap(([test, kinds]) => (test.test(text) ? kinds : [])))],
   }
@@ -106,7 +123,11 @@ export function seeking(project: Project, question: string, before: Message[]) {
   if (!before.length || standsAlone(project, question)) return question
   const said: string[] = []
   const last = before[before.length - 1]
-  if (last.from === 'ai' && !last.failed) said.unshift(last.text.join(' ').slice(0, 300))
+  if (last.from === 'ai' && !last.failed) {
+    // The notes it rested on say who it was about, even when its words don't.
+    const about = project.entities.filter(e => last.refs?.includes(e.id)).map(e => e.name)
+    said.unshift([last.text.join(' ').slice(0, 300), about.join(', ')].filter(Boolean).join('\n'))
+  }
   for (const m of before.filter(b => b.from === 'you').slice(-4).reverse()) {
     const asked = m.text.join(' ')
     said.unshift([asked, m.about].filter(Boolean).join(' ').slice(0, 600))

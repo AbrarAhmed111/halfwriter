@@ -364,4 +364,21 @@ describe('where an answer came from', () => {
     expect(takeCites(own, story).text).toBe(own)
     expect(unlabelled(own)).toBe(own)
   })
+
+  it('never shows a source that the AI made up', () => {
+    const said = 'He got the opposite [eric’s door use, golden door outcome rule, 1]. It was a prison [eric\'s door use, 1]. He fled [1] in time [2, 3] (chapter 2).'
+    const clean = 'He got the opposite. It was a prison. He fled in time (chapter 2).'
+    expect(takeCites(said, story)).toEqual({ text: clean, cites: [] })
+    expect(unlabelled(said)).toBe(clean)
+    expect(takeCites('He got the opposite [eric’s door use, golden', story).text).toBe('He got the opposite')
+    for (const own of ['It says [the door opens, slowly].', 'Set in [June, 1990].', 'He said [sic].']) {
+      expect(takeCites(own, story).text).toBe(own)
+      expect(unlabelled(own)).toBe(own)
+    }
+  })
+
+  it('takes the name of a note for its label', () => {
+    const noted = { ...story, entities: [...story.entities, { ...story.entities[0], id: 'lore-door1', name: 'Golden Door', kind: 'lore' as const }] }
+    expect(takeCites('It turns on the selfish [golden door].', noted)).toEqual({ text: 'It turns on the selfish.', cites: [], refs: ['lore-door1'] })
+  })
 })

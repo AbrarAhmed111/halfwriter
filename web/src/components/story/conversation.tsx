@@ -280,7 +280,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
             <IconButton
               label={copied ? 'Copied' : 'Copy'}
               onClick={() => {
-                navigator.clipboard.writeText(untagged(text.join('\n\n'))).then(() => {
+                navigator.clipboard.writeText(untagged(text.map(unlabelled).join('\n\n'))).then(() => {
                   setCopied(true)
                   clearTimeout(timer.current)
                   timer.current = setTimeout(() => setCopied(false), 2_000)
