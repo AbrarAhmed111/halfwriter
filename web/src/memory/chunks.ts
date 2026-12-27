@@ -218,7 +218,7 @@ const join = (lines: (string | false | undefined)[]) => lines.filter(Boolean).jo
  * What the notes say about someone or something. `short` keeps only what tells them apart. `past` is for a chapter
  * set before the other book.
  */
-export function profile(e: Entity, short = false, past = false) {
+export function profile(e: Entity, short = false, past = false, written = Infinity) {
   // Only what is behind them. What a later book tells is kept as a secret, below.
   const before = (e.from ?? []).filter(l => sideOf(l.way, past) === 'after')
   if (short)
@@ -237,6 +237,7 @@ export function profile(e: Entity, short = false, past = false) {
     e.mood && `Mood now: ${e.mood}`,
     ...(e.knows ?? []).map(k => `Knows: ${k}`),
     ...(e.unaware ?? []).map(k => `Doesn’t know: ${k}`),
+    ...(e.learns ?? []).filter(l => l.chapter <= written).map(l => `Finds out in chapter ${l.chapter}, and doesn’t know it before: ${l.text}`),
     before.length > 0 && 'From the books before this one. Where they differ, what is above is right:',
     ...(e.from ?? []).map(l => layerText(l, person, past)),
   ])
@@ -298,7 +299,7 @@ export function remember(project: Project): Memory {
   })
 
   for (const e of entities) {
-    add(kindOf[e.kind], `entry:${e.id}`, e.id, e.name, profile(e) || e.name, {
+    add(kindOf[e.kind], `entry:${e.id}`, e.id, e.name, profile(e, false, false, written) || e.name, {
       who: [e.id, ...namedIn(entities, `${e.summary} ${e.past ?? ''}`)],
     })
     for (const r of e.relationships ?? []) {
@@ -315,6 +316,11 @@ export function remember(project: Project): Memory {
           who: [e.id, ...namedIn(entities, text)], reveal: 0, ...(l.way === 'both' && { pastOnly: true }),
         })
     }
+    // What someone only finds out in a chapter that isn't written yet is still ahead for readers too.
+    for (const l of e.learns ?? [])
+      if (l.chapter > written) add('plan', `learns:${e.id}:${stampOf(l.text + l.chapter)}`, e.id, `What ${e.name} finds out`, l.text, {
+        chapter: l.chapter, reveal: l.chapter, who: [e.id, ...namedIn(entities, l.text)], knows: [{ who: e.id, from: l.chapter }],
+      })
     // How someone changes later on is as much a secret as any plot.
     for (const a of e.arc ?? [])
       add('plan', `arc:${e.id}:${stampOf(a.stage + a.chapter)}`, e.id, `How ${e.name} changes`, a.text, {

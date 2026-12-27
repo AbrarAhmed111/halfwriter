@@ -4,6 +4,7 @@ import deskReducer from './deskSlice'
 import editsReducer from './editSlice'
 import importsReducer from './importSlice'
 import libraryReducer from './librarySlice'
+import livingReducer from './livingSlice'
 import memoryReducer from './memorySlice'
 
 const rootReducer = combineReducers({
@@ -11,6 +12,7 @@ const rootReducer = combineReducers({
   desk: deskReducer,
   imports: importsReducer,
   edits: editsReducer,
+  living: livingReducer,
   ais: aisReducer,
   memory: memoryReducer,
 })

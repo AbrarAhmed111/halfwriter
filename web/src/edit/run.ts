@@ -122,8 +122,9 @@ export function parasFor(project: Project, { scenes, only }: Pick<Wanted, 'scene
   return scenes.flatMap(scene => {
     const html = locate(project, scene)?.scene.html
     if (!html) return []
+    const kept = new Set(project.leave?.filter(l => l.scene === scene).map(l => l.text))
     return parasOf(html)
-      .map((text, i) => ({ id: '', scene, n: i, text }))
+      .map((text, i) => ({ id: '', scene, n: i, text, ...(kept.has(bare(text).trim()) && { leave: true }) }))
       .filter(p => !only || (p.n >= only.from && p.n <= only.to))
       .map(p => ({ ...p, id: `P${++n}` }))
   })
@@ -143,10 +144,11 @@ export function startEdit(project: string, wanted: Wanted): string | null {
   const { mode } = wanted
   const size = sizeNow()
   const at = locate(story, paras[0].scene)!
+  const book = new Set(paras.map(p => locate(story, p.scene)!.chapterNo)).size > 1
   const whole = wanted.scenes.length > 1 || at.chapter.scenes.length === 1
   const doc: EditSession = {
     id: uid('edit'), mode, at: Date.now(), status: 'working',
-    name: `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}`.slice(0, 300),
+    name: book ? 'The whole book' : `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}`.slice(0, 300),
     wish: (wanted.wish ?? '').trim().slice(0, 500), second: mode !== 'develop' && (wanted.second ?? modeOf(mode).second),
     paras, parts: partsOf(paras, mode === 'develop' ? size.develop : size.edit, mode === 'develop'),
     changes: [], flags: [], notes: [], lost: 0,
@@ -290,7 +292,17 @@ async function ask(
   const doc = docOf(id)
   const story = storyOf(doc.project)!
   const [first] = paras
-  const text = labelled(paras)
+  // Where chapters begin matters to someone who judges the whole.
+  const opens = new Map<string, string>()
+  if (doc.mode === 'develop') {
+    let chapter = 0
+    paras.forEach(p => {
+      const at = locate(story, p.scene)
+      if (at && at.chapterNo !== chapter) opens.set(p.id, `Chapter ${at.chapterNo}: ${at.chapter.title}`)
+      chapter = at?.chapterNo ?? chapter
+    })
+  }
+  const text = labelled(paras, p => opens.get(p.id))
   const size = sizeNow()
   const byId = new Map(doc.paras.map(p => [p.id, p]))
   const measured = (changes: Change[]) => {
@@ -444,6 +456,17 @@ export function refuse(id: string, ids: string[]) {
   dispatch(edits.changesSet({ id, ids, change: { state: 'refused' } }))
   keep(id)
   settle(id)
+}
+
+/** Keeps the author's wording for good: no later edit may touch it either. */
+export function leave(id: string, para: string, on = true) {
+  const doc = docOf(id)
+  const found = doc?.paras.find(p => p.id === para)
+  if (!doc || !found) return
+  dispatch(library.leaveSet({ project: doc.project, scene: found.scene, text: bare(found.text).trim(), on }))
+  change(id, { paras: doc.paras.map(p => (p.id === para ? { ...p, leave: on } : p)) })
+  const about = doc.changes.filter(c => c.paras.includes(para) && c.state === 'open').map(c => c.id)
+  if (on && about.length) refuse(id, about)
 }
 
 /** Takes a decision back. False when the paragraph was changed since, so there is nothing to put back. */

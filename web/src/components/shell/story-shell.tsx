@@ -18,6 +18,7 @@ const pages: Record<string, string> = {
   bible: 'People and world',
   plan: 'Plan',
   talk: 'Talk',
+  meet: 'Meet a character',
   memory: 'Memory',
   import: 'Import story bible',
   timeline: 'Timeline',

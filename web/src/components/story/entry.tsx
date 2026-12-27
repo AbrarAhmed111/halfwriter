@@ -1,18 +1,18 @@
 'use client'
 
-import { ArrowLeft, Check, Ellipsis, Lock, Trash2, Unlink, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, Ellipsis, Lock, MessageCircle, Trash2, Unlink, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Segmented } from '@/components/ui/bits'
-import { Button } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { cn, firstName, writtenChapters } from '@/utils/text'
-import type { Entity, Project, Relationship } from '@/utils/types'
+import type { Entity, Learned, Project, Relationship } from '@/utils/types'
 import { ChapterStrip } from './chapter-strip'
 import { Chips, Editable } from './editable'
 import { Facts } from './facts'
@@ -71,7 +71,7 @@ export function Entry({
     ...(entity.arc || entity.tracks
       ? [{ id: 'journey' as const, label: 'Journey' }]
       : []),
-    ...(entity.knows || entity.unaware || person
+    ...(entity.knows || entity.unaware || entity.learns || person
       ? [{ id: 'knows' as const, label: `What ${first} knows` }]
       : []),
   ]
@@ -91,6 +91,12 @@ export function Entry({
               {person ? 'People' : 'World'}
             </button>
           </div>
+          <div className="flex items-center gap-1.5">
+          {person && chapters > 0 && (
+            <LinkButton href={`/projects/${project.id}/meet?who=${entity.id}`}>
+              <MessageCircle className="h-[18px] w-[18px]" /> Talk to {first}
+            </LinkButton>
+          )}
           <Menu
             label="Options"
             items={[
@@ -136,6 +142,7 @@ export function Entry({
               </button>
             }
           />
+          </div>
         </div>
 
         <header className="flex items-start gap-5">
@@ -353,6 +360,12 @@ export function Entry({
               icon={<Lock className="text-ink-3" />}
               note={`Your co-writer won’t let ${first} mention these.`}
             />
+            <FindsOut
+              first={first}
+              items={entity.learns ?? []}
+              chapter={Math.max(1, chapters)}
+              onChange={learns => set({ learns })}
+            />
           </div>
         )}
       </article>
@@ -420,6 +433,45 @@ function AddBond({
         Add
       </Button>
     </form>
+  )
+}
+
+/** What someone learns on the way. Before that chapter they don't know it, and from then on they do. */
+function FindsOut({ first, items, chapter, onChange }: { first: string; items: Learned[]; chapter: number; onChange: (items: Learned[]) => void }) {
+  const sorted = [...items].sort((a, b) => a.chapter - b.chapter)
+  return (
+    <section className="sm:col-span-2">
+      <h2 className="mb-3 text-lg font-bold tracking-tight">{first} finds out on the way</h2>
+      <ul className="space-y-2.5">
+        {sorted.map(item => (
+          <li key={`${item.chapter} ${item.text}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-md">
+            <BookOpen className="h-4 w-4 shrink-0 text-ink-3" />
+            <span className="min-w-0 flex-1 basis-48">{item.text}</span>
+            <label className="tnum flex items-center gap-2 text-sm text-ink-2">
+              in chapter
+              <input
+                type="number"
+                min={1}
+                max={999}
+                defaultValue={item.chapter}
+                className="field h-9 w-20 px-3"
+                onBlur={e => {
+                  const to = Math.round(Number(e.target.value))
+                  if (to >= 1 && to <= 999 && to !== item.chapter) onChange(items.map(i => (i === item ? { ...i, chapter: to } : i)))
+                  else e.target.value = String(item.chapter)
+                }}
+              />
+            </label>
+            <Remove label={item.text} onClick={() => onChange(items.filter(i => i !== item))} />
+          </li>
+        ))}
+      </ul>
+      <AddLine
+        placeholder="Add something they find out"
+        onAdd={text => !items.some(i => i.text === text) && onChange([...items, { text, chapter }])}
+      />
+      <p className="mt-4 text-sm text-ink-3">Until that chapter, your co-writer treats it as something {first} doesn’t know.</p>
+    </section>
   )
 }
 

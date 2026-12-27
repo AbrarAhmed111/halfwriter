@@ -8,6 +8,7 @@ import { Connect, standingOf } from '@/components/story/connect'
 import { Entry } from '@/components/story/entry'
 import { Noticed } from '@/components/story/noticed'
 import { StoryPage } from '@/components/story/story-page'
+import { Updates } from '@/components/story/updates'
 import { Avatar } from '@/components/ui/avatar'
 import { Empty } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
@@ -122,6 +123,7 @@ export default function PeopleAndWorldPage() {
       }
     >
       <Noticed project={project} />
+      <Updates project={project} />
       {project.follows && (
         <p className="mb-6 text-ink-2">
           {standingOf(project.follows)}. People from there join when you mention them.{' '}

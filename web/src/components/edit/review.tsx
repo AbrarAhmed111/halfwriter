@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Square } from 'lucide-react'
+import { ArrowLeft, Lock, Square } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
 import { Page } from '@/components/shell/page'
@@ -13,7 +13,7 @@ import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { Caret } from '@/components/write/cowriter-bar'
 import { bare } from '@/edit/format'
 import { modeOf } from '@/edit/modes'
-import { accept, goOn, refuse, reopen, reword, stopEdit, tryAgain, turn } from '@/edit/run'
+import { accept, goOn, leave, refuse, reopen, reword, stopEdit, tryAgain, turn } from '@/edit/run'
 import type { Change, EditSession } from '@/edit/types'
 import { useStore } from '@/store/hooks'
 import { locate } from '@/utils/text'
@@ -65,6 +65,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
       turn: (change, hunk) => turn(id, change, hunk),
       again: (change, wish) => void tryAgain(id, change, wish),
       reword: (change, to) => reword(id, change, to),
+      leave: (para, on) => leave(id, para, on),
     }
   }, [id])
 
@@ -193,7 +194,14 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
                       busy={busy}
                       doing={doing}
                     />
-                  ) : (
+                  ) : null}
+                  {p.leave && (
+                    <p className="-mt-2 mb-4 flex items-center gap-3 px-5 text-sm text-ink-3 sm:px-6">
+                      <Lock aria-hidden className="h-3.5 w-3.5" /> No edit will touch this
+                      <button type="button" className="font-semibold text-ink-2 hover:text-ink" onClick={() => doing.leave(p.id, false)}>Allow edits again</button>
+                    </p>
+                  )}
+                  {!change && (
                     !inside.has(p.id) && <p id={`para-${p.id}`} className="my-4 px-5 text-[1.125rem] leading-[1.75] text-ink-2 sm:px-6">{rich(p.text)}</p>
                   )}
                 </div>

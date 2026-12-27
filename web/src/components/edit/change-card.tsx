@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, CornerUpLeft, PenLine, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { Check, CornerUpLeft, Lock, PenLine, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { isWhole, wordingOf } from '@/edit/apply'
@@ -38,6 +38,7 @@ export interface Doing {
   turn: (id: string, hunk: number) => void
   again: (id: string, wish: string) => void
   reword: (id: string, to: string[]) => void
+  leave: (para: string, on: boolean) => void
 }
 
 /** One suggestion, with the paragraph it is about. */
@@ -184,6 +185,7 @@ export const ChangeCard = memo(function ChangeCard({
               <Button size="sm" onClick={() => doing.refuse([change.id])}><X className="h-4 w-4" /> Keep mine</Button>
               <Button size="sm" look="quiet" disabled={busy} onClick={() => start('again')}><RefreshCw className="h-4 w-4" /> Try again</Button>
               <Button size="sm" look="quiet" disabled={change.checking} onClick={() => start('mine')}><PenLine className="h-4 w-4" /> Edit</Button>
+              {single && <Button size="sm" look="quiet" onClick={() => doing.leave(change.paras[0], true)}><Lock className="h-4 w-4" /> Never change this</Button>}
             </div>
           )}
         </>

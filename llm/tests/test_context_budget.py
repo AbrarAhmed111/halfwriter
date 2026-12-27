@@ -5,7 +5,7 @@ What of a story reaches the model: budgets, what gives way first, and counting t
 import pytest
 
 from src.app.gateway.models import TokenCounter, cost_of, facts_of
-from src.app.schemas.writer import Piece, WriterRequest
+from src.app.schemas.writer import Piece, Turn, WriterRequest
 from src.app.services.context_budget import budget_for, fit
 from src.app.services.writer_prompts import fits, prompt_for
 
@@ -208,3 +208,25 @@ def test_an_edit_is_refused_when_it_can_not_be_done_whole():
 def test_the_second_reading_gets_only_the_two_versions():
     prompt = prompt_for(WriterRequest(task="verify", ais=[AI], context="1\nbefore: a\nafter: b"))
     assert len(prompt.system) == 1 and prompt.messages[0]["content"] == "1\nbefore: a\nafter: b"
+
+
+def test_a_character_gets_only_what_they_can_know():
+    turns = [Turn(role="user", content="Hello"), Turn(role="assistant", content="Aye.")]
+    prompt = prompt_for(WriterRequest(task="meet", ais=[AI], context="<you>\nYour name: Mara\n</you>", text="Who are you?", history=turns))
+    assert len(prompt.system) == 1 and "Your name: Mara" in prompt.system[0]
+    assert [m["content"] for m in prompt.messages] == ["Hello", "Aye.", "Who are you?"]
+
+
+def test_a_character_stays_themself_when_there_is_little_room():
+    turns = [Turn(role=role, content="word " * 400) for role in ("user", "assistant") * 6]
+    request = WriterRequest(task="meet", ais=[AI], context="Your name: Mara. " + "page " * 6_000 + "THE LATEST", text="Who are you?", history=turns)
+    prompt = prompt_for(request, window=8_000)
+    asked = sum(len(t) // 4 for t in [*prompt.system, *(m["content"] for m in prompt.messages)])
+    assert asked + prompt.max_tokens < 8_000
+    assert "Your name: Mara" in prompt.system[0] and prompt.system[0].endswith("THE LATEST")
+
+
+def test_new_pages_are_never_cut_short_unseen():
+    request = WriterRequest(task="notice", ais=[AI], context="page " * 8_000)
+    assert prompt_for(request).messages[0]["content"] == request.context.strip()
+    assert not fits(request, lambda t: len(t) // 4, 8_000) and fits(request, lambda t: len(t) // 4, 64_000)

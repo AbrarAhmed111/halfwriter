@@ -106,12 +106,19 @@ export interface Entity {
   tracks?: StateTrack[]
   knows?: string[]
   unaware?: string[]
+  /** What they find out on the way, by the chapter it happens in. */
+  learns?: Learned[]
   arc?: { stage: string; chapter: number; text: string }[]
   relationships?: Relationship[]
   /** The same one in other books, nearest book first. */
   from?: Layer[]
   /** The AI that noticed it, when one did. */
   ai?: Made
+}
+
+export interface Learned {
+  text: string
+  chapter: number
 }
 
 export type FactStatus = 'canon' | 'proposed' | 'draft' | 'conflict' | 'retconned'
@@ -154,6 +161,20 @@ export interface Issue {
   fix: string
   status: IssueStatus
   /** The AI that found it. */
+  ai?: Made
+}
+
+/** One change to the notes that the pages call for. The author decides. */
+export interface NoteUpdate {
+  id: string
+  /** The entry, or the name of one that isn't in the notes yet. */
+  who: string
+  why: string
+  /** The words on the page it rests on. */
+  excerpt: Excerpt
+  /** What to do, the way the chat asks for changes to the notes. */
+  ask?: Record<string, unknown>
+  learns?: Learned
   ai?: Made
 }
 
@@ -274,6 +295,14 @@ export interface StyleBible {
 }
 
 export interface Project {
+  /** Paragraphs that no edit may touch, by their words. */
+  leave?: { scene: string; text: string }[]
+  /** What each scene looked like when the notes were last held against it, by scene. */
+  noticed?: Record<string, string>
+  /** Changes to the notes that an AI suggests after reading what is new on the pages. */
+  updates?: NoteUpdate[]
+  /** Suggestions the author turned down, so they aren't made again. */
+  unwanted?: string[]
   id: string
   title: string
   genre: string

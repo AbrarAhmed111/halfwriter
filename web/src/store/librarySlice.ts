@@ -15,6 +15,7 @@ import type {
   Intent,
   Issue,
   IssueStatus,
+  NoteUpdate,
   Plan,
   Project,
   Scene,
@@ -326,6 +327,28 @@ const librarySlice = createSlice({
     storyChecked(state, { payload }: In<{ checked: Checked }>) {
       const project = state.projects[payload.project]
       if (project) project.checked = payload.checked
+    },
+    /** What an AI found after reading some scenes, and that they were read. */
+    updatesFound(state, { payload }: In<{ updates: NoteUpdate[]; stamps?: Record<string, string> }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      if (payload.updates.length) project.updates = [...(project.updates ?? []), ...payload.updates]
+      if (payload.stamps) project.noticed = { ...project.noticed, ...payload.stamps }
+    },
+    /** Takes a suggestion off the list. `refusal` keeps it from being made again. */
+    updateSettled(state, { payload }: In<{ id: string; refusal?: string }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      project.updates = (project.updates ?? []).filter(u => u.id !== payload.id)
+      if (payload.refusal) project.unwanted = [...(project.unwanted ?? []), payload.refusal].slice(-300)
+    },
+    /** Marks a paragraph as meant exactly as it is, or takes the mark away. Editing it takes it away too. */
+    leaveSet(state, { payload }: In<{ scene: string; text: string; on: boolean }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      const { scene, text } = payload
+      const others = (project.leave ?? []).filter(l => l.scene !== scene || l.text !== text)
+      project.leave = payload.on ? [...others, { scene, text }] : others
     },
     issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
       const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)

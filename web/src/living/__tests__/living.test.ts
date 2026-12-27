@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { novel } from '@/memory/__fixtures__/story'
+import { remember, stampOf } from '@/memory/chunks'
+import { library } from '@/store/librarySlice'
+import store from '@/store/store'
+import { scenesOf } from '@/utils/text'
+import type { Entity, Project } from '@/utils/types'
+import { letsSlip, mindOf, without } from '../known'
+import { batchesOf, changesOf, freshScenes, readUpdates, SIZES } from '../notice'
+
+const mockCompose = jest.fn<(job: { task: string; context: string; history?: unknown[] }, o: { onText: (t: string, ai?: object) => void }) => Promise<unknown>>()
+jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: class WriterError extends Error {} }))
+jest.mock('@/components/ui/toast', () => ({ notify: () => {}, notifyDone: () => {}, notifyOops: () => {} }))
+const { acceptUpdate, askThem, meetKey, noticeStory, refuseUpdate, startFromHere } = jest.requireActual<typeof import('../run')>('../run')
+
+const edited = (change: Partial<Entity>, story = novel()): Project => ({ ...story, entities: story.entities.map(e => (e.name.startsWith('Mara') ? { ...e, ...change } : e)) })
+const mara = (story: Project) => story.entities.find(e => e.name.startsWith('Mara'))!
+const now = () => store.getState().library.projects.novel
+const line = (o: object) => JSON.stringify(o)
+
+describe('what a character can know', () => {
+  it('leaves out whatever comes later or is kept from them', () => {
+    const story = edited({
+      summary: 'She mends nets. She is the lost daughter of the lighthouse keeper.',
+      unaware: ['Her father is the lighthouse keeper, and she is his lost daughter'],
+      learns: [{ text: 'The ferry was sunk for the insurance money', chapter: 4 }, { text: 'The bell tower is empty', chapter: 1 }],
+    })
+    const early = mindOf(story, mara(story), 2, 60_000).text
+    expect(early).toContain('She mends nets.')
+    expect(early).toContain('The bell tower is empty')
+    expect(early).not.toMatch(/lost daughter|insurance/)
+    expect(early).not.toContain('(Chapter 5)')
+    const later = mindOf(story, mara(story), 5, 60_000).text
+    expect(later).toContain('insurance')
+    expect(later).toContain('(Chapter 5)')
+    expect(later).not.toContain('lost daughter')
+  })
+
+  it('keeps within the room a small model has, with the latest pages first', () => {
+    const story = novel()
+    const mind = mindOf(story, mara(story), 12, 400)
+    expect(mind.text.length).toBeLessThan(500)
+    expect(mind.passages).toBeGreaterThan(0)
+    expect(mind.passages).toBeLessThan(mindOf(story, mara(story), 12, 60_000).passages)
+  })
+
+  it('takes out the sentence, not the whole note', () => {
+    expect(without('He likes tea. He poisoned the well. He sings.', ['Poisoned the well'], new Set())).toBe('He likes tea. He sings.')
+  })
+
+  it('says when an answer touches what they can’t know, unless the author brought it up', () => {
+    const story = edited({ learns: [{ text: 'The ferry was sunk for the insurance money', chapter: 9 }] })
+    const said = 'They sank the ferry for insurance.'
+    expect(letsSlip(story, mara(story), 3, 'What happened?', said)).toContain('insurance')
+    expect(letsSlip(story, mara(story), 9, 'What happened?', said)).toBeUndefined()
+    expect(letsSlip(story, mara(story), 3, 'Was the ferry sunk for the insurance money?', said)).toBeUndefined()
+  })
+
+  it('tells the co-writer when somebody finds something out, and hides what isn’t written yet', () => {
+    const story = edited({ learns: [{ text: 'The bell tower is empty', chapter: 2 }, { text: 'The mayor lied', chapter: 90 }] })
+    const { chunks } = remember(story)
+    const entry = chunks.find(c => c.source === mara(story).id && c.kind === 'person')!
+    expect(entry.body).toContain('Finds out in chapter 2, and doesn’t know it before: The bell tower is empty')
+    expect(entry.body).not.toContain('mayor')
+    expect(chunks.find(c => c.body === 'The mayor lied')).toMatchObject({ kind: 'plan', reveal: 90, knows: [{ from: 90 }] })
+  })
+})
+
+describe('keeping the notes in step', () => {
+  const story = novel()
+  const [batch] = batchesOf(story, SIZES.online)
+  const [scene, sceneId] = [...batch.scenes][1]
+  const quote = scenesOf(story).find(s => s.id === sceneId)!.html.split('</p>')[0].replace(/<[^>]+>/g, '').split(' ').slice(0, 6).join(' ')
+  const who = [...batch.entries].find(([, id]) => id === mara(story).id)![0]
+  const change = (more: object = {}) => line({ do: 'change', who, set: { role: 'Harbour pilot' }, s: scene, q: quote, why: 'She has the job now.', ...more })
+
+  beforeEach(() => {
+    mockCompose.mockReset()
+    store.dispatch(library.restored({ projects: { novel: novel() } }))
+  })
+
+  it('reads each changed scene once, however small the AI is', () => {
+    const small = batchesOf(story, { pages: 200, notes: 500 })
+    expect(small.length).toBeGreaterThan(3)
+    expect(new Set(small.flatMap(b => Object.keys(b.stamps)))).toEqual(new Set(freshScenes(story).map(s => s.id)))
+    small.forEach(b => expect(b.text.length).toBeLessThan(1_500))
+    const read = { ...story, noticed: Object.fromEntries(scenesOf(story).map(s => [s.id, stampOf(s.html)])) }
+    expect(freshScenes(read)).toEqual([])
+    expect(batchesOf(read, SIZES.online)).toEqual([])
+  })
+
+  it('drops what isn’t on the page, what the notes say already and what was turned down', () => {
+    const read = (text: string, of = story) => readUpdates(text, of, batch)
+    expect(read(change()).updates).toHaveLength(1)
+    expect(read(change({ q: 'never written anywhere' }))).toMatchObject({ updates: [], lost: 1 })
+    expect(read(change({ set: { role: mara(story).role } })).updates).toEqual([])
+    expect(read([change(), change()].join('\n')).updates).toHaveLength(1)
+    expect(read(line({ do: 'remove', who, s: scene, q: quote })).updates).toEqual([])
+    expect(read('not json at all').clear).toBe(false)
+  })
+
+  it('shows what would change, from the notes as they are', () => {
+    const [update] = readUpdates(change(), story, batch).updates
+    expect(changesOf(story, update)).toEqual([{ label: 'Role', was: mara(story).role, now: 'Harbour pilot' }])
+    expect(changesOf(edited({ role: 'Harbour pilot' }), update)).toEqual([])
+  })
+
+  it('changes nothing until the author says so, and can take it back', async () => {
+    const before = now().entities
+    mockCompose.mockResolvedValue({ text: [change(), line({ do: 'learn', who, text: 'The harbour is closed.', s: scene, q: quote }), line({ done: true })].join('\n'), cut: false })
+    await noticeStory('novel')
+    expect(now().entities).toEqual(before)
+    expect(now().updates).toHaveLength(2)
+    expect(freshScenes(now())).toEqual([])
+    const [role, learns] = now().updates!
+    const undo = acceptUpdate('novel', role)!
+    expect(mara(now()).role).toBe('Harbour pilot')
+    undo()
+    expect(mara(now()).role).toBe(mara(story).role)
+    expect(now().updates).toHaveLength(2)
+    acceptUpdate('novel', learns)
+    expect(mara(now()).learns).toEqual([{ text: 'The harbour is closed.', chapter: learns.learns!.chapter }])
+    refuseUpdate('novel', role)
+    expect(now().updates).toEqual([])
+    expect(readUpdates(change(), now(), batch).updates).toEqual([])
+  })
+
+  it('reads a scene again when the answer broke off', async () => {
+    mockCompose.mockResolvedValue({ text: change(), cut: true })
+    await noticeStory('novel')
+    expect(now().updates).toHaveLength(1)
+    expect(freshScenes(now()).length).toBeGreaterThan(0)
+    startFromHere('novel')
+    expect(freshScenes(now())).toEqual([])
+  })
+
+  it('keeps talks apart by chapter, and sends what was said before', async () => {
+    mockCompose.mockImplementation(async (_, { onText }) => {
+      onText('Aye.')
+      return { text: 'Aye.', cut: false }
+    })
+    const id = mara(now()).id
+    await askThem('novel', id, 2, 'Are you well?')
+    await askThem('novel', id, 2, 'Truly?')
+    expect(mockCompose.mock.calls[1][0].history).toEqual([{ role: 'user', content: 'Are you well?' }, { role: 'assistant', content: 'Aye.' }])
+    expect(mockCompose.mock.calls[1][0].context).toContain('end of chapter 2')
+    const { meets } = store.getState().living
+    expect(meets[meetKey('novel', id, 2)]).toHaveLength(4)
+    expect(meets[meetKey('novel', id, 3)]).toBeUndefined()
+  })
+})

@@ -12,6 +12,8 @@ export interface Para {
   n: number
   /** With the tags of format.ts. */
   text: string
+  /** The author wants it exactly as it is. */
+  leave?: boolean
 }
 
 export type Kind = 'mistake' | 'craft' | 'taste' | 'good'
