@@ -43,9 +43,12 @@ class Fitted:
     budget: int = 0
 
 
-def budget_for(job: str, window: int, taken: int, answer: int, passage: int) -> int:
-    """Tokens the story may use: what the job is worth, or whatever the window has left if that is less."""
-    worth = BUDGETS[job] + passage // 2
+def budget_for(job: str, window: int, taken: int, answer: int, passage: int, vital: int = 0) -> int:
+    """
+    Tokens the story may use: what the job is worth, or whatever the window has left if that is less. `vital` is what
+    the work can't be done without, so a long list of secrets is never cut only to save tokens.
+    """
+    worth = max(BUDGETS[job] + passage // 2, vital)
     return max(0, min(worth, int(window * FILL) - taken - answer))
 
 

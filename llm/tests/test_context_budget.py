@@ -7,7 +7,7 @@ import pytest
 from src.app.gateway.models import TokenCounter, cost_of, facts_of
 from src.app.schemas.writer import Piece, WriterRequest
 from src.app.services.context_budget import budget_for, fit
-from src.app.services.writer_prompts import prompt_for
+from src.app.services.writer_prompts import fits, prompt_for
 
 AI = {"provider": "gemini", "model": "m", "keys": [{"id": "a", "secret": "a"}]}
 
@@ -135,3 +135,35 @@ def test_cost_counts_cached_words_at_their_own_price():
     usage = {"prompt_tokens": 10_000, "cached_tokens": 8_000, "cache_write_tokens": 1_000, "completion_tokens": 100}
     assert cost_of("claude-opus-5-6", usage) == pytest.approx((1000 * 4 + 8000 * 0.2 + 1000 * 5 + 100 * 20) / 1e6)
     assert cost_of("nobody-knows", usage) is None
+
+
+def edit(words, pieces=(), **more):
+    return WriterRequest(**{"task": "rewrite", "ais": [AI], "text": "word " * words, "pieces": list(pieces), **more})
+
+
+def by_letters(text):
+    return len(text) // 4
+
+
+def test_an_edit_that_could_not_be_finished_is_not_started():
+    assert fits(edit(800), by_letters, 4096)
+    assert not fits(edit(2500), by_letters, 4096)
+    assert fits(edit(2500), by_letters, 128_000)
+
+
+def test_prose_is_never_written_without_the_rules_and_secrets():
+    secrets = piece("intents", n=1500, must=True, tier="scene")
+    for task in ("rewrite", "lines"):
+        assert not fits(edit(300, [secrets], task=task), by_letters, 4096)
+        assert fits(edit(300, [secrets], task=task), by_letters, 32_000)
+
+
+def test_a_long_list_of_secrets_is_sent_whole_when_there_is_room():
+    secrets = piece("intents", n=6000, must=True, tier="scene")
+    sent = prompt_for(edit(50, [secrets], action="polish"), by_letters, 128_000).fitted.sent
+    assert sent[0]["id"] == "intents" and not sent[0].get("short")
+
+
+def test_tags_are_explained_only_when_there_are_some():
+    assert "<br>" not in " ".join(prompt_for(edit(5)).system)
+    assert "<br> for a line" in " ".join(prompt_for(edit(5, text="She was <i>gone</i>.")).system)

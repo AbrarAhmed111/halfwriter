@@ -45,7 +45,8 @@ export default function HistoryPage() {
   )
   const shown = snapshots.find(s => s.id === picked) ?? snapshots[0]
   const before =
-    shown && snapshots.find(s => s.scene === shown.scene && s.at < shown.at)
+    // By place, not by time: the page before a change is filed in the same moment as the one after it.
+    shown && snapshots.slice(snapshots.indexOf(shown) + 1).find(s => s.scene === shown.scene)
   const spans = useMemo(
     () =>
       shown

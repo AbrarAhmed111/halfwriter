@@ -1,8 +1,9 @@
 import { Extension } from '@tiptap/core'
 import { Fragment, Slice, type Node } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { iconNode } from '@/utils/aiIcons'
+import { bare, putBack } from '@/edit/format'
 import type { Made } from '@/utils/ais'
 
 /**
@@ -19,6 +20,7 @@ export interface Ghost {
 export interface Candidate {
   from: number
   to: number
+  /** With the tags of edit/format.ts. */
   text: string
   done: boolean
   ai?: Made
@@ -152,7 +154,7 @@ const candidateNode = (candidate: Candidate) => () => {
   el.contentEditable = 'false'
   el.dataset.candidate = ''
   el.style.whiteSpace = 'pre-line'
-  fill(el, ` ${candidate.text}`, candidate.ai)
+  fill(el, ` ${bare(candidate.text)}`, candidate.ai)
   return el
 }
 
@@ -284,15 +286,34 @@ export const Pencil = Extension.create<{ handlers: () => PencilHandlers }>({
   },
 })
 
-/** Writes kept text into the manuscript and lets it dry from pencil to ink. */
+/** Lets what was just written dry from pencil to ink. */
+function dry(view: EditorView, tr: Transaction, from: number, to: number) {
+  tr.setMeta(pencilKey, { ghost: null, candidate: null, held: null, drying: { from, to } } satisfies PencilMeta)
+  view.dispatch(tr)
+  setTimeout(() => {
+    if (!view.isDestroyed) mark(view, { drying: null })
+  }, DRY_SPREAD + DRY_WORD + 100)
+}
+
+/** Puts a new version of a passage in its place, formatting and all. Null when that can't be done safely. */
+export function swap(view: EditorView, range: Range, text: string): Range | null {
+  const { tr } = view.state
+  if (!putBack(tr, range, text)) return null
+  const to = tr.mapping.map(range.to)
+  dry(view, tr, range.from, to)
+  return { from: range.from, to }
+}
+
+/** Writes kept text into the manuscript as plain words, in the formatting of what it replaces. */
 export function commit(view: EditorView, range: Range, text: string) {
   const { schema } = view.state
   // A leading line break means the text starts a paragraph of its own.
+  const marks = range.to > range.from ? view.state.doc.resolve(range.from).nodeAfter?.marks : undefined
   const paragraphs = text.split('\n')
   const slice = new Slice(
     Fragment.from(
       paragraphs.map(p =>
-        schema.nodes.paragraph.create(null, p ? schema.text(p) : undefined),
+        schema.nodes.paragraph.create(null, p ? schema.text(p, marks) : undefined),
       ),
     ),
     1,
@@ -302,15 +323,6 @@ export function commit(view: EditorView, range: Range, text: string) {
   const before = tr.doc.content.size
   tr.replace(range.from, range.to, slice)
   const to = range.to + (tr.doc.content.size - before)
-  tr.setMeta(pencilKey, {
-    ghost: null,
-    candidate: null,
-    held: null,
-    drying: { from: range.from, to },
-  } satisfies PencilMeta)
-  view.dispatch(tr)
-  setTimeout(() => {
-    if (!view.isDestroyed) mark(view, { drying: null })
-  }, DRY_SPREAD + DRY_WORD + 100)
+  dry(view, tr, range.from, to)
   return { from: range.from, to }
 }

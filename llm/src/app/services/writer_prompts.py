@@ -32,6 +32,9 @@ Keep its facts, names, point of view and tense. Never add events, characters or 
 Keep the same number of paragraphs, one per line.
 Reply with the new passage only: no introduction, no quotation marks around the whole, no notes, no Markdown."""
 
+_TAGS = """The passage has small tags: <i>, <b>, <u> and <s> for italics, bold, underlined and struck out words, <br> for a line
+break inside a paragraph. Keep each one around the words it belongs to, and close what you open. Add no other tags."""
+
 _CHAT = """You are talking with the author about their book, in your own plain voice, not the voice of the story.
 Answer the author's message in one to four short paragraphs of plain text, no Markdown. Start with the answer itself.
 Read the message for what it means, however short, casual or misspelled it is, and as a reply to what was said before.
@@ -299,13 +302,27 @@ class Prompt(NamedTuple):
 # Each works on what it is handed in `context`, and nothing of the story is added to it.
 _IMPORT = {"bible": (_BIBLE, "low"), "match": (_MATCH, "low"), "veil": (_VEIL, "low"), "sift": (_SIFT, "low"), "compare": (_COMPARE, None),
            "conflicts": (_CONFLICTS, None)}
+# What the author wants kept to or kept back. Prose written without it could do harm that nobody notices.
+VITAL = {"rules", "intents", "plan"}
 # With less room than this an answer would break off before it said anything.
 LEAST_ANSWER = 900
 
 
 def fits(request: WriterRequest, count: Callable[[str], int], window: int) -> bool:
-    """Whether a model can take this at all. Text to import or check is never shortened, or parts would vanish unseen."""
-    return request.task not in _IMPORT or _room(request, count, window) >= LEAST_ANSWER
+    """
+    Whether a model can take this at all. Text to import or check is never shortened, or parts would vanish unseen.
+    Prose for the book isn't written without the author's rules and secrets, or without room to finish it.
+    """
+    if request.task in _IMPORT:
+        return _room(request, count, window) >= LEAST_ANSWER
+    if request.task not in ("rewrite", "lines"):
+        return True
+    prompt = prompt_for(request, count, window)
+    if request.task == "rewrite" and count(request.text) * 1.1 > prompt.max_tokens:
+        return False
+    given = prompt.fitted
+    lost = {piece["id"] for piece in given.left} | {piece["id"] for piece in given.sent if piece.get("short")}
+    return not lost & VITAL
 
 
 def _room(request: WriterRequest, count: Callable[[str], int], window: int) -> int:
@@ -346,6 +363,8 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
 
     if request.task == "rewrite":
         job, ask = _REWRITE.format(how=_HOW[request.action]), f"Rewrite this passage:\n\n{request.text}"
+        if "<" in request.text:
+            job = f"{job}\n{_TAGS}"
     elif request.task == "lines":
         job = _LINES
         ask = f"Write the next lines. Take them here: {request.idea}" if request.idea else "Write the next lines."
@@ -372,7 +391,8 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
     while history and sum(count(turn["content"]) for turn in history) > room:
         history = history[2:]
     taken = fixed + sum(count(turn["content"]) for turn in history)
-    fitted = fit(pieces, budget_for(job_of(request), window, taken, answer, count(request.text)), count)
+    vital = sum(count(f"## {p.name}\n{p.text}") + 1 for p in pieces if p.must) if request.task in ("rewrite", "lines") else 0
+    fitted = fit(pieces, budget_for(job_of(request), window, taken, answer, count(request.text), vital), count)
 
     story, scene, found = (fitted.sections[tier] for tier in ("story", "scene", "found"))
     system = [f"{_VOICE}\n\n<story>\n{story}\n</story>" if story else _VOICE]

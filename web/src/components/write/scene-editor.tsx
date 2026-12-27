@@ -25,6 +25,7 @@ import { countWords, locate, scenesOf, toPlain, type Place } from '@/utils/text'
 import type { Project, Scene } from '@/utils/types'
 import { compose, WriterError, type Job } from '@/utils/writer'
 import { bring } from '@/memory/bring'
+import { bare, blocksIn, losesMarks, putBack } from '@/edit/format'
 import { ConflictCard, EntityCard } from './cards'
 import { CowriterBar, type Offer } from './cowriter-bar'
 import {
@@ -33,6 +34,7 @@ import {
   mark,
   pencil,
   Pencil,
+  swap,
   type PencilHandlers,
 } from './pencil'
 import { readScene } from './reader'
@@ -42,6 +44,9 @@ export interface EditorApi {
   request: () => void
   focus: () => void
 }
+
+/** The most that is changed at once. The server takes 60,000 letters. */
+const MOST = 58_000
 
 /** Keeps the line being written clear of the co-writer bar. */
 const clear = { top: 24, right: 0, bottom: 170, left: 0 }
@@ -299,8 +304,16 @@ export function SceneEditor({
         throw new WriterError(
           'That passage is too long to change at once. Pick a shorter one.',
         )
-      show(tidy(made.text), true, made.ai)
-      void look(tidy(made.text))
+      const text = tidy(made.text)
+      const { candidate } = pencil(editor.state)
+      // Better no suggestion than one that would break the page when it is kept.
+      if (candidate && !putBack(editor.state.tr, candidate, text))
+        throw new WriterError(
+          'That came back without the layout of your page, so nothing was changed. Try again, or pick a shorter part.',
+          true,
+        )
+      show(text, true, made.ai)
+      void look(text)
     } catch (error) {
       if (run.signal.aborted || editor.isDestroyed) return
       mark(editor.view, { ghost: null, candidate: null })
@@ -320,7 +333,12 @@ export function SceneEditor({
     const { candidate } = pencil(editor.state)
     const before = candidate ? editor.state.doc.textBetween(candidate.from, candidate.to, '\n') : ''
     const { slipNote, slips } = await import('@/memory/guard')
-    if (!editor.isDestroyed && offering()) setSlip(slipNote(slips(fresh(), scene.id, before, text)))
+    if (editor.isDestroyed || !offering()) return
+    const lost = candidate && losesMarks(blocksIn(editor.state.doc, candidate).map(b => b.text).join('\n'), text)
+    setSlip(
+      slipNote(slips(fresh(), scene.id, before, bare(text))) ??
+        (lost ? 'Some of your italics, bold or line breaks are missing in this version.' : null),
+    )
   }
 
   /** Scrolls just enough to show what the co-writer is adding. */
@@ -387,14 +405,16 @@ export function SceneEditor({
     setSelection(null)
     setConflict(null)
     last.current = { action, avoid }
-    const source = editor.state.doc.textBetween(from, to, '\n')
+    const source = blocksIn(editor.state.doc, { from, to }).map(b => b.text).join('\n')
+    if (source.length > MOST)
+      return notifyOops('That’s too long to change at once. Pick a shorter part.')
     const story = fresh()
     await work(
       async () => ({
         task: 'rewrite',
         text: source,
         action,
-        read: await bring(story, { job: action, scene: scene.id, text: source }),
+        read: await bring(story, { job: action, scene: scene.id, text: bare(source) }),
         avoid,
       }),
       (text, done, ai) => {
@@ -437,14 +457,36 @@ export function SceneEditor({
     )
   }
 
+  /** Files the page as the author wrote it, before something replaces part of it. */
+  const keepOriginal = () => {
+    const now = fresh()
+    const html = locate(now, scene.id)?.scene.html
+    const latest = now.snapshots.find(s => s.scene === scene.id)
+    if (!html || latest?.html === html) return
+    app(
+      library.snapshotTaken({
+        project: project.id,
+        scene: scene.id,
+        by: 'you',
+        label: 'Before the next change',
+        html,
+      }),
+    )
+  }
+
   const settleText = (
     range: { from: number; to: number },
     text: string,
     label: string,
     ai?: Made,
+    /** The text is a new version of what is there, with its formatting. */
+    version = false,
   ) => {
     if (!editor) return
-    const { to } = commit(editor.view, range, text)
+    if (range.to > range.from) keepOriginal()
+    const done = version ? swap(editor.view, range, text) : commit(editor.view, range, text)
+    if (!done) return
+    const { to } = done
     editor.commands.focus(to)
     file(label, ai)
   }
@@ -470,6 +512,7 @@ export function SceneEditor({
           offered.text,
           'Used the co-writer’s version',
           offered.ai,
+          true,
         )
       }
     },
