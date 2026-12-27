@@ -150,6 +150,10 @@ export function AccountMenu({ wide }: { wide?: boolean }) {
                 icon: <LogOut />,
                 onSelect: async () => {
                   const sent = await signOut()
+                  if (sent === 'stuck')
+                    return notifyOops(
+                      'We couldn’t save your last changes anywhere, so you’re still signed in.',
+                    )
                   router.push('/signin')
                   if (!sent)
                     notifyOops(

@@ -18,7 +18,7 @@ function full(): Project {
   base.parts.push({ id: 'p2', title: 'Empty part', chapters: [] })
   const layer = { book: 'one', title: 'One', way: 'after' as const, id: 'john', name: 'John', aliases: [], role: '', summary: '', traits: [], past: 'a', wants: 'b', speech: 'c', bonds: ['d'], known: ['e'] }
   Object.assign(base.entities[0], {
-    past: 'p', now: 'n', mood: 'm', knows: ['k'], unaware: ['u'], ai, aliases: ['Johnny'], appears: [2, 5],
+    past: 'p', now: 'n', mood: 'm', knows: ['k'], unaware: ['u'], learns: [{ text: 'l', chapter: 4 }], ai, aliases: ['Johnny'], appears: [2, 5],
     tracks: [{ label: 'Trust', points: [{ chapter: 1, level: 2, word: 'low', note: '' }] }],
     arc: [{ stage: 'Start', chapter: 1, text: 't' }],
     // The same name for him in two books is not a mistake.
@@ -27,7 +27,8 @@ function full(): Project {
   const excerpt = { scene: 'c1s1', before: 'a', mark: 'b', after: 'c' }
   return {
     ...base,
-    author: 'Ada', art: 'data:image/jpeg;base64,/9j/4AA=', today: 12,
+    author: 'Ada', art: 'data:image/jpeg;base64,/9j/4AA=', days: { '2026-12-26': 12 }, due: '2027-03-01',
+    leave: [{ scene: 'c1s1', text: 'Exactly so.' }], noticed: { c1s1: 'x' }, unwanted: ['u'],
     facts: [{ id: 'f', entity: 'john', text: 't', status: 'canon', scene: 'c1s1', quote: 'q', confidence: 0.5 }],
     issues: [{ id: 'i', kind: 'World rule', title: 't', why: 'w', earlier: excerpt, now: excerpt, canon: 'c', fix: 'f', status: 'ignored', ai }],
     checked: { at: 5, stamp: 's', lost: 1, ai },
@@ -89,11 +90,11 @@ describe('a damaged copy', () => {
   })
   it('mends what it can', () => {
     const back = copy({
-      target: 'lots', today: -4, editedAt: null, current: 'nowhere', style: 7, checked: 'yes',
+      target: 'lots', days: { a: -4, b: 'x' }, due: 'soon', editedAt: null, current: 'nowhere', style: 7, checked: 'yes',
       entities: [null, 4, { id: 'x', name: 'X', kind: 'dragon', aliases: 'no', appears: ['1', 2] }, { id: 'x', name: 'Y' }],
       threads: 'none', follows: { way: 'after' },
     })
-    expect(back).toMatchObject({ target: 80_000, today: 0, current: 'c1s1', threads: [] })
+    expect(back).toMatchObject({ target: 80_000, days: {}, current: 'c1s1', threads: [] })
     expect(back.style.tense).toBe('Past')
     expect(back.entities[0]).toMatchObject({ id: 'x', kind: 'character', aliases: [], appears: [2] })
     expect(back.entities.map(e => e.name)).toEqual(['X', 'Y'])

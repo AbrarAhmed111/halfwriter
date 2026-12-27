@@ -1,6 +1,7 @@
-import { readSaved, talksKey, writeSaved } from '@/utils/storage'
+import { keptIn, readSaved, talksKey } from '@/utils/storage'
 import type { Message, Talk } from '@/utils/types'
 import { memory } from './memorySlice'
+import { plainBox, type Box, type Kept, type Place, type Things } from './box'
 import type created from './store'
 
 type Store = typeof created
@@ -38,17 +39,61 @@ export function mergeTalk(mine: Talk, theirs: Talk): Talk {
   return { ...theirs, ...mine, at: Math.max(mine.at, theirs.at), messages }
 }
 
+/** Each conversation with what is known of it, and back. */
+function thingsOf({ talks, seen, dirty, gone }: Shelf): Things<Talk> {
+  const unsent = new Set(dirty)
+  const things: Things<Talk> = new Map()
+  flat(talks).forEach(({ talk }, key) =>
+    things.set(key, { it: talk, ...(seen[key] && { rev: seen[key] }), ...(unsent.has(key) && { dirty: true }) }),
+  )
+  gone.forEach(key => things.set(key, { rev: seen[key], dirty: true }))
+  return things
+}
+function shelfOf(things: Things<Talk>): Shelf {
+  const shelf: Shelf = { talks: {}, seen: {}, dirty: [], gone: [] }
+  things.forEach(({ it, rev, dirty }: Kept<Talk>, key) => {
+    if (rev) shelf.seen[key] = rev
+    if (!it) return void shelf.gone.push(key)
+    ;(shelf.talks[key.slice(0, key.lastIndexOf('/'))] ??= []).push(it)
+    if (dirty) shelf.dirty.push(key)
+  })
+  Object.values(shelf.talks).forEach(all => all.sort((a, b) => b.at - a.at))
+  return shelf
+}
+
+/** Where a writer's conversations are kept in this browser. */
+export function talkPlace(user: string | null): Place<Talk> {
+  const name = talksKey(user)
+  return {
+    name,
+    lone: !user,
+    old: {
+      raw: () => keptIn(name),
+      read: () => {
+        const shelf = readSaved<Partial<Shelf>>(name)
+        return shelf && thingsOf({ talks: {}, seen: {}, dirty: [], gone: [], ...shelf })
+      },
+      write: things => {
+        if (things.size) localStorage.setItem(name, JSON.stringify(shelfOf(things)))
+        else localStorage.removeItem(name)
+      },
+      drop: () => localStorage.removeItem(name),
+    },
+    mix: (theirs, mine) => mergeTalk(mine, theirs),
+    fill: (key, some) => ({ id: key.slice(key.lastIndexOf('/') + 1), title: 'Conversation', at: Date.now(), messages: [], ...some }),
+  }
+}
+
 /**
  * Keeps one writer's conversations in this browser, and level with their account when there is one. A message is
  * never dropped: a conversation carried on in two places ends up with the messages of both.
  */
-export function openTalks(store: Store, user: string | null, cloud?: TalkCloud) {
-  const place = talksKey(user)
-  const kept = readSaved<Partial<Shelf>>(place)
-  const seen = { ...kept?.seen }
-  const dirty = new Set(kept?.dirty)
-  const gone = new Set(kept?.gone)
-  let last: Talks = kept?.talks ?? {}
+export function openTalks(store: Store, user: string | null, cloud?: TalkCloud, box: Box<Talk> = plainBox(talkPlace(user))) {
+  const kept = shelfOf(box.things())
+  const seen = { ...kept.seen }
+  const dirty = new Set(kept.dirty)
+  const gone = new Set(kept.gone)
+  let last: Talks = kept.talks
   let timer: ReturnType<typeof setTimeout> | undefined
   let later: ReturnType<typeof setTimeout> | undefined
   let running: Promise<boolean> | undefined
@@ -56,12 +101,11 @@ export function openTalks(store: Store, user: string | null, cloud?: TalkCloud) 
 
   const talks = () => store.getState().memory.talks
   const stories = () => store.getState().library.projects
+  const things = () => thingsOf({ talks: talks(), seen, dirty: [...dirty], gone: [...gone] })
   const save = () => {
     clearTimeout(timer)
     timer = undefined
-    const shelf: Shelf = { talks: talks(), seen, dirty: [...dirty], gone: [...gone] }
-    if (Object.keys(shelf.talks).length || dirty.size || gone.size) writeSaved(place, shelf)
-    else localStorage.removeItem(place)
+    void box.save(things())
   }
   const receive = (next: Talks) => {
     last = next
@@ -165,24 +209,22 @@ export function openTalks(store: Store, user: string | null, cloud?: TalkCloud) 
     sync,
     /** Only what belongs to a story that is still there has to reach the account. */
     unsaved: () => gone.size > 0 || [...dirty].some(key => stories()[key.slice(0, key.lastIndexOf('/'))]),
-    leaving: () => timer && save(),
+    leaving: () => box.leaving(things()),
     /** Puts them away. In a signed-in browser nothing stays, unless some of it never reached the account. */
-    close(clear: boolean) {
+    async close(clear: boolean) {
       save()
       stopped = true
       clearTimeout(later)
       unsubscribe()
-      if (clear) localStorage.removeItem(place)
+      if (clear) await box.clear()
+      else await box.settled()
     },
   }
 }
 
-/** Conversations about a story written while signed out. */
-export const strayTalks = (story: string) => readSaved<Partial<Shelf>>(talksKey(null))?.talks?.[story] ?? []
+/** The conversations about one story. */
+export const talksAbout = (things: Things<Talk>, story: string) => shelfOf(things).talks[story] ?? []
 
-export function dropStrayTalks(stories: string[]) {
-  const shelf = readSaved<Partial<Shelf>>(talksKey(null))
-  if (!shelf?.talks) return
-  stories.forEach(id => delete shelf.talks![id])
-  writeSaved(talksKey(null), { ...shelf, dirty: [], gone: [], seen: {} })
-}
+/** The same, without those about these stories. */
+export const withoutTalks = (things: Things<Talk>, stories: string[]): Things<Talk> =>
+  new Map([...things].filter(([key]) => !stories.includes(key.slice(0, key.lastIndexOf('/')))))

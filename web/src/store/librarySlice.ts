@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { emptyProject } from '@/data'
 import type { Made } from '@/utils/ais'
 import { wayTo } from './series'
+import { dayOf, wordsOn } from '@/utils/days'
 import { countWords, toPlain, uid } from '@/utils/text'
 import { learn, settle, type Find } from '@/utils/learn'
 import type {
@@ -26,6 +27,8 @@ import type {
 
 export interface LibraryState {
   projects: Record<string, Project>
+  /** How often someone wrote here since the page opened. */
+  wrote?: number
 }
 
 const initialState: LibraryState = { projects: {} }
@@ -75,16 +78,21 @@ const blankScene = (title: string): Scene => ({
   status: 'outline',
 })
 
-const writeScene = (project: Project, id: string, html: string) => {
+/** Words count for the day, unless they are not new, like an older version brought back. */
+const writeScene = (project: Project, id: string, html: string, counts = true) => {
   const found = findScene(project, id)
-  if (!found || found.scene.html === html) return
+  if (!found || found.scene.html === html) return false
   const { scene } = found
   const delta = countWords(toPlain(html)) - countWords(toPlain(scene.html))
   scene.html = html
   scene.words = Math.max(0, scene.words + delta)
   if (scene.status === 'outline' && scene.words > 0) scene.status = 'drafting'
-  project.today = Math.max(0, project.today + delta)
+  if (counts && delta) {
+    const day = dayOf()
+    project.days = { ...project.days, [day]: Math.max(0, wordsOn(project, day) + delta) }
+  }
   project.editedAt = Date.now()
+  return counts
 }
 
 const librarySlice = createSlice({
@@ -159,15 +167,16 @@ const librarySlice = createSlice({
         payload,
       }: In<{
         change: Partial<
-          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'current' | 'overview'>
+          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'due' | 'current' | 'overview'>
         >
       }>,
     ) {
       Object.assign(state.projects[payload.project], payload.change)
     },
 
-    sceneWritten(state, { payload }: In<{ scene: string; html: string }>) {
-      writeScene(state.projects[payload.project], payload.scene, payload.html)
+    sceneWritten(state, { payload }: In<{ scene: string; html: string; counts?: boolean }>) {
+      if (writeScene(state.projects[payload.project], payload.scene, payload.html, payload.counts))
+        state.wrote = (state.wrote ?? 0) + 1
     },
     sceneEdited(
       state,

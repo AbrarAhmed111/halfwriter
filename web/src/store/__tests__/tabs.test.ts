@@ -101,7 +101,7 @@ async function open(pageFirst = true) {
   active = tab
   jest.resetModules()
   delete (globalThis as { stopKeeping?: () => void }).stopKeeping
-  jest.doMock('@/components/ui/toast', () => ({ notify: jest.fn() }))
+  jest.doMock('@/components/ui/toast', () => ({ notify: jest.fn(), notifyOops: jest.fn() }))
   // A tab may ask for this again after a later one opened and replaced the stand-ins.
   jest.doMock('@/lib/supabaseClient', () => ({
     get supabase() {

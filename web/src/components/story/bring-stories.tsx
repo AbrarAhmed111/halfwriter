@@ -13,7 +13,7 @@ export function BringStories() {
 
   useEffect(() => {
     const left = readSaved<string[]>(LEFT_KEY) ?? []
-    setIds(strayStories().map(s => s.id).filter(id => !left.includes(id)))
+    void strayStories().then(all => setIds(all.map(s => s.id).filter(id => !left.includes(id))))
   }, [])
 
   if (!ids.length) return null
@@ -28,7 +28,7 @@ export function BringStories() {
     notifyDone(one ? 'Your story is in your account' : 'Your stories are in your account')
   }
   const leave = () => {
-    writeSaved(LEFT_KEY, strayStories().map(s => s.id))
+    writeSaved(LEFT_KEY, [...(readSaved<string[]>(LEFT_KEY) ?? []), ...ids])
     setIds([])
   }
 

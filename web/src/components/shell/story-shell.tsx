@@ -65,7 +65,7 @@ export function StoryShell({ children }: { children: ReactNode }) {
     )
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-desk">
+    <div className="flex h-[calc(100dvh-var(--notice,0px))] overflow-hidden bg-desk">
       <button
         type="button"
         onClick={() => document.getElementById('page')?.focus()}

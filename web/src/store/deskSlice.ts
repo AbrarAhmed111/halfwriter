@@ -37,6 +37,10 @@ export interface DeskState {
   focus: boolean
   palette: boolean
   saving: 'saved' | 'saving'
+  /** Whether what was written is stored. Failed means it is only in this tab. */
+  keeping: 'safe' | 'waiting' | 'failed'
+  /** True while this browser can't store or open stories. */
+  failing: boolean
   engine: 'ready' | 'reading' | 'writing'
   /** Stories an AI is checking right now, and how many parts of each it has read. */
   checks: Record<string, { done: number; total: number } | undefined>
@@ -82,6 +86,8 @@ const initialState: DeskState = {
   focus: false,
   palette: false,
   saving: 'saved',
+  keeping: 'safe',
+  failing: false,
   engine: 'ready',
   checks: {},
   chats: {},
@@ -117,6 +123,9 @@ const deskSlice = createSlice({
     },
     savingSet(state, action: PayloadAction<DeskState['saving']>) {
       state.saving = action.payload
+    },
+    keepingSet(state, action: PayloadAction<Pick<DeskState, 'keeping' | 'failing'>>) {
+      Object.assign(state, action.payload)
     },
     engineSet(state, action: PayloadAction<DeskState['engine']>) {
       state.engine = action.payload

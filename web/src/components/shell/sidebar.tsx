@@ -21,12 +21,15 @@ import { Menu } from '@/components/ui/overlay'
 import { IconButton } from '@/components/ui/tip'
 import { desk } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
+import { wordsOn } from '@/utils/days'
 import { cn, num } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { AccountMenu } from './account'
 import { Chapters } from './chapters'
 import { Mark } from './logo'
 import { usePlace, useRouter } from './nav'
+import { useToday } from './useToday'
+import { WritingDays } from './writing-days'
 
 /** Small screens slide the sidebar over the page. Large ones make room for it. */
 const wide = () => window.innerWidth >= 1024
@@ -54,9 +57,15 @@ export function Sidebar({ project }: { project: Project }) {
   const drawer = useStore(s => s.desk.drawer)
   const path = usePlace()
   const [editing, setEditing] = useState(false)
+  const [counting, setCounting] = useState(false)
+  const today = useToday()
   const settings = () => {
     app(desk.drawerSet(false))
     setEditing(true)
+  }
+  const days = () => {
+    app(desk.drawerSet(false))
+    setCounting(true)
   }
 
   useEffect(() => {
@@ -84,12 +93,13 @@ export function Sidebar({ project }: { project: Project }) {
           sidebar ? 'visible w-[18rem]' : 'invisible w-2',
         )}
       >
-        <Contents project={project} onSettings={settings} />
+        <Contents project={project} onSettings={settings} onDays={days} />
       </aside>
       {drawer && (
-        <Drawer project={project} onSettings={settings} onClose={() => app(desk.drawerSet(false))} />
+        <Drawer project={project} onSettings={settings} onDays={days} onClose={() => app(desk.drawerSet(false))} />
       )}
       <StorySettings project={editing ? project : null} onClose={() => setEditing(false)} />
+      <WritingDays project={project} today={today} open={counting} onClose={() => setCounting(false)} />
     </>
   )
 }
@@ -98,10 +108,12 @@ export function Sidebar({ project }: { project: Project }) {
 function Drawer({
   project,
   onSettings,
+  onDays,
   onClose,
 }: {
   project: Project
   onSettings: () => void
+  onDays: () => void
   onClose: () => void
 }) {
   const box = useRef<HTMLElement>(null)
@@ -135,13 +147,21 @@ function Drawer({
         onKeyDown={stay}
         className="slide-in absolute inset-y-0 left-0 max-w-[calc(100vw-3rem)] overflow-hidden bg-desk shadow-pop outline-none"
       >
-        <Contents project={project} onSettings={onSettings} />
+        <Contents project={project} onSettings={onSettings} onDays={onDays} />
       </aside>
     </div>
   )
 }
 
-function Contents({ project, onSettings }: { project: Project; onSettings: () => void }) {
+function Contents({
+  project,
+  onSettings,
+  onDays,
+}: {
+  project: Project
+  onSettings: () => void
+  onDays: () => void
+}) {
   const app = useApp()
   const router = useRouter()
   const path = usePlace()
@@ -174,7 +194,8 @@ function Contents({ project, onSettings }: { project: Project; onSettings: () =>
       look: 'bg-draft-wash text-draft',
     },
   ]
-  const met = project.today >= project.dailyGoal
+  const today = wordsOn(project, useToday())
+  const met = today >= project.dailyGoal
   const issues = places[2].count
   const cleared = useLinger(Boolean(issues), 2400) && !issues
 
@@ -282,24 +303,30 @@ function Contents({ project, onSettings }: { project: Project; onSettings: () =>
       <Chapters project={project} />
 
       <div className="shrink-0 space-y-2 p-3">
-        <div className="px-3 pb-1" data-goal>
-          <p className="tnum mb-2 text-sm font-medium text-ink-2">
+        <button
+          type="button"
+          data-goal
+          aria-haspopup="dialog"
+          onClick={onDays}
+          className="block w-full rounded px-3 pb-2 pt-1.5 text-left transition-colors hover:bg-ink/[0.05]"
+        >
+          <span className="tnum mb-2 block text-sm font-medium text-ink-2">
             {met ? (
               <span className="flex items-center gap-1.5 font-semibold text-good">
                 <Tick /> Today’s goal is done
               </span>
             ) : (
               <>
-                <span className="font-bold text-ink">{num(project.today)}</span>{' '}
+                <span className="font-bold text-ink">{num(today)}</span>{' '}
                 of {num(project.dailyGoal)} words today
               </>
             )}
-          </p>
+          </span>
           <Progress
-            value={project.today / project.dailyGoal}
+            value={today / project.dailyGoal}
             label="Words written today"
           />
-        </div>
+        </button>
         <AccountMenu wide />
       </div>
     </div>

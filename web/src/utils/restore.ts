@@ -15,6 +15,8 @@ import type {
   Issue,
   Knower,
   Layer,
+  Learned,
+  NoteUpdate,
   Origin,
   Overview,
   Part,
@@ -199,6 +201,7 @@ const layer = record<Layer>({
   bonds: names,
   known: names,
 })
+const learned = record<Learned>({ text: words, chapter: or(count, 1) })
 const entity = record<Entity>({
   id: id('entry'),
   kind: or(one('character', 'location', 'item', 'faction', 'lore'), 'character'),
@@ -228,6 +231,7 @@ const entity = record<Entity>({
   ),
   knows: maybeList(text),
   unaware: maybeList(text),
+  learns: maybeList(learned),
   arc: maybeList(
     record<NonNullable<Entity['arc']>[number]>({ stage: words, chapter: or(count, 1), text: words }),
   ),
@@ -248,6 +252,16 @@ const excerpt = or(
   record<Excerpt>({ scene: words, before: words, mark: words, after: words }),
   () => ({ scene: '', before: '', mark: '', after: '' }),
 )
+const noteUpdate = record<NoteUpdate>({
+  id: id('update'),
+  who: words,
+  why: words,
+  excerpt,
+  // Read again, piece by piece, by what carries it out.
+  ask: v => (isObject(v) ? v : undefined),
+  learns: learned,
+  ai: made,
+})
 const issue = record<Issue>({
   id: id('issue'),
   kind: or(one('World rule', 'Character', 'Knowledge', 'Location', 'Timeline', 'Object'), 'Character'),
@@ -330,7 +344,8 @@ const project = record<Project>({
   target: or(count, blank.target),
   planned: or(count, blank.planned),
   dailyGoal: or(count, blank.dailyGoal),
-  today: or(count, 0),
+  days: map(count),
+  due: v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined),
   editedAt: or(count, Date.now),
   current: words,
   parts: all(part),
@@ -373,6 +388,10 @@ const project = record<Project>({
     return link?.book ? link : undefined
   },
   origins: map(list(origin)),
+  leave: maybeList(record<{ scene: string; text: string }>({ scene: words, text: words })),
+  noticed: map(text),
+  updates: maybeRecords(noteUpdate, 'update'),
+  unwanted: maybeList(text),
 })
 
 /** More than any story needs, and still quick to read. */

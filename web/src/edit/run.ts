@@ -448,7 +448,7 @@ export function accept(id: string, ids: string[]): { done: string[]; gone: strin
     done.push(...put)
     if (!put.length) continue
     file(doc.project, scene, `Before the ${nameOf(doc).toLowerCase()}`, html, 'you')
-    dispatch(library.sceneWritten({ project: doc.project, scene, html: next }))
+    dispatch(library.sceneWritten({ project: doc.project, scene, html: next, counts: false }))
     file(doc.project, scene, nameOf(doc), next, 'ai', doc.ai)
   }
   if (done.length) dispatch(edits.changesSet({ id, ids: done, change: { state: 'kept' } }))
@@ -497,7 +497,7 @@ export function reopen(id: string, ids: string[]): boolean {
       }),
       true,
     )
-    if (next !== html) dispatch(library.sceneWritten({ project: doc.project, scene, html: next }))
+    if (next !== html) dispatch(library.sceneWritten({ project: doc.project, scene, html: next, counts: false }))
     free.push(...here.filter(c => !missed.includes(c.id)).map(c => c.id))
   }
   dispatch(edits.changesSet({ id, ids: free, change: { state: 'open' } }))

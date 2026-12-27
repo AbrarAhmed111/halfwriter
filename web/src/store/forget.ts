@@ -1,5 +1,6 @@
 import { accountKey, LEFT_KEYS_KEY, talksKey } from '@/utils/storage'
 import { ais } from './aisSlice'
+import { dropAccount } from './box'
 import type created from './store'
 
 type Store = Pick<typeof created, 'getState' | 'dispatch' | 'subscribe'>
@@ -83,6 +84,7 @@ export async function forgetAccount(user: string, { store, signOut }: Options) {
     store.dispatch(ais.restored({}))
     localStorage.removeItem(LEFT_KEYS_KEY)
     clear()
+    await dropAccount(user).catch(error => console.error('Something of the account was left in this browser:', error))
   }
   // Only with the signed-out stories on the desk is it sure what belongs to them.
   if (typeof indexedDB === 'undefined' || !(await until(store, s => s.memory.owner === null && s.desk.ready))) return

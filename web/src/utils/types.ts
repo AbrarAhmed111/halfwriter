@@ -313,7 +313,10 @@ export interface Project {
   target: number
   planned: number
   dailyGoal: number
-  today: number
+  /** Words written on each day, by its date where the writer was. Older stories have none. */
+  days?: Record<string, number>
+  /** The day the writer wants to be done, if they chose one. */
+  due?: string
   editedAt: number
   current: string
   parts: Part[]
