@@ -21,6 +21,8 @@ Object.assign(global, { window: page })
 const { ask, canUndo, CHAT, CHECK, goOn, leftSomething, settleChange, stop, takeBack, trimmed } = jest.requireActual<typeof import('../converse')>('../converse')
 
 type Options = Parameters<typeof real>[1]
+/** What is sent for a question, with the conversation so far. */
+type Talking = Extract<Job, { history: unknown }>
 const at = { project: 'novel', talk: CHAT }
 const ai = { provider: 'gemini' as const, model: 'm' }
 const said = (talk: string = CHAT) => store.getState().memory.talks.novel?.find(t => t.id === talk)?.messages ?? []
@@ -92,7 +94,7 @@ describe('an answer', () => {
     expect(last().text).toEqual(['No. It comes too early. The bell is never set up. Plant it in chapter 1.'])
     expect(last().cut).toBeUndefined()
     expect(said()).toHaveLength(2)
-    const again = sent[1] as Extract<Job, { task: 'chat' }>
+    const again = sent[1] as Talking
     expect(again.history).toEqual([{ role: 'user', content: 'Is the ending earned?' }, { role: 'assistant', content: 'No. It comes too early.' }])
     expect(again.text).toContain('Go on exactly where you stopped')
   })
@@ -151,7 +153,7 @@ describe('the chat beside the page', () => {
     await talkTo('Should Mara keep a parrot called Biscuit?', 'Only if Biscuit repeats the ledger numbers.')
     for (let i = 0; i < 11; i++) await talkTo(`Question ${i}`, `Answer ${i}.`)
     await talkTo('What did we say about Biscuit?', 'That.')
-    const { read, history } = sent[sent.length - 1] as Extract<Job, { task: 'chat' }>
+    const { read, history } = sent[sent.length - 1] as Talking
     expect(history).toHaveLength(20)
     expect(JSON.stringify(history)).not.toContain('Biscuit')
     expect(read.pieces.find(p => p.id === 'conversation')!.text).toContain('parrot called Biscuit')
@@ -174,7 +176,7 @@ describe('the chat beside the page', () => {
     await talkTo('Does @Mara Voss act oddly in @Chapter 3?', 'No.')
     expect((sent[0] as { text: string }).text).toBe('Does Mara Voss act oddly in Chapter 3?')
     expect(said()[0].text[0]).toContain('@Mara Voss')
-    expect((sent[0] as Extract<Job, { task: 'chat' }>).read.pages.some(p => p.chapter === 3 && p.asked)).toBe(true)
+    expect((sent[0] as Talking).read.pages.some(p => p.chapter === 3 && p.asked)).toBe(true)
   })
 
   it('still checks the page when asked if it fits', async () => {
