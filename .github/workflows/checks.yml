@@ -45,7 +45,9 @@ jobs:
           restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
       - run: npm ci
       - name: Test
-        run: npm test
+        # Without --forceExit, Jest can wait forever for something a finished test left open.
+        run: npm test -- --forceExit
+        timeout-minutes: 10
       # Not `npm run lint`, which would fix what it finds and pass.
       - name: Lint
         if: ${{ !cancelled() }}
