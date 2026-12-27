@@ -16,8 +16,8 @@ contradictions, and the author decides what stays.
 - **Plan:** what is still to come, secrets and when readers learn them, and saved
   planning conversations
 - **Check:** the writer's AI reads the whole story and shows passages that can't both be true
-- **Keep:** version history, optional account sync, and export to Markdown,
-  plain text, JSON, DOCX and EPUB
+- **Keep:** version history, optional account sync, downloads as Word (DOCX), EPUB,
+  Markdown and plain text, and a full copy (JSON) that can be brought back as a new story
 
 **Stack:** Next.js 15, React, Tiptap, Redux Toolkit and Tailwind (`web/`),
 FastAPI with RAG and multi-provider LLM routing (`llm/`), Supabase for auth

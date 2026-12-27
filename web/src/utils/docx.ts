@@ -1,5 +1,6 @@
 import { shrink } from './cover'
 import type { Block } from './manuscript'
+import { BadFile, unzip } from './zip'
 
 /** What a Word file holds, before anyone decides what is a chapter. */
 export interface WordFile {
@@ -9,43 +10,6 @@ export interface WordFile {
   author: string
   /** Pictures in the order they appear, and the block each one stands before. */
   pictures: { before: number; file: Blob }[]
-}
-
-/** Something wrong with the file itself. */
-export class BadFile extends Error {}
-
-/** Reads one file out of the zip. Word files are zips. */
-type Unzip = (name: string) => Promise<Uint8Array | null>
-
-function unzip(bytes: Uint8Array): Unzip {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  // The list of files is found from the end, after which only a short comment may follow.
-  let end = bytes.length - 22
-  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
-  if (end < 0) throw new BadFile('Not a zip')
-  const files = new Map<string, { method: number; size: number; at: number }>()
-  let at = view.getUint32(end + 16, true)
-  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
-    if (view.getUint32(at, true) !== 0x02014b50) throw new BadFile('Broken zip')
-    const name = view.getUint16(at + 28, true)
-    files.set(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + name)), {
-      method: view.getUint16(at + 10, true),
-      size: view.getUint32(at + 20, true),
-      at: view.getUint32(at + 42, true),
-    })
-    at += 46 + name + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
-  }
-  return async name => {
-    const file = files.get(name)
-    if (!file) return null
-    const start =
-      file.at + 30 + view.getUint16(file.at + 26, true) + view.getUint16(file.at + 28, true)
-    const data = bytes.slice(start, start + file.size)
-    if (file.method === 0) return data
-    if (file.method !== 8) throw new BadFile('Unknown compression')
-    const open = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
-    return new Uint8Array(await new Response(open).arrayBuffer())
-  }
 }
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'

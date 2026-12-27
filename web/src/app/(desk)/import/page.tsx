@@ -26,9 +26,9 @@ import {
 import type { Made } from '@/utils/ais'
 import { learn, type Find } from '@/utils/learn'
 import { readStory } from '@/utils/reading'
-import { cn, num } from '@/utils/text'
+import { chaptersOf, cn, num, projectWords } from '@/utils/text'
 import type { Guess } from '@/memory/earlier'
-import type { EntityKind, Follows } from '@/utils/types'
+import type { EntityKind, Follows, Project } from '@/utils/types'
 import { WriterError } from '@/utils/writer'
 
 const plural = (n: number, one: string, many = `${one}s`) =>
@@ -55,6 +55,8 @@ export default function ImportPage() {
   const [file, setFile] = useState('')
   const [step, setStep] = useState(0)
   const [found, setFound] = useState<Found | null>(null)
+  /** A story read back from its full copy. It has everything already, so it skips the steps. */
+  const [copy, setCopy] = useState<Project | null>(null)
   const [dropped, setDropped] = useState<string[]>([])
   // The writer's own AI reads along too, once they have one and haven't turned that off.
   const prefs = usePrefs()
@@ -180,12 +182,30 @@ export default function ImportPage() {
   const take = async (picked?: File) => {
     if (!picked) return
     setTries(n => n + 1)
+    if (/\.json$/i.test(picked.name)) {
+      try {
+        const { readCopy } = await import('@/utils/restore')
+        const story = readCopy(await picked.text())
+        setProblem('')
+        // Two books with one name are hard to tell apart on the shelf.
+        const twin = Object.values(projects).some(p => p.title === story.title)
+        setCopy(twin ? { ...story, title: `${story.title} (copy)` } : story)
+      } catch (error) {
+        console.error('The full copy could not be read:', error)
+        setProblem(
+          error instanceof Error && error.name === 'BadCopy'
+            ? error.message
+            : 'I couldn’t open that file. Check your connection and try again.',
+        )
+      }
+      return
+    }
     const word = /\.docx$/i.test(picked.name)
     if (!word && !/\.(md|markdown|txt)$/i.test(picked.name)) {
       setProblem(
         /\.doc$/i.test(picked.name)
           ? 'That’s an older kind of Word file. In Word, choose Save As and pick Word Document (.docx), then drop that file here.'
-          : 'I can’t read that kind of file yet. Try a Word file (.docx) or a text file (.txt or .md).',
+          : 'I can’t read that kind of file yet. Try a Word file (.docx), a text file (.txt or .md) or a full copy (.json).',
       )
       return
     }
@@ -224,25 +244,38 @@ export default function ImportPage() {
     router.push(`/projects/${id}/write`)
   }
 
+  const restore = async () => {
+    if (!copy) return
+    const { asNew } = await import('@/utils/restore')
+    const story = asNew({ ...copy, title: copy.title.trim() || 'Untitled story' }, projects)
+    app(library.projectPut(story))
+    router.push(`/projects/${story.id}/write`)
+  }
+
   return (
     <div className="min-h-dvh bg-desk">
       <DeskBar />
       <main className="mx-auto max-w-2xl px-5 pb-24 pt-6 sm:pt-10">
         {done && <Seal ref={seal} className="mb-5" />}
         <h1 className="text-3xl font-bold tracking-tight">
-          {done ? 'Here’s what I found' : 'Bring in your writing'}
+          {copy ? 'Your story is ready to come back' : done ? 'Here’s what I found' : 'Bring in your writing'}
         </h1>
         <p className="mt-2 max-w-[56ch] text-md text-ink-2">
-          {done
-            ? 'Untick anyone or anything that doesn’t belong. You can change it all later.'
-            : 'I’ll split it into chapters and get to know the people and places in it.'}
+          {copy
+            ? copy.id in projects
+              ? 'It comes back as a story of its own. The one you already have stays as it is.'
+              : 'Everything in the copy is here, notes and all.'
+            : done
+              ? 'Untick anyone or anything that doesn’t belong. You can change it all later.'
+              : 'I’ll split it into chapters and get to know the people and places in it.'}
           {!found &&
+            !copy &&
             (reads
               ? ' Your connected AI reads it too, to describe them.'
               : ' Nothing is sent to an AI.')}
         </p>
 
-        {!found && (
+        {!found && !copy && (
           <>
             <div
               onDragOver={e => {
@@ -274,6 +307,9 @@ export default function ImportPage() {
               <p className="mt-1 text-ink-3">
                 A Word file (.docx) or a text file (.txt or .md)
               </p>
+              <p className="mt-1 text-ink-3">
+                Or a full copy you downloaded here (.json)
+              </p>
               <Button
                 look="primary"
                 size="lg"
@@ -285,7 +321,7 @@ export default function ImportPage() {
               <input
                 ref={input}
                 type="file"
-                accept=".md,.markdown,.txt,.docx"
+                accept=".md,.markdown,.txt,.docx,.json"
                 aria-label="Your story file"
                 className="sr-only"
                 tabIndex={-1}
@@ -305,6 +341,39 @@ export default function ImportPage() {
               </p>
             )}
           </>
+        )}
+
+        {copy && (
+          <div className="rise mt-8 rounded-2xl bg-paper p-6 shadow-sheet sm:p-8">
+            <div className="flex gap-6">
+              <Cover project={copy} className="w-24 shrink-0 self-start sm:w-32" />
+              <div className="min-w-0 flex-1">
+                <input
+                  aria-label="Name of your story"
+                  value={copy.title}
+                  onChange={e => setCopy({ ...copy, title: e.target.value })}
+                  className="-mx-2 w-[calc(100%+1rem)] rounded-sm bg-transparent px-2 text-2xl font-bold tracking-tight hover:bg-desk-soft focus:bg-desk-soft focus:outline-none"
+                />
+                {copy.author && <p className="mt-1 text-md text-ink-2">by {copy.author}</p>}
+                <p className="tnum mt-2 text-ink-3">
+                  {plural(chaptersOf(copy).length, 'chapter')}, {plural(projectWords(copy), 'word')}
+                </p>
+                {copy.entities.length > 0 && (
+                  <p className="tnum text-ink-3">
+                    {plural(copy.entities.length, 'person, place or thing', 'people, places and things')}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-9 flex flex-wrap items-center gap-2">
+              <Button look="primary" size="lg" onClick={restore}>
+                Bring it back
+              </Button>
+              <Button look="quiet" size="lg" onClick={() => setCopy(null)}>
+                Use another file
+              </Button>
+            </div>
+          </div>
         )}
 
         {found && !done && (
