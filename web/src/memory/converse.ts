@@ -1,14 +1,15 @@
 import { notifyDone, notifyOops } from '@/components/ui/toast'
-import { asksToChange, asksToSave, asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, tellsMore, wishesOf } from '@/components/write/asks'
+import { asksToChange, asksToSave, asksToWrite, asksWhatChanged, draftFor, goesOnAbout, lastChanged, onlyAsks, refusesToWrite, tellsMore, wantsWritten, wishesOf } from '@/components/write/asks'
 import { takeCites } from '@/components/write/context'
 import { apart, askedOf, historyOf, present } from '@/components/write/history'
 import { CHAT, liveKey, memory } from '@/store/memorySlice'
 import store from '@/store/store'
 import { clip } from '@/utils/cowriter'
-import { locate, toPlain, uid } from '@/utils/text'
-import type { Done, Message, Note, PageChange, Project, Reading } from '@/utils/types'
+import { countWords, locate, toPlain, uid } from '@/utils/text'
+import type { Done, Draft, Message, Note, PageChange, Project, Reading } from '@/utils/types'
 import { compose, WriterError, type Job } from '@/utils/writer'
 import { bring } from './bring'
+import type { Gathered } from './gather'
 import { readingOf, type Given } from './reading'
 
 /**
@@ -55,6 +56,11 @@ const messageOf = (at: Where, id: string) => talkOf(at)?.messages.find(m => m.id
 export const putMessage = (at: Where, message: Message) => store.dispatch(memory.told({ ...at, message }))
 const paragraphs = (text: string) => text.trim().split(/\n+/)
 
+/** How often an AI is asked for the rest of a draft by itself. Each time brings about 2,000 words. */
+const ROUNDS = 6
+/** The line an AI ends with when a draft isn't finished. */
+const UNFINISHED = /^\s*@@.*"more"\s*:\s*true/m
+
 /** What the browser is about to lose with the page. Runs before the conversations are saved for the last time. */
 if (typeof window !== 'undefined') window.addEventListener('pagehide', () => runs.forEach(run => run.keep('lost')), { capture: true })
 
@@ -91,16 +97,21 @@ interface Asked {
   about?: string
   scene: string
 }
+/** Prepares a request. `written` is what a draft has so far. */
+type Prepare = (project: Project, reads: (by: Reader) => void, written: string[]) => Promise<Job>
 
 /**
  * Gets an answer and shows it as it comes. `base` is what an answer that goes on already has, and `was` how it stood
  * before, for when nothing more comes.
  */
-async function answer(at: Where, base: Message, { question, told, about, scene }: Asked, job: (project: Project, reads: (by: Reader) => void) => Promise<Job>, was?: Message) {
+async function answer(at: Where, base: Message, { question, told, about, scene }: Asked, job: Prepare, was?: Message) {
   const { owner } = store.getState().memory
   const key = liveKey(at.project, at.talk)
   const control = new AbortController()
   let raw = ''
+  /** What a draft has from earlier rounds. */
+  let written = base.draft ? base.text.filter(Boolean) : []
+  const came = () => Boolean(raw.trim()) || written.length > base.text.filter(Boolean).length
   let ai = base.ai
   let reader: Reader | undefined
   let given: Given | undefined
@@ -111,6 +122,10 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
   const here = () => store.getState().memory.owner === owner && Boolean(storyOf(at.project)) && Boolean(talkOf(at))
   const made = (last: boolean): Message => {
     const project = storyOf(at.project)!
+    if (base.draft) {
+      const text = [...written, ...paragraphs(readable(raw)).filter(Boolean)]
+      return { ...base, ...(ai && { ai }), text: text.length ? text : [''] }
+    }
     const { text: clean, cites, refs } = takeCites(readable(raw), project)
     const seen = last && given ? reader?.(given) : undefined
     const some = <T>(a: T[] | undefined, b: T[] | undefined) => {
@@ -132,7 +147,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
   const show = paced(() => {
     if (ended) return
     if (!here()) return control.abort()
-    store.dispatch(memory.liveSet({ ...at, live: { message: made(false), stage: raw.trim() ? '' : stage } }))
+    store.dispatch(memory.liveSet({ ...at, live: { message: made(false), stage: raw.trim() || came() ? '' : stage } }))
   })
   /** The last of it. */
   const end = (message: () => Message) => {
@@ -145,7 +160,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     putMessage(at, whole)
     store.dispatch(memory.liveSet(at))
   }
-  const partly = (cut: Message['cut']) => (): Message => (was && !raw.trim() ? was : { ...made(true), ...(cut && { cut }) })
+  const partly = (cut: Message['cut']) => (): Message => (was && !came() ? was : { ...made(true), ...(cut && { cut }) })
   runs.set(key, {
     control,
     keep: cut => (cut === 'lost' ? here() && putMessage(at, partly(cut)()) : end(partly(cut))),
@@ -154,7 +169,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
 
   try {
     const project = storyOf(at.project)!
-    const got = await compose(() => job(project, by => (reader = by)), {
+    const once = () => compose(() => job(storyOf(at.project) ?? project, by => (reader = by), written), {
       project: at.project,
       signal: control.signal,
       onText: (soFar, by) => {
@@ -168,9 +183,49 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
       },
       onRead: g => (given = g),
     })
+    let got = await once()
+    if (base.draft) {
+      // A chapter is longer than one answer may be, so the rest is asked for until it is whole.
+      for (let round = 1; got && !ended && (got.cut || UNFINISHED.test(got.text)) && round < ROUNDS; round++) {
+        const more = paragraphs(readable(got.text)).filter(Boolean)
+        if (!more.length) break
+        written = [...written, ...(got.cut ? trimmed(more) : more)]
+        raw = ''
+        got = await once()
+      }
+      if (!got || ended) return end(partly('stopped'))
+      raw = got.text
+      ai = got.ai ?? ai
+      const whole = !(got.cut || UNFINISHED.test(got.text))
+      const { warningFor } = await import('./draft')
+      return end(() => {
+        const message = partly(whole ? undefined : 'length')()
+        // An AI may still say no. That is an answer, and no text for the book.
+        if (countWords(message.text.join(' ')) < 120 && refusesToWrite(message.text.join(' '))) return { ...message, draft: undefined }
+        const warning = warningFor(storyOf(at.project)!, message.draft!, message.text)
+        return { ...message, draft: { ...message.draft!, ...(warning && { warning }) } }
+      })
+    }
     if (!got || ended) return end(partly('stopped'))
     raw = got.text
     ai = got.ai ?? ai
+    // The chat hands new text for the book over. One that says it can't is not the last word on it.
+    const wanted = told || onlyAsks(question) ? undefined : wantsWritten(raw) ?? (refusesToWrite(readable(raw)) ? { wish: '' } : undefined)
+    if (wanted && here()) {
+      const chat = present(talkOf(at)!.messages)
+      const mine = chat.findIndex(m => m.id === base.id) - 1
+      const before = chat.slice(0, Math.max(0, mine))
+      const draft = whereTo(at, question, before, { open: scene, quote: about, chapter: wanted.chapter })
+      if (draft) {
+        const { noticedIn } = await import('@/told/find')
+        // Stopped while that was loading.
+        if (ended) return
+        const news = base.found || mine < 0 ? undefined : noticedIn(raw, chat[mine], before, talkOf(at)!.messages.filter(m => m.gone))
+        ended = true
+        if (runs.get(key)?.control === control) runs.delete(key)
+        return write(at, { ...base, text: [''], draft, ...(news && { found: { ...news, state: 'open' as const } }) }, { question, about, scene }, before, wanted.wish)
+      }
+    }
     // A plain question wants an answer. Some models change something anyway, most of all right after they did.
     const changes = at.talk === CHAT && /^\s*@@/m.test(raw) && !told && !onlyAsks(question)
     const edits = changes ? await import('./edits') : undefined
@@ -223,7 +278,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     if (control.signal.aborted) return end(partly('stopped'))
     if (!(error instanceof WriterError)) console.error('The co-writer could not answer:', error)
     // Half an answer is worth more than none.
-    if (raw.trim()) return end(partly('lost'))
+    if (came()) return end(partly('lost'))
     const passing = !(error instanceof WriterError) || error.passing
     if (was) {
       // What was there stays, and going on can be tried again.
@@ -293,7 +348,42 @@ const goesOn = (topic: string) =>
 
 /** What was said so far. Beside the page, that includes what became of every change to it. */
 const said = (at: Where, before: Message[]) =>
-  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs, storyOf(at.project)), pages: true, tells: true } : { history: historyOf(before, {}, storyOf(at.project)), tells: true }
+  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs, storyOf(at.project)), pages: true, tells: true, writes: true } : { history: historyOf(before, {}, storyOf(at.project)), tells: true, writes: true }
+
+/** Where new text goes that the author asks for. */
+function whereTo(at: Where, q: string, before: Message[], more: { open: string; quote?: string; chapter?: number }) {
+  const project = storyOf(at.project)
+  return project && draftFor(project, { q, before, ...more })
+}
+
+/** Has new text for the book written into an answer. */
+async function write(at: Where, base: Message, asked: Asked, before: Message[], wish = '') {
+  await answer(at, base, asked, drafting(at, base.draft!, asked, before, wish))
+  if (messageOf(at, base.id)?.found?.state === 'open') void takeUp(at, base.id, false).catch(error => console.error('What the author told was not taken up:', error))
+}
+
+const drafting = (at: Where, draft: Draft, { question, about }: Asked, before: Message[], wish = ''): Prepare => {
+  let read: Promise<Gathered> | undefined
+  return async (project, _, written) => {
+    // Every round is for the same page, which nothing was added to yet.
+    read ??= import('./draft').then(m => m.readFor(project, draft, question, before))
+    const text = `${askedOf(question, about).slice(0, 58_000)}\n\n(It is for chapter ${draft.chapter}.)`
+    return { task: 'draft', text, ...(wish && { idea: wish }), context: written.join('\n\n').slice(-120_000), read: await read, history: historyOf(before, {}, project) }
+  }
+}
+
+/** Puts a draft into the story, because the author said so. */
+export async function keepDraft(at: Where, id: string) {
+  const { addDraft } = await import('./draft')
+  // Typing the story doesn't have yet would be lost.
+  onPage.save()
+  const message = messageOf(at, id)
+  if (message?.draft?.state !== 'open') return
+  addDraft(at.project, message.draft, message, state => {
+    const now = messageOf(at, id)
+    if (now?.draft) putMessage(at, { ...now, draft: { ...now.draft, state } })
+  })
+}
 
 /** Asks the co-writer something. With `again`, the question takes the place of an earlier one and all that followed. */
 export function ask(at: Where, asked: string, { about, scene, again }: { about?: string; scene?: string; again?: string } = {}) {
@@ -320,6 +410,16 @@ export function ask(at: Where, asked: string, { about, scene, again }: { about?:
   putMessage(at, base)
   // Names picked with @ are only names to everyone else.
   const question = askedOf(typed)
+  if (asksToWrite(typed, before) && !CHECKS.test(question)) {
+    // What was just typed is what the draft goes on from.
+    onPage.save()
+    const draft = whereTo(at, typed, before, { open, quote })
+    if (draft) {
+      const message = { ...base, draft }
+      putMessage(at, message)
+      return void write(at, message, { question, about: quote, scene: open }, before)
+    }
+  }
   const topic = at.talk === CHAT && !quote ? goesOnAbout(typed, before) : undefined
   void answer(at, base, { question, told: Boolean(topic), about: quote, scene: open }, async (project, reads) => {
     const place = locate(project, open)
@@ -356,6 +456,10 @@ export function goOn(at: Where, id: string, scene?: string) {
   const base: Message = { ...half, text: trimmed(half.text) }
   const asked = chat[index - 1]
   const question = askedOf(asked.text.join('\n'))
+  if (base.draft) {
+    const wanted = { question, about: asked.about, scene: scene ?? story.current }
+    return void answer(at, base, wanted, drafting(at, base.draft, wanted, chat.slice(0, index - 1)), chat[index])
+  }
   void answer(at, base, { question, told: !asked.about && Boolean(goesOnAbout(question, chat.slice(0, index - 1))), about: asked.about, scene: scene ?? story.current }, async (project, reads) => {
     const before = chat.slice(0, index - 1)
     const read = await jobFor(at, project, scene ?? project.current, question, asked.about, before, reads)
@@ -407,4 +511,4 @@ export function settleNote(at: Where, id: string, note: Note) {
 
 /** Whether an answer left something in the story, so asking again would hide what it did. */
 export const leftSomething = (m: Message) =>
-  Boolean(m.pages?.length || m.found?.saved?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined && !d.undone && !m.undone) || m.notes?.some(n => n.settled === 'kept'))
+  Boolean(m.draft?.state === 'kept' || m.pages?.length || m.found?.saved?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined && !d.undone && !m.undone) || m.notes?.some(n => n.settled === 'kept'))

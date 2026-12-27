@@ -3,6 +3,7 @@ import type { EditSession } from '@/edit/types'
 import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
 import { startOf } from '@/memory/window'
+import { refusesToWrite } from './asks'
 import { unlabelled } from './context'
 import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
@@ -57,6 +58,16 @@ const onPages = ({ pages = [] }: Message, edits: Edits) =>
     ]
   })
 
+/** Letters of an older draft that go along. The last one is sent whole. */
+const DRAFTED = 700
+
+/** A draft with what became of it, so that it isn't taken for a part of the book. */
+const drafted = ({ text, draft }: Message, whole: boolean) => {
+  const all = text.join('\n\n').trim()
+  const words = whole || all.length <= DRAFTED * 2 ? all.slice(0, 19_000) : `${all.slice(0, DRAFTED)}\n[…]\n${all.slice(-DRAFTED)}`
+  return `(You wrote this draft for chapter ${draft!.chapter}. ${draft!.state === 'kept' ? 'The author put it in the book.' : 'It isn’t in the book yet.'})\n${words}`
+}
+
 /** Stands in for an answer that never came. Without the question, a “?” sent after it would be about nothing. */
 const UNANSWERED = '(This was never answered.)'
 
@@ -85,13 +96,15 @@ export function apart(chat: Message[]) {
 
 /** What was asked and answered so far, for a follow-up question to build on. */
 export const historyOf = (chat: Message[], edits: Edits = {}, project?: Project): Turn[] => {
+  const newest = present(chat).filter(m => m.draft).pop()
   const turns = present(chat)
     .flatMap((question, i, all) => {
       const reply = all[i + 1]
       if (question.from !== 'you' || reply?.from !== 'ai') return []
       const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = reply.failed ? '' : [...reply.text.map(t => unlabelled(t, project)), ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
+      // An AI that reads that it once refused refuses again.
+      const said = reply.failed || (!reply.draft && refusesToWrite(reply.text.join(' '))) ? '' : reply.draft ? drafted(reply, reply === newest) : [...reply.text.map(t => unlabelled(t, project)), ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
         { role: 'assistant' as const, content: said || UNANSWERED },

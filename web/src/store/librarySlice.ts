@@ -229,11 +229,12 @@ const librarySlice = createSlice({
       to.chapter.scenes.splice(payload.index - shift, 0, scene)
     },
 
-    chapterAdded(state, { payload }: In<{ part: string }>) {
+    chapterAdded(state, { payload }: In<{ part: string; /** The id of its first scene. */ scene?: string }>) {
       const project = state.projects[payload.project]
       const part = project.parts.find(p => p.id === payload.part)
       if (!part) return
       const scene = blankScene('Scene 1')
+      if (payload.scene) scene.id = payload.scene
       keepNumbers(project, () => part.chapters.push({
         id: uid('chapter'),
         title: 'Untitled chapter',

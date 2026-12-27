@@ -9,7 +9,8 @@ a manuscript editor and a story bible that tracks characters, places, lore,
 timeline and plot threads. The co-writer suggests, the continuity check flags
 contradictions, and the author decides what stays.
 
-- **Write:** chapters and scenes in a rich text editor, with co-writer
+- **Write:** chapters and scenes in a rich text editor, drafts of scenes and whole
+  chapters on request in the chat, and co-writer
   actions on selected text
 - **Remember:** story bible, timeline, plot threads and author's voice, found again
   when they matter by [Story Memory](docs/story-memory.md)

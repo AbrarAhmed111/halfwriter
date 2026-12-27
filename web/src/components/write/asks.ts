@@ -1,5 +1,6 @@
-import { locate, scenesOf, toPlain } from '@/utils/text'
-import type { Message, Project } from '@/utils/types'
+import { aimOf, numberIn } from '@/memory/ask'
+import { chaptersOf, locate, scenesOf, toPlain, uid } from '@/utils/text'
+import type { Draft, Message, Project } from '@/utils/types'
 
 /** A change to the pages, as the co-writer asked for it. Nothing in it can be trusted to be there. */
 type Ask = Record<string, unknown>
@@ -46,7 +47,7 @@ const REST = new RegExp(
 export function goesOnAbout(q: string, before: Message[]): string | undefined {
   const [asked, answer] = before.slice(-2)
   if (asked?.from !== 'you' || answer?.from !== 'ai' || asked.about || answer.failed) return
-  if (answer.pages?.length || answer.done?.length) return
+  if (answer.pages?.length || answer.done?.length || answer.draft) return
   const words = flat(q).replace(/^(?:(?:and|but|also|now|ok|okay|yes|please|pls|can you|could you|i want|i need)[,\s]+)+/i, '').replace(/(?:[\s,]+(?:please|pls|too|also))*[\s.!?]*$/i, '')
   if (!REST.test(words)) return
   const question = flat(asked.text.join(' '))
@@ -92,6 +93,73 @@ const isSaving = (sentence: string) => SAVES.some(r => r.test(sentence))
 export const asksToSave = (q: string) => sentencesOf(q).some(isSaving)
 /** Whether the message with that request also tells something itself. Otherwise it is about what was said before. */
 export const tellsMore = (q: string) => sentencesOf(q).filter(s => !isSaving(s)).join(' ').split(' ').length > 4
+
+/** Said before what is wanted, most of all after a misunderstanding. */
+const AGAIN = String.raw`(?:(?:no|i (?:meant|mean|said|asked(?: you)?|want(?: you)?|need(?: you)?|told you)|(?:at ?least|atleast)|to|that you|you (?:should|must|have to|need to)|try to|help me(?: to)?|start(?: to)?|just)[,\s]+)*`
+const PART = String.raw`(?:chapters?|scenes?|story|book|lines?|paragraphs?|prose|passage|draft|text)`
+/** About the story, not a part of it. */
+const NOT_PROSE = /\b(?:summar\w*|synops[ie]s|outlines?|lists?|ideas?|bullet\w*|points|descriptions?|details|names?|titles?|feedback|opinion|review|critique|notes?|bible|memory|explanation|analysis|blurb|timeline|questions?|suggestions?|advice|tips|info(?:rmation)?|recap|table|report|email|query|profile|backstory)\b/i
+const WRITES = [
+  `(?:write|draft|compose|generate|create)\\b(?! (?:down|to my|about how)).{0,80}\\b${PART}\\b`,
+  // “Can you write it?”, about what was just told.
+  '(?:write|draft) (?:it|this|that|them|more|everything|all of (?:it|this|that)|the rest|what (?:happens|comes) next|what i (?:said|told you))(?: (?:in|into|for|as|all|out|now|please|pls|then|fully|completely|properly)\\b.{0,60})?$',
+  `(?:continue|finish|complete|carry on with|go on with|extend)\\s+(?:(?:writing|with)\\s+)?(?:the |this |my |our |rest of |that )*(?:next |current |whole |open )*(?:${PART})(?:\\s+(?:\\d+|three|two|one|four|five|six|seven|eight|nine|ten))?\\b`,
+  `(?:give|provide|show|send|make|tell|get)\\s+(?:me\\s+|us\\s+)?(?:with\\s+)?(?:the |a |my )*(?:rest|next|remaining|full|whole|entire|complete|continuation|prose)\\b.{0,30}\\b(?:chapters?|scenes?|lines?|paragraphs?|prose)\\b`,
+].map(s => new RegExp(`^${MANNERS}${AGAIN}${MANNERS}${s}`, 'i'))
+/** After a draft, these few words want the next part of it. */
+const GOES_ON = new RegExp(`^${MANNERS}(?:continue|go on|keep (?:going|writing)|carry on|(?:write |some )?more|next|the rest|and then|what(?:['’]s| is| happens| comes) next)(?:[,\\s]+(?:please|pls|now|it|writing))*[\\s.?!]*$`, 'i')
+
+/**
+ * Whether the author plainly asks for new text for the book. It is then written right away. Anything less plain goes
+ * to the co-writer, who can still have it written.
+ */
+export function asksToWrite(q: string, before: Message[] = []) {
+  const last = before[before.length - 1]
+  if (last?.from === 'ai' && last.draft && GOES_ON.test(flat(q))) return true
+  if (onlyAsks(q) || asksToSave(q)) return false
+  // What is to happen in it often follows, and may be about anything.
+  return sentencesOf(q.split(':')[0]).some(s => !NOT_PROSE.test(s) && WRITES.some(r => r.test(s)))
+}
+
+/** An answer that turns the author down, though anything they ask for can be written. */
+export const refusesToWrite = (text: string) =>
+  text.length < 700 &&
+  /\b(?:can(?:no|['’])t|can not|won['’]t|will not|unable to|not able to|not allowed to|don['’]t)\s+(?:\w+\s+){0,2}(?:write|provide|generate|produce|draft|compose|create|give)\b[^.!?\n]{0,60}\b(?:prose|chapters?|scenes?|passages?|text|lines|story|book|manuscript)\b/i.test(text)
+
+/** What an answer wants written, from its line. Nothing in it can be trusted to be there. */
+export function wantsWritten(raw: string): { chapter?: number; wish: string } | undefined {
+  for (const [, line] of raw.matchAll(/^[ \t]*@@[ \t]*(\{.*)$/gm)) {
+    if (!/"do"\s*:\s*"write"/.test(line)) continue
+    try {
+      const { chapter, wish } = JSON.parse(line.slice(0, line.lastIndexOf('}') + 1)) as Ask
+      const n = Number(chapter)
+      return { ...(Number.isInteger(n) && n > 0 && { chapter: n }), wish: typeof wish === 'string' ? flat(wish).slice(0, 1_900) : '' }
+    } catch {
+      return { wish: '' }
+    }
+  }
+}
+
+/** Where new text goes: the chapter the author names, or else the one they have open. */
+export function draftFor(project: Project, { q, open, quote, chapter, before = [] }: {
+  q: string; open: string; quote?: string; chapter?: number; before?: Message[]
+}): Draft | undefined {
+  const chapters = chaptersOf(project)
+  const at = locate(project, (quote && sceneOf(project, quote, open)) || open) ?? locate(project, project.current)
+  const here = at?.chapterNo ?? chapters.length
+  const last = before[before.length - 1]
+  // Going on with a draft stays with that draft, wherever the author has gone since.
+  if (last?.draft && !/\bchapters?\b/i.test(q) && !chapter && (locate(project, last.draft.scene) || last.draft.fresh))
+    return { scene: last.draft.scene, chapter: last.draft.chapter, ...(last.draft.fresh && { fresh: true }), state: 'open' }
+  const said = numberIn(q)
+  const beyond = (said && said > chapters.length) || (/\bnext chapter\b/i.test(q) && here >= chapters.length)
+  const n = beyond ? chapters.length + 1 : said ?? aimOf(project, q, here).chapters[0] ?? chapter ?? here
+  if (n > chapters.length || !chapters.length) return { scene: uid('scene'), chapter: chapters.length + 1, fresh: true, state: 'open' }
+  const { scenes } = chapters[n - 1]
+  if (n === here && at && (quote || !toPlain(at.scene.html) || !/\bchapters?\b/i.test(q))) return { scene: at.scene.id, chapter: n, state: 'open' }
+  const written = [...scenes].reverse().find(s => toPlain(s.html))
+  return { scene: (written ?? scenes[0]).id, chapter: n, state: 'open' }
+}
 
 /** The last answer that changed something, or suggested to. */
 export const lastChanged = (chat: Message[]) =>

@@ -28,6 +28,12 @@ export interface Subject {
 const NUMBERS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
 const numberOf = (text: string) => Number(text) || NUMBERS.indexOf(text.toLowerCase()) + 1
 
+/** The first chapter a text calls by its number, whether the book has that many or not. */
+export function numberIn(text: string) {
+  const found = text.match(new RegExp(`\\bchapters?\\s+(\\d{1,3}|${[...NUMBERS].reverse().join('|')})\\b`, 'i'))
+  return found ? numberOf(found[1]) : undefined
+}
+
 const SORTS: [RegExp, ChunkKind[]][] = [
   [/\b(why|motiv\w*|wants?|reasons?|feels?|feelings?|believes?)\b/i, ['person', 'bond', 'plan', 'secret']],
   [/\b(relationship|between|each other|together|friends?|love|trust|hate|married|history with|first (?:meet|met))\b/i, ['bond', 'person', 'event']],

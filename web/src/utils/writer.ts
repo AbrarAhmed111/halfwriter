@@ -11,7 +11,8 @@ import { wait, type ActionId } from './cowriter'
 const server = process.env.NEXT_PUBLIC_BASE_URL
 
 export type Job =
-  | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[]; /** Changes to the pages can be shown. */ pages?: boolean; /** What the author tells can be offered to be saved. */ tells?: boolean }
+  | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[]; /** Changes to the pages can be shown. */ pages?: boolean; /** What the author tells can be offered to be saved. */ tells?: boolean; /** New text for the book can be written on request. */ writes?: boolean }
+  | { task: 'draft'; text: string; idea?: string; /** What it has written so far. */ context: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
   | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'told' | 'conflicts' | 'verify' | 'notice' | 'review' | 'scene'; context: string }
@@ -208,7 +209,7 @@ export async function compose(
     throw new WriterError(problems.local)
   const job = typeof asked === 'function' ? await asked() : asked
   if (signal.aborted) return null
-  const thinking = job.task !== 'lines' && job.task !== 'rewrite' && job.task !== 'edit'
+  const thinking = job.task !== 'lines' && job.task !== 'draft' && job.task !== 'rewrite' && job.task !== 'edit'
   // The AI that writes is at the top of the list in Settings.
   const whole = routeFor(mine, thinking ? models.analysis : models.writing, localOnly, Date.now(), [
     models.writing,

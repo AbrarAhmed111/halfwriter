@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/tip'
 import { notifyOops } from '@/components/ui/toast'
 import { unlabelled } from '@/components/write/context'
 import { chapters, present } from '@/components/write/history'
-import { ask, canUndo, goOn, leftSomething, onPage, settleChange, settleNote, takeBack, type Where } from '@/memory/converse'
+import { ask, canUndo, goOn, keepDraft, leftSomething, onPage, settleChange, settleNote, takeBack, type Where } from '@/memory/converse'
 import { readingLine } from '@/memory/reading'
 import { liveKey } from '@/store/memorySlice'
 import { useStore } from '@/store/hooks'
@@ -25,6 +25,7 @@ import { Thinking } from './thinking'
 
 const PageChange = dynamic(() => import('@/components/write/page-change').then(m => m.PageChange))
 const Diff = dynamic(() => import('@/components/write/diff').then(m => m.Diff))
+const DraftCard = dynamic(() => import('./draft-card').then(m => m.DraftCard))
 const FoundCard = dynamic(() => import('./found').then(m => m.FoundCard))
 const save = () => onPage.save()
 
@@ -65,6 +66,7 @@ export function Conversation({ project, at, messages, busy, stage, scene }: {
   now.current = { at, scene }
   const act = useMemo(() => ({
     again: (question: string, id: string) => ask(now.current.at, question, { again: id, scene: now.current.scene }),
+    keep: (id: string) => void keepDraft(now.current.at, id).catch(() => notifyOops('That didn’t load. Check your connection and try again.')),
     goOn: (id: string) => goOn(now.current.at, id, now.current.scene),
     takeBack: (id: string) => takeBack(now.current.at, id),
     settle: (id: string, index: number, yes: boolean) => void settleChange(now.current.at, id, index, yes),
@@ -113,6 +115,7 @@ export function Conversation({ project, at, messages, busy, stage, scene }: {
 interface Acts {
   again: (question: string, id: string) => void
   goOn: (id: string) => void
+  keep: (id: string) => void
   takeBack: (id: string) => void
   settle: (id: string, index: number, yes: boolean) => void
   note: (id: string, note: Note) => void
@@ -229,14 +232,14 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
           <span className="min-w-0 break-words">{text.join(' ')}</span>
         </p>
       ) : (
-        text.length > 0 && <Prose text={clean} writing={busy && !stage} cast={project.entities} />
+        text.length > 0 && (m.draft ? <DraftCard project={project} message={m} busy={busy} onKeep={() => act.keep(m.id)} /> : <Prose text={clean} writing={busy && !stage} cast={project.entities} />)
       )}
       {/* Without words and without a stage, all that came so far are changes. */}
       {busy && (stage || !text.length) && <Thinking stage={stage || 'Working on the change'} bare={text.length > 0} />}
       {!busy && empty && <p className="text-md text-ink-3">{m.cut === 'lost' ? cuts.lost : 'Stopped before it could answer.'}</p>}
       {!busy && !empty && m.cut && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="text-sm text-ink-3">{cuts[m.cut]}</p>
+          <p className="text-sm text-ink-3">{m.draft && m.cut === 'length' ? 'There is more to write.' : cuts[m.cut]}</p>
           {last && (
             <Button size="sm" onClick={() => act.goOn(m.id)}>
               Continue
@@ -277,7 +280,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
               <RotateCcw />
             </IconButton>
           )}
-          {text.length > 0 && (
+          {text.length > 0 && !m.draft && (
             <IconButton
               label={copied ? 'Copied' : 'Copy'}
               onClick={() => {

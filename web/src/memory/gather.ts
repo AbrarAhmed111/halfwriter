@@ -11,7 +11,7 @@ import { findWords, overlap, ready } from './search'
 
 export type JobId =
   | 'polish' | 'rewrite' | 'expand' | 'shorten' | 'describe' | 'tension' | 'emotion' | 'show' | 'dialogue'
-  | 'lines' | 'chat' | 'plan' | 'check'
+  | 'lines' | 'draft' | 'chat' | 'plan' | 'check'
 
 export interface Need {
   job: JobId
@@ -112,6 +112,7 @@ const depths: Record<JobId, Depth> = {
   emotion: { ...edit, cast: 'full', found: 4 },
   dialogue: { ...edit, cast: 'full', found: 6, before: 3 },
   lines: { around: 2000, cast: 'full', future: 'warn', found: 5, before: 'all', kinds: [...PROSE, 'question'] },
+  draft: { around: 5000, cast: 'full', future: 'warn', found: 8, before: 'all', kinds: [...PROSE, 'question'] },
   // Both get what the question is about in full. See `subject` below.
   chat: { around: 0, cast: 'full', future: 'open', found: 14, books: 6, before: 'all', kinds: [...ALL, 'talk'] },
   plan: { around: 0, cast: 'short', future: 'open', found: 22, books: 8, before: 'all', kinds: [...ALL, 'talk'] },
@@ -374,6 +375,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
 
   // Who this is about: the people in the passage, then the ones in the scene. A question names its own.
   const talking = need.job === 'chat' || need.job === 'plan'
+  const drafting = need.job === 'draft'
   const asked = talking || need.job === 'lines'
   // Only an author's own words point at chapters. “The silver ring” in a scene is a ring, not the chapter named after it.
   const aim = { ...aimOf(project, need.text, chapter), ...(!asked && { chapters: [], kinds: [] }) }
@@ -382,12 +384,19 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   const about = talking ? subjectOf(question, need.ask === undefined ? aim : aimOf(project, question, chapter)) : nothing
   const pages: Page[] = []
   const scene = at && need.job !== 'plan' ? [...at.scene.who, ...namedIn(project.entities, need.page?.before ?? plain)] : []
-  const near = new Set(passage ? namedIn(project.entities, need.page ? lastWords(passage, 300) : passage) : aim.who)
+  /* What the author has planned for the chapter that is being written. It is there to be told, not kept back. */
+  const beats = drafting && !off.includes('plan')
+    ? remember(project).chunks.filter(c => c.chapter === chapter && c.status !== 'proposed' && c.status !== 'rejected' && !isHidden(c, chapter) &&
+        (c.kind === 'plan' || c.kind === 'secret' || c.kind === 'event'))
+    : []
+  const near = new Set(drafting
+    ? [...beats.flatMap(b => b.who), ...aim.who, ...namedIn(project.entities, lastWords(passage, 600))]
+    : passage ? namedIn(project.entities, need.page ? lastWords(passage, 300) : passage) : aim.who)
   const people = [...near].length ? [...near] : [...new Set(scene)]
   const present = [...new Set([...near, ...scene])]
 
   const base = new Map(
-    at ? contextFor(project, need.scene, 2000, need.page?.before).map(p => [p.id, p]) : [],
+    at ? contextFor(project, need.scene, drafting ? depth.around : 2000, need.page?.before).map(p => [p.id, p]) : [],
   )
   const from = (id: string, more: Omit<Piece, 'id' | 'name' | 'text'>, text = base.get(id)?.text) =>
     text && add({ id, name: base.get(id)?.name ?? id, text, ...more })
@@ -488,13 +497,26 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   if (depth.future === 'warn') {
     const close = new Set(findWords(later, `${passage} ${need.text}`, 6).map(f => f.chunk.id))
     // One about nobody here can't slip out, so it isn't mentioned. One about nobody at all might.
-    const matters = later.filter(c =>
+    const matters = later.filter(c => !beats.includes(c)).filter(c =>
       (isHidden(c, chapter) || isAhead(c, chapter) || c.chapter === chapter) &&
       (c.chapter === chapter || close.has(c.id) || c.who.some(w => present.includes(w)) || (!c.who.length && c.kind === 'secret')))
     const lines = (kind: ChunkKind, id: string) =>
       off.includes(id) ? '' : list(matters.filter(c => c.kind === kind).sort((a, b) => ordered(b) - ordered(a)).map(c => warning(project, c, chapter, present)))
     add({ id: 'intents', name: 'Secrets to keep', tier: 'scene', score: 1, must: true, text: lines('secret', 'intents') }, 'So nothing slips out early')
     add({ id: 'plan', name: 'Still to come', tier: 'scene', score: 1, must: true, text: lines('plan', 'plan') }, 'So this fits what happens later')
+    beats.forEach(c => told.add(c.id))
+    if (drafting) {
+      // An event says who and what by its title, and the rest in its text.
+      const line = (c: Chunk) => [c.title, c.body.replace(/\n/g, '. ')].filter(Boolean).join(': ')
+      const goal = !plain.trim() && at?.chapter.summary
+      add({ id: 'beats', name: 'What happens in this chapter', tier: 'scene', score: 1, must: true, text: list([goal, ...beats.map(line)]) }, 'You planned it for this chapter')
+      // A chapter begins where the one before it stopped, and a summary doesn't say how that sounded.
+      const earlier = at?.sceneNo === 1 ? chapters[chapter - 2] : undefined
+      add({ id: 'last', name: 'How the chapter before this one ends', tier: 'scene', score: 0.95, text: earlier ? lastWords(earlier.scenes.map(s => toPlain(s.html)).filter(Boolean).join('\n\n'), 700) : '' }, 'This goes on from there')
+      const next = chapters[chapter]
+      const opening = next && (next.summary || firstWords(next.scenes.map(s => toPlain(s.html)).join('\n\n').trim(), 200))
+      add({ id: 'next', name: 'The chapter after this one, already written. Lead up to it, and tell none of it', tier: 'scene', score: 0.93, text: opening ?? '' }, 'So this fits what comes after')
+    }
   } else if (need.job === 'plan' || about.ending || about.book) {
     // Planning starts from the plan itself, all of it, shortened when the story is long.
     const line = (c: Chunk) => `[${c.source}] ${warning(project, c, chapter, [])}`
@@ -627,7 +649,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   /* What has to be looked up. */
   if (depth.found && !off.includes(PASSAGES)) {
     const short = !editing && remember(project).chunks.reduce((n, c) => n + (c.kind === 'prose' ? countWords(c.body) : 0), 0) <= 3_000
-    const text = need.job === 'lines' ? `${need.text} ${lastWords(passage, 200)}` : need.text
+    const text = need.job === 'lines' || drafting ? `${need.text} ${lastWords(passage, 200)}` : need.text
     const looked = { ...need, text }
     const hits = search ? await quick(search({ text, people, kinds: depth.kinds, near: chapter }), []) : []
     const sent = new Set(pieces.map(p => p.id))

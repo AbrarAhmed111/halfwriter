@@ -373,7 +373,7 @@ rate limits on the AI server.
 | Reading the whole open scene, when it fits | Saved side chat with statuses | Accept or reject each change | Dictation and reading aloud |
 | Cut-off notice, copy, ask again | Stronger check after edits | Second AI reading | Scene board |
 | Clear message for text that is too long | Better plot-hole finding | Chapter splitting and resuming | Several characters talking together |
-| Selecting text and asking about it | Repetition and pacing | `story_versions` | More ways to generate prose |
+| Selecting text and asking about it | Repetition and pacing | `story_versions` | |
 | | Story bible suggestions | Knowledge by chapter | |
 
 ## How to know an edit is safe

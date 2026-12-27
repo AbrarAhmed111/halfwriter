@@ -452,6 +452,8 @@ export interface Message {
   undone?: boolean
   /** Changes to the pages it is suggesting, each as an edit the author decides about. */
   pages?: PageChange[]
+  /** The answer is new text for the book, and this is where it would go. */
+  draft?: Draft
   /** The answer whose changes it shows again. */
   recalls?: string
   /** The answer isn't whole: it ran out of room, the connection was lost, or the author stopped it. */
@@ -472,6 +474,17 @@ export interface Basis {
   quote?: string
   /** An AI worked it out, and nobody confirmed it. */
   unsure?: boolean
+}
+
+/** Where new text for the book belongs. The words are those of the message. */
+export interface Draft {
+  scene: string
+  chapter: number
+  /** The chapter isn't in the book yet, and comes with the text. */
+  fresh?: boolean
+  state: 'open' | 'kept'
+  /** Something to look at before using it. */
+  warning?: string
 }
 
 export interface PageChange {

@@ -12,6 +12,7 @@ const jobs: Record<string, string> = {
   chat: 'Answered a question',
   plan: 'Planned with you',
   lines: 'Wrote the next lines',
+  draft: 'Wrote a draft',
   check: 'Checked a passage',
   conflicts: 'Checked your story',
   review: 'Read your book as an editor',

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator, model_validat
 
 from src.app.gateway import EMBEDDERS, MAX_KEYS_PER_PROVIDER, PROVIDERS
 
-Task = Literal["chat", "lines", "rewrite", "read", "plan", "check", "summary", "bible", "match", "veil", "sift", "compare", "told", "conflicts",
+Task = Literal["chat", "lines", "draft", "rewrite", "read", "plan", "check", "summary", "bible", "match", "veil", "sift", "compare", "told", "conflicts",
                "edit", "verify", "notice", "meet", "review", "scene"]
 Mode = Literal["proofread", "copy", "line", "deep", "develop"]
 Action = Literal["polish", "rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
@@ -115,16 +115,17 @@ class WriterRequest(BaseModel):
     """A piece of work for the co-writer."""
     task: Task
     ais: List[WriterAi] = Field(..., min_length=1, max_length=len(PROVIDERS), description="In the order to try them")
-    context: str = Field("", max_length=400_000, description="The text to work on, for `read`, `bible`, `match`, `veil`, `sift`, `compare`, `told`, `conflicts`, `verify`, `notice`, `review` and `scene`; for `edit`, the text right before the passage; for `meet`, who the character is and how it stands with them")
+    context: str = Field("", max_length=400_000, description="The text to work on, for `read`, `bible`, `match`, `veil`, `sift`, `compare`, `told`, `conflicts`, `verify`, `notice`, `review` and `scene`; for `edit`, the text right before the passage; for `draft`, what it has written so far; for `meet`, who the character is and how it stands with them")
     pieces: List[Piece] = Field(
         default_factory=list, max_length=300, description="What the writer agreed to share of what the story remembers")
     whole: int = Field(0, ge=0, description="Letters in the whole story and its notes, to say how much was left out")
     text: str = Field("", max_length=60_000, description="The question, or the passage to rewrite")
     action: Action = "rewrite"
     mode: Mode = Field("proofread", description="How far an `edit` may go")
-    idea: str = Field("", max_length=2_000, description="Where the next lines should go, or what the author asks of an edit")
+    idea: str = Field("", max_length=2_000, description="Where the next lines should go, or what the author asks of an edit or a draft")
     asked: bool = Field(False, description="The author wants an `edit` to change the story itself, the way `idea` says")
     pages: bool = Field(False, description="The browser can show changes to the pages that a `chat` asks for")
     tells: bool = Field(False, description="The browser can ask the author whether to save what they told in a `chat` or `plan`")
+    writes: bool = Field(False, description="The browser can have new text written that a `chat` or `plan` asks for")
     avoid: List[str] = Field(default_factory=list, max_length=10, description="Suggestions already turned down")
     history: List[Turn] = Field(default_factory=list, max_length=60)

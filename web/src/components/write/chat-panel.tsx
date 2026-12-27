@@ -137,8 +137,8 @@ export function ChatPanel({
           {!messages.length && (
             <p className="mb-5 text-md text-ink-2">
               {projectWords(project)
-                ? 'Ask me anything about your story, or tell me what to change, in a scene or in your notes. You see every change to a scene before it counts.'
-                : 'Write a few lines first. Then you can ask me anything about your story.'}
+                ? 'Ask me anything about your story, tell me what to change, or have me write the next lines or a whole chapter. You see everything before it counts.'
+                : 'Tell me what should happen and I’ll write it, or write a few lines yourself first.'}
             </p>
           )}
           <Conversation project={project} at={at} messages={messages} busy={busy} stage={stage} scene={scene} />
@@ -171,7 +171,7 @@ export function ChatPanel({
             onStop={() => stop(at)}
             busy={busy}
             label="Your question"
-            placeholder={quoted ? 'What about it?' : 'Ask, or tell me what to change'}
+            placeholder={quoted ? 'What about it?' : 'Ask, or tell me what to write'}
             quoted={quoted}
             onUnquote={() => app(desk.quotedSet(''))}
             box={box}

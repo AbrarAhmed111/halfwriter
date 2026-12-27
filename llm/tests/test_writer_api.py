@@ -246,6 +246,25 @@ def test_planning_says_what_to_do_with_a_no():
     assert [m["content"] for m in messages] == ["How should it end?", "She dies.", "naa"]
 
 
+def test_a_draft_writes_all_that_was_asked_for_and_goes_on_where_it_stopped():
+    beats = {"id": "beats", "name": "What happens in this chapter", "text": "Velkorath traps the soldiers.", "tier": "scene", "must": True}
+    talk = [{"role": "user", "content": "The captain dies."}, {"role": "assistant", "content": "Noted."}]
+    whole, messages, room = prompt(task="draft", text="Write chapter 3", pieces=[beats], history=talk)
+    assert "Velkorath traps the soldiers." in whole and "never refuse" in whole
+    assert "not their ghostwriter" not in whole and "one to three sentences" not in whole
+    assert "The captain dies." in messages[0]["content"] and "<draft>" not in messages[-1]["content"]
+    assert room >= 8000
+    _, messages, _ = prompt(task="draft", text="Write chapter 3", context="Jamaica ran.", history=talk)
+    assert "<draft>\nJamaica ran.\n</draft>" in messages[-1]["content"]
+
+
+@pytest.mark.parametrize("task", ["chat", "plan"])
+def test_the_chat_never_turns_down_writing_when_the_page_can_have_it_written(task):
+    can, cannot = (prompt(task=task, text="Write chapter 3", writes=w)[0] for w in (True, False))
+    assert '"do":"write"' in can and "not their ghostwriter" not in can
+    assert '"do":"write"' not in cannot and "not their ghostwriter" in cannot
+
+
 def test_the_plan_stays_out_of_the_prose_but_not_out_of_the_chat():
     for task in ("lines", "rewrite"):
         system = prompt(task=task, text="It was cold.", context="## Your plan\nJohn dies.")[0]
