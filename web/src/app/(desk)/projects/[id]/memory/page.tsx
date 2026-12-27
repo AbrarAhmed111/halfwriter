@@ -8,13 +8,14 @@ import { Block } from '@/components/story/parts'
 import { whereIs } from '@/components/story/refs'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
-import { Progress } from '@/components/ui/bits'
+import { Progress, Switch } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { notifyDone, notifyOops } from '@/components/ui/toast'
 import { remember, rememberTalk, type Chunk, type ChunkKind } from '@/memory/chunks'
 import { findWords, ready } from '@/memory/search'
 import { summarise, wantSummary } from '@/memory/summaries'
-import { usePrefs, useProject, useStore } from '@/store/hooks'
+import { useApp, usePrefs, useProject, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import type { Run } from '@/store/memorySlice'
 import { cn, num } from '@/utils/text'
 import type { Project, Talk } from '@/utils/types'
@@ -153,6 +154,7 @@ function Found({ chunk: c }: { chunk: Chunk }) {
 /** Whether far chapters have their summaries, and whether the story can be searched by meaning. */
 function Upkeep({ count }: { count: number }) {
   const project = useProject()!
+  const app = useApp()
   const prefs = usePrefs()
   const owner = useStore(s => s.memory.owner)
   const indexing = useStore(s => s.memory.indexing[project.id])
@@ -191,6 +193,12 @@ function Upkeep({ count }: { count: number }) {
             </Button>
           )}
         </div>
+        <Switch
+          label="Keep them up to date by itself"
+          hint="Your AI reads a chapter again some time after you change it, which uses your tokens. A summary you wrote yourself is never replaced."
+          on={project.summaries === 'auto'}
+          onChange={on => app(library.projectEdited({ project: project.id, change: { summaries: on ? 'auto' : 'off' } }))}
+        />
         <div>
           <p className="font-semibold">Finding things said in other words</p>
           {!owner || !prefs.meaning ? (
