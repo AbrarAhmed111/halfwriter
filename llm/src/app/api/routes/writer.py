@@ -156,7 +156,7 @@ async def events(request: WriterRequest, writer: Optional[str]) -> AsyncIterator
         return Ask(prompt.system, prompt.messages, prompt.max_tokens, prompt.effort)
 
     # An editor who thinks before the first word would be taken for one that is gone, and rested for nothing.
-    patience = SLOW if request.task in ("edit", "verify", "conflicts") else 0
+    patience = SLOW if request.task in ("edit", "verify", "conflicts", "review") else 0
     gateway = LLMGateway(deployments, timeout=max(patience, get_settings().GATEWAY_TIMEOUT_SECONDS))
     try:
         async with aclosing(gateway.stream(ask_for=ask_for)) as stream:

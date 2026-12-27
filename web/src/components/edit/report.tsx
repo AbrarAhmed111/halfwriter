@@ -2,7 +2,7 @@
 
 import { CircleHelp } from 'lucide-react'
 import type { EditSession, Note } from '@/edit/types'
-import { KindTag } from './change-card'
+import { KindTag } from '@/components/ui/kind-tag'
 
 const areas: Record<string, string> = {
   strength: 'Strength', language: 'Language', wording: 'Wording', repetition: 'Repetition', dialogue: 'Dialogue',

@@ -3,6 +3,7 @@ import { emptyProject } from '@/data'
 import type { Made } from '@/utils/ais'
 import { wayTo } from './series'
 import { countWords, toPlain, uid } from '@/utils/text'
+import { blankReview, type Review } from '@/review/types'
 import { learn, settle, type Find } from '@/utils/learn'
 import type {
   Chapter,
@@ -326,6 +327,10 @@ const librarySlice = createSlice({
     storyChecked(state, { payload }: In<{ checked: Checked }>) {
       const project = state.projects[payload.project]
       if (project) project.checked = payload.checked
+    },
+    reviewSet(state, { payload }: In<{ change: Partial<Review> }>) {
+      const project = state.projects[payload.project]
+      if (project) project.review = { ...(project.review ?? blankReview), ...payload.change }
     },
     issueSet(state, { payload }: In<{ id: string; status: IssueStatus }>) {
       const issue = state.projects[payload.project].issues.find(i => i.id === payload.id)

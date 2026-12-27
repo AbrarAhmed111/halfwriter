@@ -1,3 +1,4 @@
+import type { Review } from '@/review/types'
 import type { Made } from './ais'
 
 export type SceneStatus = 'outline' | 'drafting' | 'done'
@@ -168,6 +169,12 @@ export interface Checked {
 
 export type ThreadStatus = 'active' | 'unresolved' | 'dormant' | 'resolved'
 
+/** A place in the story, and the words there that matter. */
+export interface Spot {
+  scene: string
+  quote?: string
+}
+
 export interface Thread {
   id: string
   name: string
@@ -176,6 +183,10 @@ export interface Thread {
   beats: { chapter: number; text: string }[]
   payoff?: number
   note: string
+  /** Where a clue is laid, comes up again, and is paid off. */
+  planted?: Spot
+  touched?: Spot[]
+  paid?: Spot
   /** The AI that noticed it, when one did. */
   ai?: Made
 }
@@ -293,6 +304,8 @@ export interface Project {
   issues: Issue[]
   /** The last time an AI read the whole story for conflicts. */
   checked?: Checked
+  /** What reading the whole book brought up. See review/types.ts. */
+  review?: Review
   threads: Thread[]
   events: StoryEvent[]
   snapshots: Snapshot[]

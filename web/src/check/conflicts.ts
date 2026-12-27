@@ -23,8 +23,8 @@ export interface Turn {
 
 const KINDS: IssueKind[] = ['World rule', 'Character', 'Knowledge', 'Location', 'Timeline', 'Object']
 
-/** The story in reading order, cut between paragraphs into parts an AI can hold. */
-export function turnsOf(project: Project, { story }: Size): Turn[] {
+/** The story in reading order, cut between paragraphs into parts an AI can hold. `only` leaves other scenes out. */
+export function turnsOf(project: Project, { story }: Pick<Size, 'story'>, only?: Set<string>): Turn[] {
   const turns: Turn[] = []
   let turn: Turn = { text: '', scenes: new Map() }
   let n = 0
@@ -33,6 +33,7 @@ export function turnsOf(project: Project, { story }: Size): Turn[] {
     let titled = false
     for (const scene of chapter.scenes) {
       const name = `S${++n}`
+      if (only && !only.has(scene.id)) continue
       let open = false
       for (const paragraph of toParagraphs(scene.html)) {
         if (turn.text && turn.text.length + paragraph.length > story) {
@@ -53,25 +54,31 @@ export function turnsOf(project: Project, { story }: Size): Turn[] {
 
 const words = (text: string) => new Set(text.toLowerCase().match(/\p{L}{4,}/gu) ?? [])
 
+/** What other parts said, as far as there is room. `mark` adds a word to a line, and `first` lets some go first. */
+export function knownLines<T extends Known>(
+  project: Project, turn: Turn, known: T[], room: number, mark = (_: T) => '', first = (_: T) => false,
+) {
+  const here = words(turn.text)
+  const lines = known.map((k, i) => ({
+    line: `K${i + 1}. Chapter ${locate(project, k.scene)?.chapterNo ?? '?'}: ${mark(k)}${k.text} ("${k.quote}")`,
+    // What shares the most words with this part comes first when there isn't room for all.
+    near: [...words(k.text)].filter(w => here.has(w)).length + (first(k) ? 1_000 : 0),
+  }))
+  let left = room
+  const kept = new Set([...lines].sort((a, b) => b.near - a.near).filter(l => (left -= l.line.length) >= 0))
+  return lines.filter(l => kept.has(l)).map(l => l.line)
+}
+
 /** What one request says. `last` means nothing follows, so there is nothing to keep for later. */
 export function contextOf(project: Project, turn: Turn, known: Known[], last: boolean, size: Size) {
   const nameOf = new Map([...turn.scenes].map(([name, id]) => [id, name]))
-  const here = words(turn.text)
-  const lines = known.map((k, i) => ({
-    line: `K${i + 1}. Chapter ${locate(project, k.scene)?.chapterNo ?? '?'}: ${k.text} ("${k.quote}")`,
-    // What shares the most words with this part comes first when there isn't room for all.
-    near: [...words(k.text)].filter(w => here.has(w)).length,
-  }))
-  let left = size.known
-  const kept = new Set(
-    [...lines].sort((a, b) => b.near - a.near).filter(l => (left -= l.line.length) >= 0),
-  )
+  const lines = knownLines(project, turn, known, size.known)
   const settled = project.issues
     .filter(i => i.status !== 'fixed' && [i.earlier, i.now].some(x => nameOf.has(x.scene)))
     .slice(-size.settled)
     .map(i => `- "${i.earlier.mark}" and "${i.now.mark}"`)
   return [
-    kept.size && `<known>\n${lines.filter(l => kept.has(l)).map(l => l.line).join('\n')}\n</known>`,
+    lines.length && `<known>\n${lines.join('\n')}\n</known>`,
     settled.length && `<settled>\n${settled.join('\n')}\n</settled>`,
     `<story>\n${turn.text.trim()}\n</story>`,
     last ? 'This is the last part.' : `More of the story follows. Add up to ${size.facts} facts for it.`,
@@ -105,8 +112,18 @@ export function excerptOf(project: Project, scene: string, quote: string): Excer
   return null
 }
 
-const line = (value: unknown, max = 600) =>
+export const line = (value: unknown, max = 600) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+
+/** The objects an answer holds, one to a line. Lines that aren't one are passed over. */
+export const objectsIn = (text: string) =>
+  text.split('\n').flatMap((l): Record<string, unknown>[] => {
+    try {
+      return [JSON.parse(l.slice(l.indexOf('{'), l.lastIndexOf('}') + 1))]
+    } catch {
+      return []
+    }
+  })
 
 export interface Answer {
   issues: Issue[]
@@ -127,13 +144,7 @@ export function readAnswer(text: string, project: Project, turn: Turn, known: Kn
     if (!scene) return null
     return excerptOf(project, scene, line(q)) ?? (from ? excerptOf(project, scene, from.quote) : null)
   }
-  for (const l of text.split('\n')) {
-    let found: Record<string, unknown>
-    try {
-      found = JSON.parse(l.slice(l.indexOf('{'), l.lastIndexOf('}') + 1))
-    } catch {
-      continue
-    }
+  for (const found of objectsIn(text)) {
     if (found.none === true) answer.clear = true
     else if (found.fact) {
       const scene = turn.scenes.get(line(found.s))
@@ -157,7 +168,8 @@ export function readAnswer(text: string, project: Project, turn: Turn, known: Kn
   return answer
 }
 
-const touch = (a: Excerpt, b: Excerpt) =>
+/** Whether two passages share the same words of the same scene. */
+export const touch = (a: Excerpt, b: Excerpt) =>
   a.scene === b.scene && (a.mark.includes(b.mark) || b.mark.includes(a.mark))
 
 /** Whether two conflicts are about the same two passages, whichever comes first. */
@@ -165,7 +177,7 @@ export const sameIssue = (a: Issue, b: Issue) =>
   (touch(a.earlier, b.earlier) && touch(a.now, b.now)) || (touch(a.earlier, b.now) && touch(a.now, b.earlier))
 
 /** Whether both passages of a conflict are still in the story. */
-export const stands = (project: Project, issue: Issue) =>
+export const stands = (project: Project, issue: Pick<Issue, 'earlier' | 'now'>) =>
   [issue.earlier, issue.now].every(x => {
     const at = locate(project, x.scene)
     return at !== null && toParagraphs(at.scene.html).some(p => p.includes(x.mark))

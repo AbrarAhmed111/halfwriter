@@ -1,19 +1,19 @@
-import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
+import { notify, notifyDone } from '@/components/ui/toast'
 import { stampOf } from '@/memory/chunks'
-import { desk } from '@/store/deskSlice'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { usableOf, type Made } from '@/utils/ais'
 import { scenesOf } from '@/utils/text'
 import type { Project } from '@/utils/types'
-import { compose, WriterError } from '@/utils/writer'
+import { WriterError } from '@/utils/writer'
 import { contextOf, readAnswer, sameIssue, SIZES, stands, turnsOf, type Known } from './conflicts'
+import { askPart, readings } from './reading'
 
 const { dispatch, getState } = store
 const storyOf = (id: string): Project | undefined => getState().library.projects[id]
 
-const running = new Map<string, AbortController>()
-export const stopCheck = (project: string) => running.get(project)?.abort()
+const checks = readings()
+export const stopCheck = checks.stop
 
 /** Changes whenever any of the prose does. */
 export const proseStamp = (project: Project) =>
@@ -25,28 +25,20 @@ export const proseStamp = (project: Project) =>
  */
 export async function checkStory(id: string) {
   const story = storyOf(id)
-  if (!story || running.has(id)) return
+  if (!story || checks.busy(id)) return
   const { ais, desk: { prefs } } = getState()
   const [first] = usableOf(ais, [prefs.models.analysis, prefs.models.writing, ...prefs.order], prefs.localOnly)
   const size = first?.start ? SIZES.own : SIZES.online
   const turns = turnsOf(story, size)
   if (!turns.length) return
 
-  const stop = new AbortController()
-  const { signal } = stop
-  running.set(id, stop)
-  const user = getState().memory.owner
-  // Another writer sat down, or the story is gone.
-  const unsubscribe = store.subscribe(() => {
-    if (getState().memory.owner !== user || !storyOf(id)) stop.abort()
-  })
-  const stamp = proseStamp(story)
-  const known: Known[] = []
-  let ai: Made | undefined
-  let lost = 0
-  try {
+  await checks.run(id, async signal => {
+    const stamp = proseStamp(story)
+    const known: Known[] = []
+    let ai: Made | undefined
+    let lost = 0
     for (const [i, turn] of turns.entries()) {
-      dispatch(desk.checkSet({ project: id, check: { done: i, total: turns.length } }))
+      checks.say(id, i, turns.length)
       const show = (text: string, by?: Made) => {
         const now = storyOf(id)
         if (!now || signal.aborted) return
@@ -57,23 +49,10 @@ export async function checkStory(id: string) {
         )
         if (issues.length) dispatch(library.issuesFound({ project: id, issues: issues.map(x => ({ ...x, ...(by && { ai: by }) })) }))
       }
-      let read = 0
-      const made = await compose(
-        { task: 'conflicts', context: contextOf(storyOf(id)!, turn, known, i === turns.length - 1, size) },
-        {
-          project: id,
-          signal,
-          onText: (soFar, by) => {
-            const upTo = soFar.lastIndexOf('\n') + 1
-            // Shorter than before means another AI took over and starts from the top.
-            if (upTo > read) show(soFar.slice(0, upTo), by)
-            read = upTo
-          },
-        },
-      )
-      if (!made || signal.aborted) return
+      const context = contextOf(storyOf(id)!, turn, known, i === turns.length - 1, size)
+      const made = await askPart({ task: 'conflicts', context }, { project: id, signal, show })
+      if (!made) return
       ai = made.ai
-      show(made.text, ai)
       const answer = readAnswer(made.text, story, turn, known)
       // The facts come last, so once there are some, every conflict was written down.
       if (made.cut && !answer.known.length) throw new WriterError('Your co-writer stopped before it was done. Check again to look for more.')
@@ -92,13 +71,5 @@ export async function checkStory(id: string) {
     if (open) notify(`Read your whole story. ${open} ${open === 1 ? 'thing doesn’t' : 'things don’t'} match`)
     else if (lost) notify('Read your whole story. Some of what was found couldn’t be shown')
     else notifyDone('Read your whole story. Nothing stood out')
-  } catch (error) {
-    if (signal.aborted) return
-    if (!(error instanceof WriterError)) console.error('The story could not be checked:', error)
-    notifyOops(error instanceof WriterError ? error.message : 'Something went wrong. Try again.')
-  } finally {
-    unsubscribe()
-    running.delete(id)
-    dispatch(desk.checkSet({ project: id }))
-  }
+  })
 }

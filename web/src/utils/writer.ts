@@ -14,7 +14,7 @@ export type Job =
   | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts' | 'verify'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts' | 'verify' | 'review'; context: string }
   | { task: 'summary'; text: string }
   | { task: 'edit'; mode: Mode; text: string; context: string; idea: string; read: Gathered; avoid: string[] }
   | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; read: Gathered; avoid: string[] }
