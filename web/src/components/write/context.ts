@@ -182,7 +182,7 @@ export function contextFor(
     group: 'Story so far',
     name: 'Open questions in this chapter',
     detail: threads.map(t => t.name).join(', '),
-    text: list(threads.map(t => t.question)),
+    text: list(threads.map(t => `${t.question}${t.unclear ? ' (left unclear on purpose: don’t answer it)' : ''}`)),
   })
   pieces.push({
     id: PASSAGES,

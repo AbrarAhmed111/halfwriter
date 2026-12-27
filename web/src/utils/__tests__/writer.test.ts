@@ -54,7 +54,7 @@ describe('asking the co-writer', () => {
   const shown: string[] = []
   const run = (signal = new AbortController().signal) =>
     compose(
-      { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
+      { task: 'lines', read: { pieces: [], whole: 0, why: {}, pages: [] }, avoid: [] },
       { project: 'mine', onText: t => shown.push(t), signal },
     )
   const reply = (...events: object[]) => fetched.mockResolvedValue(new Response(bytes(...lines(...events))))
@@ -169,7 +169,7 @@ describe('writing with saved keys', () => {
   const signedOut = (name?: string): Session => ({ data: { session: null }, error: name ? { name } : null })
   const run = (signal = new AbortController().signal) =>
     compose(
-      { task: 'lines', read: { pieces: [], whole: 0, why: {} }, avoid: [] },
+      { task: 'lines', read: { pieces: [], whole: 0, why: {}, pages: [] }, avoid: [] },
       { project: 'mine', onText: () => {}, signal },
     )
   const save = () =>

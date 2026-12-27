@@ -13,6 +13,18 @@ export interface Aim {
   kinds: ChunkKind[]
 }
 
+/** What a question is about, so that all of it can be read. */
+export interface Subject {
+  /** The whole chapter that is open, not only its open scene. */
+  chapter: boolean
+  /** How the book ends. */
+  ending: boolean
+  /** The book as a whole. */
+  book: boolean
+  /** Pacing, tension and the like, which only show beside the chapters around it. */
+  flow: boolean
+}
+
 const NUMBERS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
 const numberOf = (text: string) => Number(text) || NUMBERS.indexOf(text.toLowerCase()) + 1
 
@@ -56,6 +68,27 @@ export function aimOf(project: Project, text: string, chapter: number): Aim {
     chapters: [...chapters],
     kinds: [...new Set(SORTS.flatMap(([test, kinds]) => (test.test(text) ? kinds : [])))],
   }
+}
+
+/** “This chapter” and “the chapter”, but not “the chapter where they meet” or “the chapter 3 draft”. */
+const HERE = /\b(?:this|the|my|current)\s+(?:(?:current|whole|entire|full|open)\s+)?chapter\b(?!\s+(?:where|when|in which|with|about|called|that|before|after|\d))/i
+const PAGE = /\b(?:this|the|my|current)\s+(?:(?:current|whole|entire|full|open)\s+)?(?:scene|page|passage)\b/i
+const ENDING = /\b(?:ending|finale|climax|epilogue|(?:the|my|its) (?:very )?end|(?:book|story|novel|it|this|everything) ends?)\b(?! up\b)/i
+const BOOK = /\b(?:(?:the|my|this|whole|entire) (?:\w+ )?(?:story|book|novel|manuscript|draft|plot)|overall|so far|as a whole|plot holes?|big picture)\b/i
+/** Asks for a judgement or for how things stand, which no single passage answers. */
+const JUDGED = /\b(?:think|thoughts?|opinions?|honest\w*|feedback|critique|review|progress\w*|going|work(?:s|ing)?|good|bad|strong\w*|weak\w*|improve|better|missing|problems?|wrong|boring|engaging|interesting|structure|themes?|arcs?|stakes|consistent|payoffs?|paid off|set up|holes?|summar\w+|recap|so far|about)\b/i
+const FLOW = /\b(?:pac(?:e|ed|ing)|slow|drags?|dragging|rushed|rushing|tension|momentum|rhythm|flows?|boring|too (?:long|short|fast|quick))\b/i
+
+/** What a question from the author has to be answered from, going by how it is put. */
+export function subjectOf(question: string, aim: Pick<Aim, 'chapters' | 'who'>): Subject {
+  const page = PAGE.test(question)
+  const here = HERE.test(question)
+  const named = aim.chapters.length > 0
+  const flow = FLOW.test(question)
+  const book = BOOK.test(question) && (flow || JUDGED.test(question))
+  // “How does this chapter end?” is about the chapter.
+  const ending = !page && !here && !named && ENDING.test(question)
+  return { chapter: here || (flow && !page && !named && !book && !aim.who.length), ending, book, flow }
 }
 
 /** Words that point back at something said before. */

@@ -3,8 +3,8 @@ import {
 } from '@/components/write/context'
 import { chaptersOf, countWords, locate, toParagraphs, toPlain } from '@/utils/text'
 import { goesBothWays, isPast, sideOf, type Related as Relation } from '@/store/series'
-import type { Project, Way } from '@/utils/types'
-import { aimOf } from './ask'
+import type { Chapter, Project, Scene, Way } from '@/utils/types'
+import { aimOf, subjectOf } from './ask'
 import { namedIn, profile, remember, type Chunk, type ChunkKind } from './chunks'
 import { isAhead, isHidden, warning } from './guard'
 import { findWords, overlap, ready } from './search'
@@ -22,6 +22,10 @@ export interface Need {
   page?: { before: string; after: string }
   /** What the writer turned off. */
   off: string[]
+  /** The author's own question, when `text` also holds a quote. It says what the answer is about. */
+  ask?: string
+  /** The conversation this belongs to. What was said in it before `recent` can be looked up, and `older` sums that up. */
+  talk?: { id: string; recent: string[]; older: string[] }
 }
 
 /** One thing for the server to weigh. See Piece in llm/src/app/schemas/writer.py. */
@@ -42,6 +46,21 @@ export interface Gathered {
   whole: number
   /** Why each piece was looked up, in words for the writer. */
   why: Record<string, string>
+  /** Which pages and chapters the pieces hold, to tell the writer what was read. */
+  pages: Page[]
+}
+
+/** What one piece holds of the manuscript. */
+export interface Page {
+  piece: string
+  chapter: number
+  scene?: string
+  /** full: a scene, or a part of one, word for word. sum: a summary. ends: only how the chapter begins and ends. */
+  how: 'full' | 'sum' | 'ends'
+  /** Sent short, it still tells this much. */
+  brief?: 'sum' | 'ends'
+  /** The question is about it. */
+  asked?: boolean
 }
 
 /** What the account's search found. The server ranks by words, by meaning, by people and by ties. */
@@ -93,7 +112,8 @@ const depths: Record<JobId, Depth> = {
   emotion: { ...edit, cast: 'full', found: 4 },
   dialogue: { ...edit, cast: 'full', found: 6, before: 3 },
   lines: { around: 2000, cast: 'full', future: 'warn', found: 5, before: 'all', kinds: [...PROSE, 'question'] },
-  chat: { around: 900, cast: 'full', future: 'open', found: 14, books: 6, before: 'all', kinds: ALL },
+  // Both get what the question is about in full. See `subject` below.
+  chat: { around: 0, cast: 'full', future: 'open', found: 14, books: 6, before: 'all', kinds: [...ALL, 'talk'] },
   plan: { around: 0, cast: 'short', future: 'open', found: 22, books: 8, before: 'all', kinds: [...ALL, 'talk'] },
   check: { around: 300, cast: 'full', future: 'open', found: 16, books: 6, before: 'all', kinds: ALL },
 }
@@ -137,6 +157,33 @@ function surroundings(scene: string, passage: string, around: number) {
   return before.trim() || after.trim() ? `${before}${HERE}${after}` : ''
 }
 
+/** Words of one scene sent as one piece. A longer scene goes in parts, so that a small AI gets some of it whole. */
+const PART = 1_500
+
+/** A scene in parts that end between paragraphs. Nearly always one. */
+function partsOf(scene: Scene) {
+  const parts: string[][] = [[]]
+  let size = 0
+  for (const paragraph of toParagraphs(scene.html)) {
+    const n = countWords(paragraph)
+    if (size && size + n > PART) {
+      parts.push([])
+      size = 0
+    }
+    parts[parts.length - 1].push(paragraph)
+    size += n
+  }
+  return parts.map(p => p.join('\n')).filter(Boolean)
+}
+
+const wordsOf = (chapter: Chapter) => chapter.scenes.reduce((n, s) => n + countWords(toPlain(s.html)), 0)
+
+/** How a text begins and ends, for when there is no summary of it. */
+function endsOf(text: string, each: number) {
+  if (countWords(text) <= each * 2) return text
+  return `${firstWords(text, each).trim()} […] ${lastWords(text, each).trim()}`
+}
+
 interface Ranked {
   chunk: Chunk
   score: number
@@ -147,13 +194,13 @@ interface Ranked {
  * Merges what was found by words, by meaning, by people and by ties, then ranks it for this work: chapters the
  * question points at, scenes the same people share, and what is nearby in the story. Drops repeats.
  */
-function rank(project: Project, need: Need, depth: Depth, people: string[], aim: ReturnType<typeof aimOf>, hits: Hit[], talks: Chunk[], chapter: number, later: (c: Chunk) => boolean): Ranked[] {
+function rank(project: Project, need: Need, depth: Depth, people: string[], aim: ReturnType<typeof aimOf>, hits: Hit[], talks: Chunk[], chapter: number, later: (c: Chunk) => boolean, read: Set<string>): Ranked[] {
   const memory = remember(project)
   const kinds = new Set(depth.kinds)
   const all = talks.length && kinds.has('talk') ? [...memory.chunks, ...talks] : memory.chunks
   const byId = new Map(talks.map(t => [t.id, t]))
   const open = all.filter(c => {
-    if (!kinds.has(c.kind) || c.source === need.scene || later(c)) return false
+    if (!kinds.has(c.kind) || read.has(c.source) || later(c)) return false
     if (need.off.some(id => id === `who-${c.source}` || id === `lore-${c.source}`)) return false
     // An editor sees no later page: words from it could slip into this one.
     return depth.future === 'open' || !(isAhead(c, chapter) || isHidden(c, chapter) || c.status === 'proposed' || c.status === 'rejected')
@@ -256,11 +303,11 @@ function heading(project: Project, c: Chunk) {
   const chapter = c.chapter ? `Chapter ${c.chapter}` : ''
   switch (c.kind) {
     case 'prose': return `${label} ${chapter}, “${c.title}”`
-    case 'talk': return `From an earlier talk, “${c.title}”. Nothing in it is settled`
+    case 'talk': return `From an earlier talk, “${c.title}”. Only what was said, nothing in it is settled`
     case 'summary': return c.title
     default: {
       const sure = c.status === 'proposed' ? ' (only an idea so far)' : c.status === 'rejected' ? ' (ruled out by the author)' : ''
-      const names = { fact: 'Worth remembering', bond: 'How they are tied', event: 'What happens', plan: 'Planned', secret: 'Secret', question: 'Open question', decision: 'Decided', overview: 'The whole story' } as Partial<Record<ChunkKind, string>>
+      const names = { fact: 'Worth remembering', bond: 'How they are tied', event: c.status === 'canon' ? 'Planned, not written yet' : 'What happens', plan: 'Planned', secret: 'Secret', question: 'Open question', decision: 'Decided', overview: 'The whole story' } as Partial<Record<ChunkKind, string>>
       return `${label} ${[names[c.kind], c.title, c.kind === 'fact' ? '' : chapter].filter(Boolean).join(': ')}${sure}`
     }
   }
@@ -317,9 +364,14 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   const passage = need.page ? need.page.before : need.job === 'chat' || need.job === 'plan' ? '' : need.text
 
   // Who this is about: the people in the passage, then the ones in the scene. A question names its own.
-  const asked = need.job === 'chat' || need.job === 'plan' || need.job === 'lines'
+  const talking = need.job === 'chat' || need.job === 'plan'
+  const asked = talking || need.job === 'lines'
   // Only an author's own words point at chapters. “The silver ring” in a scene is a ring, not the chapter named after it.
   const aim = { ...aimOf(project, need.text, chapter), ...(!asked && { chapters: [], kinds: [] }) }
+  const nothing = { chapter: false, ending: false, book: false, flow: false }
+  const question = need.ask ?? need.text
+  const about = talking ? subjectOf(question, need.ask === undefined ? aim : aimOf(project, question, chapter)) : nothing
+  const pages: Page[] = []
   const scene = at && need.job !== 'plan' ? [...at.scene.who, ...namedIn(project.entities, need.page?.before ?? plain)] : []
   const near = new Set(passage ? namedIn(project.entities, need.page ? lastWords(passage, 300) : passage) : aim.who)
   const people = [...near].length ? [...near] : [...new Set(scene)]
@@ -420,12 +472,30 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       off.includes(id) ? '' : list(matters.filter(c => c.kind === kind).sort((a, b) => ordered(b) - ordered(a)).map(c => warning(project, c, chapter, present)))
     add({ id: 'intents', name: 'Secrets to keep', tier: 'scene', score: 1, must: true, text: lines('secret', 'intents') }, 'So nothing slips out early')
     add({ id: 'plan', name: 'Still to come', tier: 'scene', score: 1, must: true, text: lines('plan', 'plan') }, 'So this fits what happens later')
-  } else if (depth.future === 'open' && need.job === 'plan') {
+  } else if (need.job === 'plan' || about.ending || about.book) {
     // Planning starts from the plan itself, all of it, shortened when the story is long.
     const line = (c: Chunk) => `[${c.source}] ${warning(project, c, chapter, [])}`
     add({ id: 'plan', name: 'Your plan', tier: 'story', score: 0.97, text: off.includes('plan') ? '' : list([...later].sort((a, b) => ordered(a) - ordered(b)).map(line)) })
+  }
+  if (talking) {
     const no = [...(project.plans ?? []).filter(p => p.status === 'rejected').map(p => p.text), ...project.decisions.filter(d => d.status === 'rejected').map(decided)]
     add({ id: 'ruled-out', name: 'Ruled out by the author', tier: 'story', score: 0.9, text: list(no.slice(-30)) })
+  }
+
+  if (talking && need.talk?.older.length)
+    add({
+      id: 'conversation', name: 'What the author asked earlier in this conversation', tier: 'story', score: 0.88,
+      text: list(need.talk.older), brief: list(need.talk.older.slice(-15)).slice(0, 4_000),
+    }, 'You talked about it before')
+
+  /* What readers are left wondering, and what is meant to stay that way. */
+  if (depth.cast !== 'names') {
+    const unclear = project.threads.filter(t => t.unclear && t.status !== 'resolved')
+    add({ id: 'unclear', name: 'Meant to be unclear', tier: 'story', score: 0.93, text: list(unclear.map(t => `[${t.id}] ${t.name}: ${t.question}`)) }, 'You left it open on purpose')
+    if (about.ending || about.book) {
+      const open = project.threads.filter(t => !t.unclear && t.status !== 'resolved')
+      add({ id: 'questions', name: 'Open questions, not answered yet', tier: 'story', score: 0.92, text: list(open.map(t => `[${t.id}] ${t.name}: ${t.question}${t.payoff ? ` (planned for chapter ${t.payoff})` : ''}`)) }, 'They matter for the whole book')
+    }
   }
 
   /* What has happened. Chapters far back only by their summaries. */
@@ -436,7 +506,26 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     const when = (n: number) => !goesBothWays(project.follows) || Boolean(chapters[n - 1]?.past) === past ? '' : past ? ' (set later, nobody here knows it yet)' : ' (set in the past)'
     const text = (all: Chunk[]) => list(all.map(c => `Chapter ${c.chapter}${when(c.chapter!)}: ${c.body}`))
     const closest = [...sums].sort((a, b) => Math.abs(a.chapter! - chapter) - Math.abs(b.chapter! - chapter)).slice(0, 6).sort((a, b) => a.chapter! - b.chapter!)
-    add({ id: 'summaries', name: 'What happens in each chapter', tier: need.job === 'plan' ? 'story' : 'scene', score: 0.85, text: text(some), ...(some.length > 6 && { brief: text(closest).slice(0, 4_000) }) })
+    const tier = need.job === 'plan' ? 'story' : 'scene'
+    if (!(about.book || about.flow || about.ending)) {
+      add({ id: 'summaries', name: 'What happens in each chapter', tier, score: 0.85, text: text(some), ...(some.length > 6 && { brief: text(closest).slice(0, 4_000) }) })
+      if (talking || need.job === 'check') some.forEach(c => pages.push({ piece: 'summaries', chapter: c.chapter!, how: 'sum', ...(closest.includes(c) && { brief: 'sum' as const }) }))
+    } else if (!off.includes('summaries')) {
+      // No words of a broad question lead anywhere, so it starts from every chapter there is.
+      const told = chapters.map((c, i) => ({ c, n: i + 1, words: wordsOf(c) })).filter(t => t.words || t.c.summary)
+      const bare = off.includes(PASSAGES) ? 0 : told.filter(t => !t.c.summary).length
+      const each = Math.min(120, Math.max(25, Math.floor(2_500 / Math.max(1, bare))))
+      const line = ({ c, n, words }: (typeof told)[number]) => {
+        const what = c.summary || (bare ? `(No summary yet. It begins and ends like this:) ${endsOf(c.scenes.map(s => toParagraphs(s.html).join(' ')).join(' '), each)}` : '(No summary yet.)')
+        return `Chapter ${n}, “${c.title}”${when(n)}, ${words ? `${words} words` : 'not written yet'}: ${what}`
+      }
+      const room = Math.floor(3_900 / Math.max(1, told.length)) - 3
+      add({
+        id: 'summaries', name: 'Every chapter, in short', tier, score: 0.98, text: list(told.map(line)),
+        brief: list(told.map(t => line(t).slice(0, Math.max(40, room)))).slice(0, 4_000),
+      }, 'You asked about more than one page')
+      told.filter(t => t.c.summary || bare).forEach(t => pages.push({ piece: 'summaries', chapter: t.n, how: t.c.summary ? 'sum' : 'ends', brief: t.c.summary ? 'sum' : 'ends' }))
+    }
   }
   if (editing && depth.cast !== 'names') from('threads', { tier: 'scene', score: 0.5 })
 
@@ -448,9 +537,52 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       if (!off.includes('now'))
         add({ id: 'after', name: 'What comes after the new lines', tier: 'scene', score: 0.9, text: firstWords(need.page.after.trim(), 200) })
     } else {
-      const text = need.job === 'chat' ? lastWords(plain, depth.around) : surroundings(plain, need.text, depth.around)
-      add({ id: 'now', name: need.job === 'chat' ? 'The scene that is open' : 'Around the passage', tier: need.job === 'chat' ? 'scene' : 'found', score: 1, must: need.job !== 'chat', text: text && labelled(project, at.scene, text) })
+      const text = surroundings(plain, need.text, depth.around)
+      add({ id: 'now', name: 'Around the passage', tier: 'found', score: 1, must: true, text: text && labelled(project, at.scene, text) })
     }
+  }
+
+  /* What the question is about: every word of it, or as much as the AI can hold. */
+  const read = new Set<string>(talking ? [] : [need.scene])
+  if (talking) {
+    /** Puts a whole scene in, in parts if it is long. Whatever doesn't fit is sent short, and says so. */
+    const whole = (n: number, one: Scene, score: number, asked: boolean, reason: string) => {
+      const open = one.id === need.scene
+      if (read.has(one.id) || off.includes(open ? 'now' : PASSAGES)) return
+      const parts = partsOf(one)
+      if (!parts.length) return
+      read.add(one.id)
+      const { summary, scenes } = chapters[n - 1]
+      parts.forEach((text, i) => {
+        const id = open ? (i ? `now:${i + 1}` : 'now') : `${one.id}:part-${i + 1}`
+        const part = parts.length > 1 ? `, part ${i + 1} of ${parts.length}` : ''
+        const sum = Boolean(summary) && !i && one === scenes[0]
+        add({
+          id, name: `${open ? 'The scene that is open' : `Chapter ${n}, “${one.title}”`}${part}`.slice(0, 400), tier: open ? 'scene' : 'found',
+          // While writing, the end of the open scene is the nearest. Elsewhere reading starts at the start.
+          score: Math.max(0, score - 0.0001 * (open ? parts.length - i : i)),
+          text: `[${one.id}] Chapter ${n}, “${one.title}”${part}\n${text}`,
+          ...(countWords(text) > 150 && {
+            brief: `[${one.id}] Chapter ${n}, “${one.title}”${part}\n${sum
+              ? `(There was no room for this text. This is only a summary of the chapter.) ${summary.slice(0, 1_500)}`
+              : `(There was no room for all of this text. This is only how it begins and ends.) ${endsOf(text.replace(/\n/g, ' '), 60).slice(0, 1_500)}`}`,
+          }),
+        }, reason)
+        pages.push({ piece: id, chapter: n, scene: one.id, how: 'full', brief: countWords(text) > 150 ? (sum ? 'sum' : 'ends') : undefined, ...(asked && { asked }) })
+      })
+    }
+    const chapterIn = (n: number, score: number, asked: boolean, reason: string) =>
+      chapters[n - 1]?.scenes.forEach(s => whole(n, s, score, asked, reason))
+
+    const last = Math.max(1, chapters.reduce((most, c, i) => (wordsOf(c) ? i + 1 : most), 0))
+    const elsewhere = aim.chapters.some(n => n !== chapter) || about.ending || about.book
+    aim.chapters.filter(n => n !== chapter).forEach((n, i) => chapterIn(n, 0.99 - i * 0.002, true, 'You mentioned its chapter'))
+    if (about.ending) chapterIn(last, 0.99, true, 'It is how your story ends so far')
+    // The open page is where the author is. It matters less when they ask about another one.
+    if (at) whole(chapter, at.scene, elsewhere ? 0.8 : 0.995, !elsewhere && need.job === 'chat', 'It is the page you have open')
+    if (at && (about.chapter || aim.chapters.includes(chapter))) chapterIn(chapter, 0.99, true, 'You asked about this chapter')
+    if (about.book) chapterIn(last, 0.79, false, 'It is where your story stands now')
+    if (at && about.flow) [chapter - 1, chapter + 1].forEach(n => chapterIn(n, 0.78, false, 'It is next to the chapter you asked about'))
   }
 
   /* What has to be looked up. */
@@ -460,20 +592,27 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     const looked = { ...need, text }
     const hits = search ? await quick(search({ text, people, kinds: depth.kinds, near: chapter }), []) : []
     const sent = new Set(pieces.map(p => p.id))
-    const ranked = rank(project, looked, depth, people, aim, hits, talks, chapter, unknown)
+    // Of its own conversation, only what is too far back to be sent along.
+    const said = talks.filter(c => (c.source === need.talk?.id ? !need.talk.recent.some(id => c.id.endsWith(`:${id}`)) : need.job === 'plan'))
+    const ranked = rank(project, looked, depth, people, aim, hits, said, chapter, unknown, read)
+    // Should a long scene not fit, the passages in it that answer the question still might.
+    if (talking && !short)
+      findWords(memory.chunks.filter(c => c.kind === 'prose' && read.has(c.source)), need.text, 5).forEach(({ chunk }, i) =>
+        ranked.push({ chunk, score: 0.7 - i * 0.02, why: places.by_words }))
     if (short) {
       // A story this small is quicker to read than to search. What the question is about still comes first, for an AI
       // that can't hold even this much.
       const best = new Map<string, (typeof ranked)[number]>()
       ranked.filter(r => r.chunk.kind === 'prose' && r.score > (best.get(r.chunk.source)?.score ?? 0)).forEach(r => best.set(r.chunk.source, r))
       chaptersOf(project).forEach((c, i) => c.scenes
-        .filter(s => !(s.id === need.scene && need.job === 'chat') && !(s.id === need.scene && off.includes('now')))
+        .filter(s => !(talking && read.has(s.id)) && !(s.id === need.scene && off.includes('now')))
         .forEach(s => {
           const hit = best.get(s.id)
           add({
             id: `scene:${s.id}`, name: `Chapter ${i + 1}, “${s.title}” [${s.id}]`, tier: 'found', text: toParagraphs(s.html).join('\n'),
             score: hit ? hit.score * 0.93 : 0.2 / (1 + Math.abs(i + 1 - chapter)),
           }, hit?.why ?? 'Your story is short, so all of it was read')
+          if (talking && s.html) pages.push({ piece: `scene:${s.id}`, chapter: i + 1, scene: s.id, how: 'full' })
         }))
     }
     ranked
@@ -493,6 +632,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
           text: (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' ? warning(project, c, chapter, present) : c.body,
           ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
         }, why))
+    ranked.filter(r => r.chunk.kind === 'prose' && !short).forEach(({ chunk: c }) => pages.push({ piece: c.id, chapter: c.chapter!, how: 'full' }))
   }
   if (depth.books && !off.includes(PASSAGES))
     for (const one of books) {
@@ -506,5 +646,5 @@ async function collect(project: Project, need: Need, search: Search | undefined,
             ...(words(c.body).length > 120 && { brief: firstWords(c.body, 60).trim() + '…' }),
           }, why))
     }
-  return { pieces: pieces.slice(0, 300), whole: memory.letters, why }
+  return { pieces: pieces.slice(0, 300), whole: memory.letters, why, pages }
 }

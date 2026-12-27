@@ -348,7 +348,7 @@ export function remember(project: Project): Memory {
   for (const t of project.threads) {
     const past = t.beats.filter(b => b.chapter <= written)
     add('question', `question:${t.id}`, t.id, t.name,
-      join([t.question, ...past.map(b => `Chapter ${b.chapter}: ${b.text}`)]), { chapter: past[past.length - 1]?.chapter })
+      join([t.question, t.unclear && 'The author leaves this unclear on purpose.', ...past.map(b => `Chapter ${b.chapter}: ${b.text}`)]), { chapter: past[past.length - 1]?.chapter })
     const later = t.beats.filter(b => b.chapter > written).map(b => `Chapter ${b.chapter}: ${b.text}`)
     if (t.note || later.length || (t.payoff && t.payoff > written))
       add('plan', `payoff:${t.id}`, t.id, `${t.name}: where it leads`,
@@ -409,8 +409,8 @@ const talkCache = new WeakMap<Talk, Chunk[]>()
 export function rememberTalk(talk: Talk, entities: Entity[]): Chunk[] {
   const kept = talkCache.get(talk)
   if (kept) return kept
-  const chunks = talk.messages.flatMap((m, i) => {
-    const reply = talk.messages[i + 1]
+  const chunks = talk.messages.filter(m => !m.gone).flatMap((m, i, all) => {
+    const reply = all[i + 1]
     if (m.from !== 'you' || reply?.from !== 'ai' || reply.failed || !reply.text.join('')) return []
     const body = `Author: ${m.text.join('\n')}\nCo-writer: ${reply.text.join('\n')}`.slice(0, 6_000)
     return [seal({

@@ -2,6 +2,8 @@
 What of a story reaches the model: budgets, what gives way first, and counting that differs by model.
 """
 
+import random
+
 import pytest
 
 from src.app.gateway.models import TokenCounter, cost_of, facts_of
@@ -86,6 +88,23 @@ def test_a_whole_request_fits_a_small_model():
     assert "John dies in chapter 40." in prompt.system[0]
     assert prompt.messages[-1]["content"].endswith("What if John lives?")
     assert prompt.messages[0]["role"] == "user"
+
+
+@pytest.mark.parametrize("task", ["chat", "plan"])
+@pytest.mark.parametrize("provider, model", [("anthropic", "claude-opus-5-6"), ("gemini", "gemini-2.5-flash-lite"), ("openrouter", "nobody/knows")])
+def test_a_chapter_of_4500_words_is_read_in_full(task, provider, model):
+    """With everything else a long book brings along, on a model that counts tokens closely and one with a small window."""
+    counter = TokenCounter()
+    # Words of the usual length, in another order each time.
+    usual = ("she wrote to her brother about the harbour before winter came and nobody answered because every letter was "
+             "opened by someone who kept the lamp burning while rain fell on empty boats under a slow grey evening").split()
+    words_in = [" ".join(random.Random(n).choices(usual, k=1_500)) for n in range(3)]
+    subject = [piece(f"c8s1:part-{n}", text, score=0.99, brief="Only a summary.") for n, text in enumerate(words_in)]
+    rest = [piece("rules", n=200, must=True, tier="story"), piece("entries", n=600, score=0.97, tier="story"),
+            piece("summaries", n=1_200, score=0.85), *(piece(f"p{i}", n=180, score=0.7) for i in range(14))]
+    fitted = prompt_for(WriterRequest(task=task, ais=[AI], text="Is chapter 8 any good?", pieces=[*rest, *subject]),
+                        lambda text: counter.count(provider, model, text), facts_of(provider, model).window).fitted
+    assert {"c8s1:part-0", "c8s1:part-1", "c8s1:part-2"} <= {s["id"] for s in fitted.sent if not s.get("short")}
 
 
 def test_what_stays_the_same_comes_first():

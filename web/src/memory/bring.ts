@@ -20,7 +20,8 @@ function searchIn(project: Project): Search | undefined {
 export async function bring(project: Project, need: Omit<Need, 'off'>): Promise<Gathered> {
   const { gather } = await import('./gather')
   const state = store.getState()
-  const talks = need.job === 'plan' ? (state.memory.talks[project.id] ?? []) : []
+  // The chat beside the page only looks back at itself. Planning may draw on every conversation.
+  const talks = (state.memory.talks[project.id] ?? []).filter(t => need.job === 'plan' || (need.job === 'chat' && t.id === need.talk?.id))
   const { rememberTalk } = await import('./chunks')
   return gather(
     project,
