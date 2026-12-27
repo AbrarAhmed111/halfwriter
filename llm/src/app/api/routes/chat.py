@@ -3,10 +3,13 @@ Chatbot API Endpoints.
 Thin route handlers delegating to chat_service.
 """
 
+import logging
+
 from fastapi import APIRouter, HTTPException, status
 from src.app.schemas.chat import ChatRequest, ChatResponse, FastPromptsResponse
 from src.app.services.chat_service import chat_service
 
+logger = logging.getLogger("Chat")
 router = APIRouter(prefix="/chat", tags=["Chatbot"])
 
 
@@ -29,6 +32,7 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
     try:
         return await chat_service.process_chat(request)
     except Exception as e:
+        logger.error("A chat request failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Chat Execution Failed: {str(e)}",

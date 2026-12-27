@@ -149,6 +149,24 @@ A request with a valid sign-in token counts for that writer, any other for the a
 
 **What this does and doesn't cover.** The counts are in the memory of one running copy of the server. Vercel runs as many copies as it needs, each counts for itself, and a new one starts from zero. So the real limit is the one above times the number of copies. It stops a script gone wrong or one eager visitor. It doesn't stop a flood from many addresses, and it isn't a spending cap for `/api/chat`. For that, add a rate limit rule in Vercel's Firewall, which counts before a request reaches any copy. To share the counts between copies, write a class with the one method of `RateStore` over a database such as Redis, and pass it in `main.py`: `app.add_middleware(Limits, store=...)`. If a store fails, requests are let through and the failure is logged.
 
+### Errors and logs
+
+`POST /api/errors` takes reports of unexpected errors in the browser. The web app sends them, and they end up in this server's log; nothing else keeps them.
+
+```json
+{ "kind": "error", "name": "TypeError", "page": "/projects/[id]/write", "at": ["/_next/static/chunks/app/page-0f3.js:1:2345"] }
+```
+
+An error's message can quote the story, so there is no field for one and extra fields are refused. A page whose address holds an unknown word is logged as `other`. It takes 20 reports at once from an address, then 10 a minute, of up to 4 KB.
+
+Every request gets an id. It is in the `X-Request-ID` header of the answer and on every line logged for it, so one can be found from the other. While `ENVIRONMENT=development` the log is lines to read, and otherwise one JSON object per line:
+
+```json
+{"time": "...", "level": "info", "logger": "Requests", "request": "5f0c...", "message": "Request", "method": "POST", "path": "/api/writer/stream", "status": 200, "ms": 5120}
+```
+
+The log never holds story text, prompts, keys, tokens or emails. Errors are logged as their kind and their place in the code, without their message, by whichever logger. To keep it so, never put anything a writer sent into a log message. On Vercel, find these lines under the project's Logs.
+
 ### Other endpoints
 
 - `GET /api/chat/fast-prompts` returns suggested prompts.

@@ -166,6 +166,7 @@ Available endpoints:
 | `POST` | `/api/writer/embed` | Turns text into numbers for searching by meaning, with the writer's key |
 | `POST` | `/api/writer/seal` | Encrypts a signed-in writer's key, for the browser to save |
 | `POST` | `/api/chat` | Chat completion with intent detection and RAG |
+| `POST` | `/api/errors` | Reports of unexpected errors in the browser |
 | `GET` | `/api/chat/fast-prompts` | Suggested prompts |
 | `GET` | `/health` | Health, active deployments, RAG index stats |
 
@@ -221,7 +222,8 @@ relevant app directory — see [`web/README.md`](web/README.md) and
 - Removing a key deletes the saved copy. Only revoking it at the provider stops a
   leaked key.
 - Those keys and the story text pass through `llm`. Serve it over HTTPS, and don't
-  log request bodies in front of it.
+  log request bodies in front of it. `llm`'s own log and the browser's error reports
+  hold neither: see [Errors and logs](llm/README.md#errors-and-logs).
 - `/api/chat` spends the keys in `llm/.env` and has no sign-in, only a limit that
   each running copy of `llm` counts for itself. Leave the keys blank or protect that
   route on a public server.

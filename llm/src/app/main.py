@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from src.app.core.config import get_settings
 from src.app.core.limits import Limits, address_unknown
 from src.app.core.logging import setup_logging
+from src.app.core.request_log import HEADER, RequestLog
 from src.app.core.sealing import get_sealer
 from src.app.api.router import api_router
 from src.app.api.routes.health import router as health_router
@@ -22,7 +23,7 @@ from src.app.gateway import load_anthropic
 from src.app.services import rag_pipeline
 
 settings = get_settings()
-setup_logging(settings.LOG_LEVEL)
+setup_logging(settings.LOG_LEVEL, as_json=settings.ENVIRONMENT != "development")
 logger = logging.getLogger("Server")
 
 
@@ -51,6 +52,7 @@ app = FastAPI(
 
 # The last one added runs first. CORS has to, or a browser can't read an answer that never got further.
 app.add_middleware(Limits)
+app.add_middleware(RequestLog)
 
 # -----------------------------------------------------------------------------
 # CORS Middleware
@@ -61,7 +63,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", HEADER],
 )
 
 
