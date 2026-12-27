@@ -6,6 +6,7 @@ import store from '@/store/store'
 import { uid } from '@/utils/text'
 import type { Difference, Done, Entity, EntityKind, Project } from '@/utils/types'
 import { findEntity } from './notes'
+import { termsOf } from './search'
 
 /** What the co-writer was asked to do to the story's notes. Nothing in it can be trusted to be there. */
 type Ask = Record<string, unknown>
@@ -214,28 +215,101 @@ function differences(before: Project, after: Project): Difference[] {
   })
 }
 
-/** What the changes come to, without making them. */
-export function plan(project: Project, asks: Ask[]) {
+/** Wondering aloud asks for nothing, whatever the co-writer makes of it. */
+const WONDERING = /\b(?:what if|what would (?:happen|change|it mean)|suppos(?:e|ing)|imagine (?:if|that)|let[’']?s say|say that|how about if|would it (?:be|work|make|help|change))\b/i
+export const isWondering = (question: string) => WONDERING.test(question)
+
+const NAMES: Record<string, string> = {
+  role: 'In a few words', summary: 'Description', past: 'Before the story', wants: 'What they want', speech: 'How they talk',
+}
+const clipped = (text: string) => (text.length > 160 ? `${text.slice(0, text.lastIndexOf(' ', 159))}…` : text)
+
+/** How much of what a text said is still in the new one, from 0 to 1. */
+function kept(old: string, now: string) {
+  const [was, is] = [new Set(termsOf(old)), new Set(termsOf(now))]
+  return was.size ? [...was].filter(w => is.has(w)).length / was.size : 1
+}
+
+/** Why the author has to agree to a change first, in words for them. Nothing when it only adds or can't hurt. */
+function risk(project: Project, ask: Ask): string | undefined {
+  const against = line(ask.against, 300)
+  const goes = against && `It goes against this: ${against}`
+  if (ask.do === 'merge') return goes || 'Two entries become one. Everything both of them say is kept.'
+  const entity = pick(project, ask.who)
+  if (ask.do === 'remove') return goes || 'It takes everything noted about them out of your story. Your pages stay as they are.'
+  if (ask.do === 'add' || !entity) return goes || undefined
+  if (ask.do === 'bond') {
+    const old = entity.relationships?.find(r => r.to === pick(project, ask.to)?.id)
+    const verb = line(ask.text, 200).replace(/[.\s]+$/, '')
+    return old && !same(old.verb, verb) ? goes || `Now it says: ${entity.name} ${old.verb} ${pick(project, ask.to)!.name}.` : goes || undefined
+  }
+  const [set, add, drop] = [part(ask.set), part(ask.add), part(ask.drop)]
+  const record = entity as Entity & Record<string, unknown>
+  const lost = [
+    ...TEXTS.flatMap(field => {
+      const old = typeof record[field] === 'string' ? (record[field] as string).trim() : ''
+      if (typeof set[field] !== 'string' || !old || kept(old, line(set[field])) >= 0.6) return []
+      const now = line(set[field])
+      return [`${NAMES[field] ?? field}: “${clipped(old)}” ${now ? `becomes “${clipped(now)}”.` : 'is deleted.'}`]
+    }),
+    ...LISTS.flatMap(field => {
+      const gone = list(drop[field]).filter(v => (record[field] as string[] | undefined)?.some(o => same(o, v)))
+      return gone.length ? [`It takes out: ${gone.join(', ')}.`] : []
+    }),
+    // Nobody can know something and not know it.
+    ...([['knows', 'unaware'], ['unaware', 'knows']] as const).flatMap(([to, other]) =>
+      list(add[to]).flatMap(v => (entity[other] ?? []).filter(o => kept(o, v) >= 0.6).map(o => `Your notes say that ${entity.name} ${other === 'knows' ? 'knows' : 'doesn’t know'} this: ${clipped(o)}`))),
+    typeof set.kind === 'string' && Object.hasOwn(KINDS, set.kind) && KINDS[set.kind] !== entity.kind && `${entity.name} would count as a ${set.kind}.`,
+  ].filter(Boolean)
+  return [goes, ...lost].filter(Boolean).join(' ') || undefined
+}
+
+/** “Deleted Jay” as something still to agree to: “Delete Jay”. */
+const proposed = (text: string) => {
+  const verbs: Record<string, string> = { Added: 'Add', Merged: 'Merge', Updated: 'Change', Renamed: 'Rename', Deleted: 'Delete', Removed: 'Remove' }
+  return text.replace(/^\w+/, w => verbs[w] ?? w)
+}
+
+/** What the changes come to, without making them. Those that could lose something wait for the author. */
+export function plan(project: Project, asks: Ask[], agreed = false) {
   const done: Done[] = []
-  let next = project
-  for (const ask of asks) {
+  const attempt = (on: Project, ask: Ask) => {
     let text: string | undefined
-    const after = createNextState(next, draft => {
+    const after = createNextState(on, draft => {
       text = carryOut(draft as Project, ask)
     })
-    const what = text ? differences(next, after) : []
+    return { text, after, what: text ? differences(on, after) : [] }
+  }
+  let next = project
+  /** As it would be if the author agreed to everything. */
+  let later = project
+  for (const ask of asks) {
+    const why = agreed ? undefined : risk(later, ask)
+    const now = attempt(next, ask)
+    const then = next === later ? now : attempt(later, ask)
+    const asked = JSON.stringify(ask)
     // One that didn't work leaves nothing behind.
-    if (text) next = after
-    done.push({ ask: JSON.stringify(ask), text: text ?? missed(ask), ...(!text && { failed: true }), ...(what.length && { what }) })
+    if (!now.text && !then.text) {
+      done.push({ ask: asked, text: missed(ask), failed: true })
+      continue
+    }
+    // Some only make sense after another one that is waiting.
+    const waits = why !== undefined || !now.text
+    if (then.text) later = then.after
+    if (!waits) next = now.after
+    done.push(waits ? { ask: asked, text: proposed(then.text ?? now.text!), asks: true, ...(why && { why }) } : { ask: asked, text: now.text!, ...(now.what.length && { what: now.what }) })
   }
   return { puts: changesBetween(project, next), done }
 }
 
-/** Makes the changes an answer asked for. Returns what was done, and how to take all of it back. */
-export function makeEdits(id: string, asks: Ask[]): { done: Done[]; undo?: () => void } {
+/**
+ * Makes the changes an answer asked for, except those the author has to agree to first. Returns what was done, and
+ * how to take all of it back. `agreed` makes them all.
+ */
+export function makeEdits(id: string, asks: Ask[], agreed = false): { done: Done[]; undo?: () => void } {
   const project = store.getState().library.projects[id]
   if (!project || !asks.length) return { done: [] }
-  const { puts, done } = plan(project, asks)
+  const { puts, done } = plan(project, asks, agreed)
   if (!puts.length) return { done }
   store.dispatch(library.recordsPut({ project: id, puts }))
   // Finding who is in which scene is part of the change, so what is taken back is worked out from the outcome.

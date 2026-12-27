@@ -97,7 +97,7 @@ export function acceptUpdate(id: string, update: NoteUpdate): (() => void) | nul
       const { text, chapter } = update.learns!
       if (now) dispatch(library.entityPut({ project: id, entity: { ...now, learns: now.learns?.filter(l => l.text !== text || l.chapter !== chapter) } }))
     }
-  } else if (update.ask) undo = makeEdits(id, [update.ask as Record<string, unknown>]).undo
+  } else if (update.ask) undo = makeEdits(id, [update.ask as Record<string, unknown>], true).undo
   if (!undo) return null
   dispatch(library.updateSettled({ project: id, id: update.id }))
   return () => {

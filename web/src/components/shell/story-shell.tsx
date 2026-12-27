@@ -7,6 +7,7 @@ import { Milestones } from '@/components/shell/milestones'
 import { useWarm } from '@/components/shell/nav'
 import { Sidebar } from '@/components/shell/sidebar'
 import { Carries } from '@/components/story/connect'
+import { KeepSummaries } from '@/components/story/keep-summaries'
 import { LinkButton } from '@/components/ui/button'
 import { Empty } from '@/components/ui/bits'
 import { useProject, useStore } from '@/store/hooks'
@@ -75,6 +76,7 @@ export function StoryShell({ children }: { children: ReactNode }) {
       </button>
       <Milestones key={project.id} project={project} />
       {project.follows && <Carries key={`${project.id}-books`} id={project.id} follows={project.follows} />}
+      {project.summaries === 'auto' && <KeepSummaries key={`${project.id}-summaries`} id={project.id} />}
       {!focus && <Sidebar project={project} />}
       <div className={cn('min-w-0 flex-1', !focus && 'lg:py-2 lg:pr-2')}>
         <div

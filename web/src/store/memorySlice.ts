@@ -32,15 +32,26 @@ export interface Indexing {
   problem?: string
 }
 
+/** An answer on its way in. It joins its conversation when it is whole, so nothing is saved word by word. */
+export interface Live {
+  message: Message
+  /** What is going on, for as long as there are no words yet. */
+  stage: string
+}
+
+/** Names an answer on its way in by its story and its conversation. */
+export const liveKey = (project: string, talk: string) => `${project}/${talk}`
+
 export interface MemoryState {
   /** Whose stories these are. Null when signed out, undefined until that is known. */
   owner?: string | null
   talks: Record<string, Talk[]>
+  live: Record<string, Live>
   runs: Record<string, Run[]>
   indexing: Record<string, Indexing>
 }
 
-const initialState: MemoryState = { talks: {}, runs: {}, indexing: {} }
+const initialState: MemoryState = { talks: {}, live: {}, runs: {}, indexing: {} }
 const RUNS = 20
 
 const memorySlice = createSlice({
@@ -68,6 +79,19 @@ const memorySlice = createSlice({
       if (index >= 0) talk.messages[index] = payload.message
       else talk.messages.push(payload.message)
       talk.at = Date.now()
+    },
+    /** Takes a message and everything after it out, so its question can be asked again. */
+    untold(state, { payload }: PayloadAction<{ project: string; talk: string; from: string }>) {
+      const talk = state.talks[payload.project]?.find(t => t.id === payload.talk)
+      const index = talk?.messages.findIndex(m => m.id === payload.from) ?? -1
+      if (!talk || index < 0) return
+      talk.messages = talk.messages.map((m, i) => (i < index ? m : { id: m.id, from: m.from, text: [], cites: [], gone: true }))
+      talk.at = Date.now()
+    },
+    liveSet(state, { payload }: PayloadAction<{ project: string; talk: string; live?: Live }>) {
+      const key = liveKey(payload.project, payload.talk)
+      if (payload.live) state.live[key] = payload.live
+      else delete state.live[key]
     },
     ran(state, { payload }: PayloadAction<{ project: string; run: Run }>) {
       state.runs[payload.project] = [payload.run, ...(state.runs[payload.project] ?? [])].slice(0, RUNS)

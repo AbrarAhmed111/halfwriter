@@ -54,6 +54,12 @@ beforeEach(() => {
 })
 
 describe('saved conversations', () => {
+  it('don’t get back what was taken out on another device', () => {
+    const out = { ...msg('2'), text: [], gone: true }
+    expect(mergeTalk(talk('a', '1', '2', '3'), { ...talk('a', '1'), messages: [msg('1'), out] }).messages.map(m => [m.id, Boolean(m.gone)])).toEqual([['1', false], ['2', true], ['3', false]])
+    expect(mergeTalk({ ...talk('a', '1'), messages: [msg('1'), out] }, talk('a', '1', '2')).messages[1].gone).toBe(true)
+  })
+
   it('stay in this browser when signed out', () => {
     const one = openTalks(store, null)
     store.dispatch(memory.talkPut({ project: 'mine', talk: talk('a', '1') }))

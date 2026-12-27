@@ -197,6 +197,8 @@ export interface Thread {
   beats: { chapter: number; text: string }[]
   payoff?: number
   note: string
+  /** The author leaves it open on purpose, so nobody should try to answer it. */
+  unclear?: boolean
   /** The AI that noticed it, when one did. */
   ai?: Made
 }
@@ -339,6 +341,8 @@ export interface Project {
   follows?: Follows
   /** Where a record came from, by its id, when a story bible told it. */
   origins?: Record<string, Origin[]>
+  /** Whether an AI may keep the chapter summaries up to date. Missing until the author was asked. */
+  summaries?: 'auto' | 'off'
 }
 
 /** The place in a document that something in the story came from. */
@@ -375,12 +379,18 @@ export interface Message {
   notes?: Note[]
   /** What it changed in the story's notes, because the author asked. */
   done?: Done[]
-  /** The author took those changes back. */
+  /** The author took those changes back. Messages from before each change could be answered have only this. */
   undone?: boolean
   /** Changes to the pages it is suggesting, each as an edit the author decides about. */
   pages?: PageChange[]
   /** The answer whose changes it shows again. */
   recalls?: string
+  /** The answer isn't whole: it ran out of room, the connection was lost, or the author stopped it. */
+  cut?: 'length' | 'lost' | 'stopped'
+  /** What was read of the story for this answer. */
+  read?: Reading
+  /** Taken out by the author. Only its id stays, so that another device doesn't bring it back. */
+  gone?: boolean
 }
 
 export interface PageChange {
@@ -398,6 +408,20 @@ export interface Difference {
   now: string
 }
 
+/** What an answer rests on, by chapter. */
+export interface Reading {
+  /** Every word of these chapters. */
+  full: number[]
+  /** Some pages of these. */
+  part: number[]
+  /** Only a summary of these. */
+  sum: number[]
+  /** Only how these begin and end. */
+  ends: number[]
+  /** The question was about these, and they were not read in full. */
+  short: number[]
+}
+
 /** One change an answer made, or couldn't make. */
 export interface Done {
   /** As the co-writer asked for it. */
@@ -407,6 +431,13 @@ export interface Done {
   failed?: boolean
   /** Exactly what is different now. */
   what?: Difference[]
+  /** Not made yet: it deletes, merges or replaces something, so the author is asked first. */
+  asks?: boolean
+  /** What would be lost, or what it goes against. */
+  why?: string
+  /** The author said no to it. */
+  declined?: boolean
+  undone?: boolean
 }
 
 /** Something a conversation came up with, waiting for the author. */

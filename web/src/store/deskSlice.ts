@@ -1,5 +1,4 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { Message } from '@/utils/types'
 
 export type Theme = 'light' | 'dark'
 export type Font = 'modern' | 'classic' | 'typewriter'
@@ -46,7 +45,6 @@ export interface DeskState {
   engine: 'ready' | 'reading' | 'writing'
   /** Stories an AI is checking right now, and how many parts of each it has read. */
   checks: Record<string, { done: number; total: number } | undefined>
-  chats: Record<string, Message[]>
   /** Passage to scroll to once its scene is open. */
   jump: { scene: string; text: string } | null
   /** Text quoted into the next question to the co-writer. */
@@ -93,7 +91,6 @@ const initialState: DeskState = {
   failing: false,
   engine: 'ready',
   checks: {},
-  chats: {},
   jump: null,
   quoted: '',
   asked: '',
@@ -159,22 +156,6 @@ const deskSlice = createSlice({
       state.prefs.contextOff = off.includes(action.payload)
         ? off.filter(id => id !== action.payload)
         : [...off, action.payload]
-    },
-    said(state, action: PayloadAction<{ project: string; message: Message }>) {
-      const { project, message } = action.payload
-      const chat = (state.chats[project] ??= [])
-      const index = chat.findIndex(m => m.id === message.id)
-      if (index >= 0) chat[index] = message
-      else chat.push(message)
-    },
-    /** Takes a message and everything after it out, so its question can be asked again. */
-    unsaid(state, action: PayloadAction<{ project: string; from: string }>) {
-      const chat = state.chats[action.payload.project]
-      const index = chat?.findIndex(m => m.id === action.payload.from) ?? -1
-      if (index >= 0) chat.splice(index)
-    },
-    chatCleared(state, action: PayloadAction<string>) {
-      state.chats[action.payload] = []
     },
   },
 })

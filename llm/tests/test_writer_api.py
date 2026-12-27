@@ -233,7 +233,7 @@ def test_the_chat_answers_the_author_and_not_the_open_page():
     rules = " ".join(system.split())
     assert "still waiting for an answer" in rules and "Don't comment on it" in rules
     assert messages[0]["content"] == "how do jay dies?"
-    assert messages[-1]["content"].endswith("</found>\n\nThe author's message:\n?")
+    assert messages[-1]["content"].endswith("</found>\n\nThe author's message, a reply to what was just said:\n?")
 
 
 def test_planning_says_what_to_do_with_a_no():
@@ -258,6 +258,25 @@ def test_the_chat_can_change_the_notes_when_the_page_can_carry_it_out():
     assert '@@ {"do":"merge"' in system and "[jay] Jay (person)" in system
     assert "@@" not in prompt(task="chat", text="Who is Jay?")[0]
     assert '"do":' not in prompt(task="check", text="Jay left.", pieces=[entries])[0]
+
+
+@pytest.mark.parametrize("task", ["chat", "plan"])
+def test_the_partner_takes_a_position_and_keeps_facts_apart_from_ideas(task):
+    rules = " ".join(prompt(task=task, text="Is chapter 3 any good?", context="Jay left.")[0].split())
+    for rule in ("Take a position in the first sentence", "Give reasons from the text", "Name the biggest weakness plainly",
+                 "Challenge a questionable choice", "what would change your mind", "up to ten"):
+        assert rule in rules
+    for kind in ('"only an idea so far"', '"Ruled out by the author"', '"Meant to be unclear"', '"Already decided"',
+                 "is only a suggestion until the author has agreed to it", "only a summary"):
+        assert kind in rules
+    assert "{_" not in rules and "{{" not in rules
+
+
+def test_a_what_if_changes_nothing():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    rules = " ".join(prompt(task="chat", text="what if Jay died?", pieces=[entries])[0].split())
+    assert "what if Mara were his sister?" in rules and "add no line" in rules and '"against":' in rules
+    assert '@@ {"kind":"event"' in prompt(task="plan", text="What if Jay died?")[0]
 
 
 def test_a_rewrite_adds_nothing_to_the_plot():
@@ -557,6 +576,16 @@ def test_the_chat_hands_a_scene_over_only_when_the_page_can_show_the_change():
     new = prompt(task="chat", text="too casual", pieces=[entries], pages=True)[0]
     assert '"do":"page"' not in old and "can't change the pages of the book, the plan" in old
     assert '"do":"page"' in new and "can't change the plan, decisions or settings" in new and "{fixed}" not in old + new
+
+
+def test_a_few_words_after_an_answer_are_read_as_a_reply_to_it():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    scene = {"id": "c1s4", "name": "Chapter 1, scene 4", "text": "They sat.", "tier": "found"}
+    talk = [{"role": "user", "content": "provide me all characters list"}, {"role": "assistant", "content": "Jay, John."}]
+    system, messages, _ = prompt(task="chat", text="with little descriptions", pieces=[entries, scene], pages=True, history=talk)
+    assert messages[:2] == talk
+    assert messages[-1]["content"].endswith("The author's message, a reply to what was just said:\nwith little descriptions")
+    assert "Stay with what you two are talking about" in system and "Then it has none." in system
 
 
 def test_an_asked_for_change_may_touch_the_story_and_an_edit_may_not():

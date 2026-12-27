@@ -37,7 +37,7 @@ there was nothing to convert: an existing story is indexed the first time it is 
 | Kind | From | Can be hidden until a chapter |
 | --- | --- | --- |
 | Prose | Scenes, in pieces of about 180 words | |
-| Chapter summaries | Written by the author, or by their AI on request | |
+| Chapter summaries | Written by the author, or by their AI once the author agrees | |
 | People, places, things, groups, rules | People and World | |
 | Facts, relationships, events, open questions | People, World, Timeline, Plot | |
 | Plans: events, deaths, twists, hints, outlines | Plan | Yes |
@@ -45,7 +45,7 @@ there was nothing to convert: an existing story is indexed the first time it is 
 | Decisions, confirmed, proposed or ruled out | Plan | |
 | Premise, themes, conflicts, direction, ending | Plan | The ending, always |
 | Writing style and rules | Style | |
-| Planning conversations | Talk | Only used for planning |
+| Conversations | Talk, and the chat beside the page | The chat only looks back at itself. Planning may use all of them |
 
 **Cutting prose.** Paragraphs are never cut. A piece ends at a scene break or where two paragraphs share the fewest
 words, and avoids ending inside a conversation.
@@ -110,6 +110,28 @@ changes it later.
   (`Follows.rest`). Until they do, the answer for the nearest book counts for all of them. See `web/src/store/series.ts`.
 
 Pages of other books are not searched by meaning, and an answer names the book instead of linking to the page.
+
+## Talking about the book
+
+The chat beside the page and the Talk page share one engine (`web/src/memory/converse.ts`) and one look
+(`web/src/components/story/conversation.tsx`). The chat is a saved conversation with the fixed id `chat`, so it is kept
+in the browser and in the account like any other. An answer belongs to its conversation, not to a page: closing the
+panel or opening another page doesn't stop it.
+
+- **What the question is about is sent in full.** `subjectOf` in `ask.ts` tells whether that is the open scene, a chapter,
+  the ending or the whole book. Long scenes go in parts of 1,500 words. A broad question brings a line for every
+  chapter: its summary, or how it begins and ends when it has none.
+- **Every answer says what was read**, going by what the server really passed on: which chapters in full, which in part and
+  which only as a summary (`reading.ts`).
+- **The last ten exchanges are sent whole.** Older questions go along in a line each, and older answers are searched.
+- **Changes to notes.** Adding something happens at once and can be undone. Deleting, merging, replacing what the author
+  wrote, or anything that goes against the story waits for a yes (`risk` in `edits.ts`). A "what if" never changes anything.
+- **Taking a message out** leaves its id behind, marked `gone`, so another device doesn't bring it back.
+- **An answer that was cut off** keeps what came, says why, and can go on from its last whole sentence.
+- **"Meant to be unclear"** on an open question (Plot page) tells the co-writer not to answer it or call it a mistake.
+
+**Chapter summaries.** HalfWriter asks once for each story whether an AI may keep them up to date (`Project.summaries`).
+It waits 30 seconds after a chapter was left, or 10 minutes for the open one, and never replaces one the author wrote.
 
 ## Planning conversations
 
@@ -213,4 +235,7 @@ A short outage doesn't cause a switch, because the new AI has to read every stor
 - Indexing runs in the browser, so it pauses when the tab closes and picks up where it left off.
 - Claude can't embed. A writer who only uses Claude needs a second AI for searching by meaning.
 - Only Claude's prices are listed. Others show as unknown until they are added.
-- Chapter summaries by AI are written when the author asks, because they cost the author tokens.
+- Chapter summaries by AI need the author's yes, because they cost tokens. They are kept up to date only while the story is open.
+- An answer stops when the tab closes. What had come by then is kept, and can be continued.
+- Changes from the chat can be undone until the page is reloaded.
+- The check of the whole story (`web/src/check`) doesn't know yet what is meant to be unclear.

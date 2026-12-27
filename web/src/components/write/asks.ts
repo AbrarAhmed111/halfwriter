@@ -19,9 +19,45 @@ export const onlyAsks = (q: string) =>
   /^(?:(?:so|and|but|ok|okay|wait)[,\s]+)*(?:what|why|who|whom|whose|when|where|which|how)\b[^.!?\n]*\?+$/i.test(flat(q)) &&
   !/^(?:\w+[,\s]+)*?(?:how about|what about|what if|why (?:not|don['’]?t (?:you|we|u)))\b/i.test(flat(q))
 
+/** Asks to be told something, like a list or who someone is. */
+const TELLS = /\b(?:list|show|tell|give|provide|name|names|summar\w+|recap|explain|describe|who|what|which|where|when|how many)\b/i
+/** About how the writing is. Short words after that may well be meant for the page. */
+const ON_WRITING = /\b(?:scenes?|pages?|passages?|paragraphs?|dialogue|prose|think|opinion|feedback|review|improve|better|change|rewrite|edit)\b/i
+const INFO = 'descriptions?|details?|names?|ages?|roles?|jobs?|info(?:rmation)?|explanations?|examples?|reasons?|chapters?|numbers?|personalit(?:y|ies)|relation\\w*|backgrounds?|bios?|summar(?:y|ies)|intros?|introductions?'
+/** What is left of a sentence that only makes sense after the answer before it. */
+const REST = new RegExp(
+  '^(?:' +
+    [
+      `(?:with|without|include|including|plus|add|give|also|need|want)\\b.{0,40}\\b(?:${INFO})(?: (?:too|also|please|of (?:each|all|them|everyone|every one)(?: of them)?|for (?:each|all|them|everyone)(?: of them)?))*`,
+      `(?:(?:a )?(?:little|bit|few|some|more|less|fewer|short|brief|small) )+(?:${INFO})`,
+      '(?:(?:make|keep) (?:it|that|this|the list) )?(?:a (?:bit|little) |much |even )?(?:shorter|longer|briefer|simpler|brief|short|more detailed|less detailed)',
+      '(?:in|as) (?:a |an |one |two |three )?(?:short |simple |numbered |bulleted )?(?:table|list|bullets?|bullet points|points|order|alphabetical order|detail|sentences?|words?|lines?|paragraph)(?: each)?',
+      '(?:only|just) (?:the )?(?:main|important|major|minor|names?|men|women|first|last|top)(?: (?:ones?|characters?|people|names?))?',
+      '(?:all|every one|everyone|each)(?: of (?:them|it))?|again|go on|continue|more|the rest|and the (?:rest|others?)|others?',
+    ].join('|') +
+    ')$',
+  'i',
+)
+
+/**
+ * The question that a few words go on about: after “list all characters”, “with little descriptions” is about that
+ * list. The scene that happens to be open has nothing to do with it, however much the words sound like an edit.
+ */
+export function goesOnAbout(q: string, before: Message[]): string | undefined {
+  const [asked, answer] = before.slice(-2)
+  if (asked?.from !== 'you' || answer?.from !== 'ai' || asked.about || answer.failed) return
+  if (answer.pages?.length || answer.done?.length) return
+  const words = flat(q).replace(/^(?:(?:and|but|also|now|ok|okay|yes|please|pls|can you|could you|i want|i need)[,\s]+)+/i, '').replace(/(?:[\s,]+(?:please|pls|too|also))*[\s.!?]*$/i, '')
+  if (!REST.test(words)) return
+  const question = flat(asked.text.join(' '))
+  if (TELLS.test(question) && !ON_WRITING.test(question)) return question
+  // “With descriptions”, and then “shorter”.
+  return goesOnAbout(question, before.slice(0, -2))
+}
+
 /** The last answer that changed something, or suggested to. */
 export const lastChanged = (chat: Message[]) =>
-  [...chat].reverse().find(m => m.pages?.length || m.done?.some(d => !d.failed))
+  [...chat].reverse().find(m => m.pages?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined))
 
 /** The scene that some quoted words are from. The open one, when they could be from more than one. */
 function sceneOf(project: Project, quote: string, open: string) {

@@ -1,27 +1,20 @@
 'use client'
 
-import { ArrowUp, Search, Square, Trash2 } from 'lucide-react'
+import { Search, Trash2 } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
-import { NoteCard } from '@/components/story/note-card'
-import { Refs } from '@/components/story/refs'
-import { Source } from '@/components/story/source'
+import { AskSummaries } from '@/components/story/ask-summaries'
+import { Composer } from '@/components/story/composer'
+import { Conversation, JumpDown, useConversation, useEnd } from '@/components/story/conversation'
 import { StoryPage } from '@/components/story/story-page'
-import { AiMark } from '@/components/ui/ai-mark'
-import { Button, LinkButton } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { notify } from '@/components/ui/toast'
-import { chapters, historyOf } from '@/components/write/history'
-import { takeCites, unlabelled } from '@/components/write/context'
-import { bring } from '@/memory/bring'
-import { splitNotes } from '@/memory/notes'
+import { ask, stop } from '@/memory/converse'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { memory } from '@/store/memorySlice'
-import store from '@/store/store'
-import { clip } from '@/utils/cowriter'
-import { ago, cn, uid } from '@/utils/text'
-import type { Message, Note, Talk } from '@/utils/types'
-import { compose, WriterError } from '@/utils/writer'
+import { ago, uid } from '@/utils/text'
+import type { Talk } from '@/utils/types'
 
 const none: Talk[] = []
 const starts = [
@@ -40,123 +33,49 @@ export default function TalkPage() {
   const talks = useStore(s => s.memory.talks[project.id] ?? none)
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const run = useRef<AbortController | null>(null)
-  const end = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const open = params.get('open')
   const talk = talks.find(t => t.id === open)
   const base = `/projects/${project.id}/talk`
-
-  useEffect(() => () => run.current?.abort(), [open])
-  const count = talk?.messages.length
-  useEffect(() => {
-    // Some browsers answer with a promise, which an effect must not return.
-    void end.current?.scrollIntoView({ block: 'end' })
-  }, [count])
+  const at = useMemo(() => ({ project: project.id, talk: open ?? '' }), [project.id, open])
+  const { messages, busy, stage } = useConversation(at)
+  const { end, away, jump } = useEnd(messages, talk?.id)
 
   const found = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? talks.filter(t => t.title.toLowerCase().includes(q) || t.messages.some(m => m.text.join(' ').toLowerCase().includes(q))) : talks
   }, [talks, query])
 
-  const say = useCallback(
-    (id: string, message: Message) => app(memory.told({ project: project.id, talk: id, message })),
-    [app, project.id],
-  )
-
-  const ask = async (question: string) => {
-    const q = question.trim()
-    if (!q || busy) return
-    const before = talk?.messages ?? []
+  const send = (question: string) => {
+    if (!question.trim()) return
     const id = talk?.id ?? uid('talk')
-    if (!talk) {
-      app(memory.talkPut({ project: project.id, talk: { id, title: clip(q, 70), messages: [], at: Date.now() } }))
-      router.push(`${base}?open=${id}`)
-    }
+    ask({ project: project.id, talk: id }, question)
+    if (!talk) router.push(`${base}?open=${id}`)
     setText('')
-    say(id, { id: uid('msg'), from: 'you', text: [q], cites: [] })
-    const reply = uid('msg')
-    const show = (raw: string, more: Partial<Message> = {}, done = false) => {
-      const { text, notes } = splitNotes(raw)
-      const { text: clean, cites, refs } = takeCites(text, project)
-      say(id, {
-        id: reply, from: 'ai', text: clean.trim().split(/\n+/),
-        cites: done ? cites : [], ...(done && refs && { refs }), ...(done && notes.length && { notes }), ...more,
-      })
-    }
-    // Set a step later, because opening the new conversation stops whatever ran before it.
-    const control = new AbortController()
-    setTimeout(() => (run.current = control), 0)
-    setBusy(true)
-    show('')
-    try {
-      const made = await compose(
-        async () => ({
-          task: 'plan',
-          text: q,
-          read: await bring(project, { job: 'plan', scene: project.current, text: [...before.slice(-2).map(m => clip(m.text.join(' '), 300)), q].join(' ') }),
-          history: historyOf(before),
-        }),
-        {
-          project: project.id,
-          onText: (soFar, ai) => show(soFar, { ai }),
-          signal: control.signal,
-        },
-      )
-      if (made) show(made.text, { ai: made.ai }, true)
-    } catch (error) {
-      if (!control.signal.aborted) {
-        show(error instanceof WriterError ? error.message : 'Something went wrong. Try again.', { failed: true, passing: !(error instanceof WriterError) || error.passing })
-        setText(typed => typed || q)
-      }
-    }
-    setBusy(false)
-  }
-
-  const settle = (message: Message, note: Note) => {
-    // The answer may have changed since this was drawn.
-    const now = store.getState().memory.talks[project.id]?.find(t => t.id === open)?.messages.find(m => m.id === message.id)
-    if (now && open) say(open, { ...now, notes: now.notes?.map(n => (n.id === note.id ? note : n)) })
+    jump()
   }
 
   const remove = (gone: Talk) => {
+    stop({ project: project.id, talk: gone.id })
     app(memory.talkRemoved({ project: project.id, id: gone.id }))
     if (gone.id === open) router.push(base)
     notify('Conversation deleted', () => app(memory.talkPut({ project: project.id, talk: gone })))
   }
 
   const box = (
-    <form
-      onSubmit={e => {
-        e.preventDefault()
-        void ask(text)
-      }}
-      className="flex items-end gap-1.5 rounded-xl border border-line bg-raised p-1.5 focus-within:border-pencil focus-within:ring-4 focus-within:ring-pencil/10"
-    >
-      <textarea
-        rows={2}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            void ask(text)
-          }
-        }}
-        aria-label="What’s on your mind?"
-        placeholder={talk ? 'Go on' : 'What if John survives the fire?'}
-        className="no-zoom min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-md placeholder:text-ink-3 focus:outline-none"
-      />
-      {busy ? (
-        <button type="button" aria-label="Stop" onClick={() => run.current?.abort()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-key text-key-ink">
-          <Square className="h-3 w-3 fill-current" />
-        </button>
-      ) : (
-        <button type="submit" aria-label="Ask" disabled={!text.trim()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-pencil text-pencil-ink transition-opacity disabled:opacity-30">
-          <ArrowUp className="h-5 w-5" />
-        </button>
-      )}
-    </form>
+    <Composer
+      project={project}
+      value={text}
+      onChange={setText}
+      onSend={() => send(text)}
+      onStop={() => stop(at)}
+      busy={busy}
+      label="What’s on your mind?"
+      placeholder={talk ? 'Go on' : 'What if John survives the fire?'}
+      box={field}
+      rows={talk ? 1 : 2}
+      className="rounded-xl"
+    />
   )
 
   if (talk)
@@ -175,42 +94,21 @@ export default function TalkPage() {
           </>
         }
       >
-        <div className="space-y-6" aria-live="polite" aria-busy={busy}>
-          {talk.messages.map((m, i) =>
-            m.from === 'you' ? (
-              <p key={m.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg rounded-br-sm bg-key-wash px-4 py-2.5 font-medium">
-                {m.text.join('\n')}
-              </p>
-            ) : (
-              <div key={m.id} className="space-y-3">
-                <AiMark made={m.ai} named className="flex" />
-                {m.text.map((p, j) => (
-                  <p key={j} className={cn('max-w-[68ch] text-md', busy && i === talk.messages.length - 1 && j === m.text.length - 1 && 'pencil-caret')}>
-                    {unlabelled(p)}
-                  </p>
-                ))}
-                {m.failed && !m.passing && (
-                  <LinkButton href="/settings" size="sm">
-                    Open Settings
-                  </LinkButton>
-                )}
-                {(m.cites.length > 0 || m.refs) && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {chapters(project, m.cites).map(c => (
-                      <Source key={c} project={project} scene={c} />
-                    ))}
-                    <Refs project={project} ids={m.refs} />
-                  </div>
-                )}
-                {m.notes?.map(n => (
-                  <NoteCard key={n.id} project={project} note={n} onSettle={note => settle(m, note)} />
-                ))}
-              </div>
-            ),
+        <Conversation project={project} at={at} messages={messages} busy={busy} stage={stage} scene={project.current} />
+        {!busy && (
+          <div className="mt-8 max-w-[68ch]">
+            <AskSummaries project={project} />
+          </div>
+        )}
+        <div className="sticky bottom-4 z-10 mt-8">
+          {away && (
+            <div className="absolute inset-x-0 bottom-full flex justify-center pb-2">
+              <JumpDown onClick={jump} />
+            </div>
           )}
+          {box}
         </div>
-        <div className="sticky bottom-4 mt-8">{box}</div>
-        <div ref={end} />
+        {end}
       </StoryPage>
     )
 
@@ -223,7 +121,7 @@ export default function TalkPage() {
       {box}
       <div className="mt-4 flex flex-wrap gap-2">
         {starts.map(s => (
-          <button key={s} type="button" onClick={() => ask(s)} className="rounded-lg bg-pencil-wash px-4 py-2.5 text-left font-medium text-pencil transition-colors hover:bg-pencil-line/60">
+          <button key={s} type="button" onClick={() => send(s)} className="rounded-lg bg-pencil-wash px-4 py-2.5 text-left font-medium text-pencil transition-colors hover:bg-pencil-line/60">
             {s}
           </button>
         ))}

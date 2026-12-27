@@ -116,7 +116,7 @@ export function readUpdates(text: string, project: Project, batch: Batch): { upd
         do: what, ...(what === 'add' ? { kind, name: line(said.name ?? said.who, 80) } : { who }), set, add, drop,
         ...(what === 'bond' && { to, text }),
       }).filter(([, v]) => v !== undefined))
-      if (plan(project, [ask]).puts.length) update = { ...base, ask }
+      if (plan(project, [ask], true).puts.length) update = { ...base, ask }
     }
     if (!update) {
       lost++
@@ -143,7 +143,7 @@ export function changesOf(project: Project, update: NoteUpdate): { label: string
   if (update.learns) return project.entities.some(e => e.id === update.who)
     ? [{ label: `Finds out in chapter ${update.learns.chapter}`, was: '', now: update.learns.text }] : []
   if (!update.ask) return []
-  const { puts, done } = plan(project, [update.ask])
+  const { puts, done } = plan(project, [update.ask], true)
   if (update.ask.do === 'bond') return done[0]?.failed ? [] : [{ label: 'Relationship', was: '', now: done[0].text }]
   return puts.filter(p => p.list === 'entities').flatMap(p => {
     const [was, now] = [p.was as Entity | undefined, p.now as Entity | undefined]

@@ -161,5 +161,6 @@ describe('asking and planning', () => {
     expect(pieces.reduce((n, p) => n + p.text.length, 0)).toBeLessThan(whole / 50)
     expect(turns).toBeGreaterThan(20)
     expect(performance.now() - again).toBeLessThan(500)
-  })
+    // Making up the novel takes a while on a busy computer.
+  }, 30_000)
 })

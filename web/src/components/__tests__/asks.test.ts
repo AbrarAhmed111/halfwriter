@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { asksWhatChanged, lastChanged, onlyAsks, wishesOf } from '@/components/write/asks'
+import { asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, wishesOf } from '@/components/write/asks'
 import { historyOf } from '@/components/write/history'
 import type { EditSession } from '@/edit/types'
 import { novel } from '@/memory/__fixtures__/story'
@@ -23,6 +23,24 @@ describe('what the author wants from the chat', () => {
     for (const q of ['why did you do that?', 'Who is Mr Qureshi?', 'so what is his role?']) expect([q, onlyAsks(q)]).toEqual([q, true])
     for (const q of ['WRITE IT ON THE SCENE TOO', 'can you rename Jay to John?', 'why is he called Jay? he is John', 'how about you make him colder?', 'why don’t you call him John?', 'what if he was colder?'])
       expect([q, onlyAsks(q)]).toEqual([q, false])
+  })
+
+  it('knows when a few words go on about the last answer', () => {
+    const list = [you('provide me all characters list'), ai({ text: ['Jay, John, Fahad.'] })]
+    for (const q of ['with little descriptions', 'with descriptions too', 'and with their ages', 'a little more detail', 'shorter', 'make it shorter please', 'in a table', 'only the main ones', 'add a short description for each', 'the rest?'])
+      expect([q, goesOnAbout(q, list)]).toEqual([q, 'provide me all characters list'])
+    const longer = [...list, you('with little descriptions'), ai({ text: ['Jay: a pilot.'] })]
+    expect(goesOnAbout('shorter', longer)).toBe('provide me all characters list')
+  })
+
+  it('leaves words that ask for a change, or start something new', () => {
+    const list = [you('provide me all characters list'), ai({})]
+    for (const q of ['add more description to this scene', 'make the scene shorter', 'Jay is his brother', 'only John survives', 'who is Jay?', 'make him colder', 'add a character called Lena', 'with a knife'])
+      expect([q, goesOnAbout(q, list)]).toEqual([q, undefined])
+    // After talk about the writing itself, “shorter” can be meant for the page.
+    expect(goesOnAbout('shorter', [you('what do you think of this scene?'), ai({})])).toBeUndefined()
+    expect(goesOnAbout('shorter', [you('make it colder'), ai({ pages: [{ edit: 'e', scene: first.id, ask: '' }] })])).toBeUndefined()
+    expect(goesOnAbout('shorter', [])).toBeUndefined()
   })
 
   it('finds the last answer that changed something', () => {

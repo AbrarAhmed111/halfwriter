@@ -28,11 +28,11 @@ function full(): Project {
   return {
     ...base,
     author: 'Ada', art: 'data:image/jpeg;base64,/9j/4AA=', days: { '2026-12-26': 12 }, due: '2027-03-01',
-    leave: [{ scene: 'c1s1', text: 'Exactly so.' }], noticed: { c1s1: 'x' }, unwanted: ['u'],
+    leave: [{ scene: 'c1s1', text: 'Exactly so.' }], noticed: { c1s1: 'x' }, unwanted: ['u'], summaries: 'auto',
     facts: [{ id: 'f', entity: 'john', text: 't', status: 'canon', scene: 'c1s1', quote: 'q', confidence: 0.5 }],
     issues: [{ id: 'i', kind: 'World rule', title: 't', why: 'w', earlier: excerpt, now: excerpt, canon: 'c', fix: 'f', status: 'ignored', ai }],
     checked: { at: 5, stamp: 's', lost: 1, ai },
-    threads: [{ id: 't', name: 'n', question: 'q', status: 'dormant', beats: [{ chapter: 1, text: 'b' }], payoff: 9, note: '', ai }],
+    threads: [{ id: 't', name: 'n', question: 'q', status: 'dormant', beats: [{ chapter: 1, text: 'b' }], payoff: 9, unclear: true, note: '', ai }],
     events: [{ id: 'e', title: 't', detail: 'd', year: -40, season: 'Winter', day: '', chapter: 1, who: ['john'], place: 'x', ai }],
     snapshots: [{ id: 's', scene: 'c1s1', at: 1, label: 'l', by: 'ai', ai, html: '<p>Old <em>words</em></p>' }],
     style: { ...base.style, tone: ['dry'], sample: 'x' },

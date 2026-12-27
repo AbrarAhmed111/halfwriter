@@ -7,7 +7,7 @@ import { Origins } from '@/components/story/origins'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
 import { AiMark } from '@/components/ui/ai-mark'
-import { Empty } from '@/components/ui/bits'
+import { Empty, Toggle } from '@/components/ui/bits'
 import { burst } from '@/components/ui/burst'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
@@ -47,7 +47,8 @@ export default function PlotPage() {
     )
 
   // One from a story bible may not have come up on the page yet. It can't be forgotten before that.
-  const gap = (t: Thread) => (t.beats.length ? now - t.beats[t.beats.length - 1].chapter : 0)
+  // One left open on purpose can't be forgotten either.
+  const gap = (t: Thread) => (t.beats.length && !t.unclear ? now - t.beats[t.beats.length - 1].chapter : 0)
   const open = threads.filter(t => t.status !== 'resolved')
   const groups = [
     {
@@ -143,6 +144,7 @@ function Question({
             <AiMark made={thread.ai} className="ml-2 align-[-0.15em]" />
           </span>
           <span className="mt-0.5 block text-ink-2">{thread.question}</span>
+          {thread.unclear && !done && <span className="mt-1 block text-sm font-semibold text-ink-3">Meant to be unclear</span>}
           {quiet > 0 && (
             <span className="tnum mt-1 block text-sm font-semibold text-draft">
               Not mentioned for {quiet} chapters
@@ -201,6 +203,15 @@ function Question({
             </div>
           )}
           <Origins project={project} id={thread.id} className="mt-3" />
+          {!done && (
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
+              <div>
+                <p className="font-semibold">Meant to be unclear</p>
+                <p className="text-sm text-ink-2">Your co-writer won’t try to answer it or call it a mistake.</p>
+              </div>
+              <Toggle label="Meant to be unclear" on={Boolean(thread.unclear)} onChange={on => app(library.threadUnclear({ project: project.id, id: thread.id, on }))} />
+            </div>
+          )}
           <Button
             className="mt-4"
             onClick={e => {

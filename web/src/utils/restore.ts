@@ -281,6 +281,7 @@ const thread = record<Thread>({
   status: or(one('active', 'unresolved', 'dormant', 'resolved'), 'active'),
   beats: list(record<Thread['beats'][number]>({ chapter: or(count, 1), text: words })),
   payoff: count,
+  unclear: yes,
   note: words,
   ai: made,
 })
@@ -392,6 +393,7 @@ const project = record<Project>({
   noticed: map(text),
   updates: maybeRecords(noteUpdate, 'update'),
   unwanted: maybeList(text),
+  summaries: one('auto', 'off'),
 })
 
 /** More than any story needs, and still quick to read. */

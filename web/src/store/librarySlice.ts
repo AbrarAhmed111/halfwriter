@@ -167,7 +167,7 @@ const librarySlice = createSlice({
         payload,
       }: In<{
         change: Partial<
-          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'due' | 'current' | 'overview'>
+          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'due' | 'current' | 'overview' | 'summaries'>
         >
       }>,
     ) {
@@ -372,6 +372,12 @@ const librarySlice = createSlice({
     threadSet(state, { payload }: In<{ id: string; status: ThreadStatus }>) {
       const thread = state.projects[payload.project].threads.find(t => t.id === payload.id)
       if (thread) thread.status = payload.status
+    },
+    /** Left open on purpose, or not after all. */
+    threadUnclear(state, { payload }: In<{ id: string; on: boolean }>) {
+      const thread = state.projects[payload.project].threads.find(t => t.id === payload.id)
+      if (thread && payload.on) thread.unclear = true
+      else delete thread?.unclear
     },
 
     snapshotTaken(
