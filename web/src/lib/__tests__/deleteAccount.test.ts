@@ -1,3 +1,5 @@
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { emptyProject } from '@/data'
 import { ais } from '@/store/aisSlice'
@@ -94,8 +96,26 @@ const others = {
   'sb-other-auth-token': '{}',
 }
 
+/** Story bibles and edits of signed-out stories, kept as shelf.ts does. */
+const shelf = (name: string, use: (docs: IDBObjectStore) => IDBRequest) =>
+  new Promise<unknown>((done, fail) => {
+    const opening = indexedDB.open(name, 1)
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore('docs', { keyPath: ['story', 'id'] }).createIndex('story', 'story')
+    }
+    opening.onerror = () => fail(opening.error)
+    opening.onsuccess = () => {
+      const change = opening.result.transaction('docs', 'readwrite')
+      const asked = use(change.objectStore('docs'))
+      change.oncomplete = () => (opening.result.close(), done(asked.result))
+    }
+  })
+const put = (name: string, story: string) => shelf(name, docs => docs.put({ story, id: 'one' }))
+const kept = (name: string) => shelf(name, docs => docs.getAllKeys())
+
 let stopKeys = () => {}
 beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory()
   held.clear()
   heard.clear()
   rows.clear()
@@ -155,6 +175,28 @@ describe('deleting an account', () => {
     expect(held.has(accountKey('emily'))).toBe(false)
     expect(held.has(talksKey('emily'))).toBe(false)
     expectOthersKept()
+  })
+
+  it.each(['halfwriter-edits', 'halfwriter-bibles'])('clears what %s kept of stories that moved into the account', async name => {
+    await put(name, 'moved')
+    await put(name, 'stray')
+    answer(200)
+    expect(await deleteAccount('emily')).toBe('deleted')
+    expect(await kept(name)).toEqual([['stray', 'one']])
+    // The other one was never made, and still isn't, so the app can set it up later.
+    expect((await indexedDB.databases()).map(d => d.name)).toEqual([name])
+  })
+
+  it('is deleted all the same when the browser’s database is out of order', async () => {
+    const said = jest.spyOn(console, 'error').mockImplementation(() => {})
+    jest.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Out of order')
+    })
+    answer(200)
+    expect(await deleteAccount('emily')).toBe('deleted')
+    expect(held.has(accountKey('emily'))).toBe(false)
+    expect(said).toHaveBeenCalledTimes(2)
+    said.mockRestore()
   })
 
   it('clears it again when another tab puts it back while closing', async () => {
