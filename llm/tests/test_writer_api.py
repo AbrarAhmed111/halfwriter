@@ -281,6 +281,30 @@ def test_a_what_if_changes_nothing():
     assert '@@ {"kind":"event"' in prompt(task="plan", text="What if Jay died?")[0]
 
 
+def test_what_the_author_tells_is_handed_over_and_never_saved_by_the_answer():
+    entries = {"id": "entries", "name": "Everyone and everything in the notes", "text": "- [jay] Jay (person)", "tier": "story"}
+    for task in ("chat", "plan"):
+        rules = " ".join(prompt(task=task, text="Jay is her son.", pieces=[entries], tells=True)[0].split())
+        assert '@@ {"do":"told"' in rules and "Never say that you saved it" in rules and "copied exactly from the author's" in rules
+        assert '{"kind":"event"' not in rules and "{tell" not in rules and "{told" not in rules
+    chat = " ".join(prompt(task="chat", text="Jay is her son.", pieces=[entries], tells=True)[0].split())
+    # Only being asked is a reason to change the notes.
+    assert "Telling you something is not asking for a change" in chat and "is wrong or missing, make it" not in chat
+    # A page from before the update can't show the card.
+    assert '"do":"told"' not in prompt(task="chat", text="Jay is her son.", pieces=[entries])[0]
+    # Without entries to change there is still something to tell.
+    assert '"do":"told"' in prompt(task="chat", text="Jay is her son.", tells=True)[0]
+
+
+async def test_what_was_told_is_read_as_the_authors_own_words():
+    system, messages, _ = prompt(task="told", context='<section id="S1">\nJay is her son.\n</section>')
+    rules = " ".join(system.split())
+    assert messages[-1]["content"].startswith("<section")
+    for kind in ('"belief"', '"rumour"', '"ask":', '"as":', '"from":5', '{"kind":"bond"', "Never change what the author means"):
+        assert kind in rules
+    assert "<source>talk</source>" in " ".join(prompt(task="compare", context="T1")[0].split())
+
+
 def test_a_rewrite_adds_nothing_to_the_plot():
     assert "Never add events, characters or facts" in prompt(task="rewrite", action="expand", text="It was cold.")[0]
 
@@ -594,7 +618,7 @@ async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(pr
     assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
 
 
-@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("conflicts", "continuity"), ("review", "across it")])
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("told", "just told"), ("conflicts", "continuity"), ("review", "across it")])
 def test_importing_and_checking_send_only_what_they_were_handed(task, said):
     system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
     assert said in system
