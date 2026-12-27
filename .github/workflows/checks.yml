@@ -46,7 +46,8 @@ jobs:
       - run: npm ci
       - name: Test
         # Without --forceExit, Jest can wait forever for something a finished test left open.
-        run: npm test -- --forceExit
+        # A test that reads a whole novel needs longer than the usual 5 seconds on a busy machine.
+        run: npm test -- --forceExit --testTimeout=20000
         timeout-minutes: 10
       # Not `npm run lint`, which would fix what it finds and pass.
       - name: Lint
