@@ -2,15 +2,14 @@
 
 Written 27 December 2026, from the code at `cabbdfa`. The assessment describes the app as it was then.
 
-**Built since, on `safe-editing`:** the version before each AI change, formatting that survives, and clear refusals
-when a text or the author's rules don't fit (from Phase 0); Phases 2 to 4 apart from moving versions to their own
-table. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
+**Built since:** all phases, apart from moving old versions to their own table. From Phase 0, the version before each AI change, formatting that survives, and clear refusals
+when a text or the author's rules don't fit; one saved, honest chat (Phase 1); Phases 2 to 4. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
 A talk with a character isn't saved, and what they are sent from the pages can't tell being there from being spoken of.
 There is no separate pass over the joins between
 parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
 on any of it yet.
 
-**Phase 5, on `claude/book-review-1de910`:** the Check section has tabs for contradictions, an editor's opinion,
+**Phase 5:** the Check section has tabs for contradictions, an editor's opinion,
 repetition and pacing. Repetition and pacing are counted without an AI. The opinion reads only the scenes that changed,
 and leaves out anything whose quote isn't in the story. A thread can say where a clue is planted, comes up again and is
 paid off. The opinion has only been tried with made-up answers, never with a live AI.
