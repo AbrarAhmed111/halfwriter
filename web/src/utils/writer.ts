@@ -1,5 +1,6 @@
 import { notify } from '@/components/ui/toast'
 import { ais, anyConnected } from '@/store/aisSlice'
+import type { Mode } from '@/edit/types'
 import type { Gathered } from '@/memory/gather'
 import { memory, type Run } from '@/store/memorySlice'
 import store from '@/store/store'
@@ -13,8 +14,9 @@ export type Job =
   | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts' | 'verify'; context: string }
   | { task: 'summary'; text: string }
+  | { task: 'edit'; mode: Mode; text: string; context: string; idea: string; read: Gathered; avoid: string[] }
   | { task: 'rewrite'; text: string; action: Exclude<ActionId, 'ask'>; read: Gathered; avoid: string[] }
 
 export interface Turn {
@@ -123,7 +125,7 @@ function note(
   const looked = (given?.sent ?? []).flatMap(s => (of(s.id)?.tier === 'found' ? [of(s.id)!.score] : []))
   const run: Run = {
     at: Date.now(),
-    job: job.task === 'rewrite' ? job.action : job.task,
+    job: job.task === 'rewrite' ? job.action : job.task === 'edit' ? job.mode : job.task,
     ...ai,
     ...usage,
     relevance: looked.length ? looked.reduce((sum, s) => sum + s, 0) / looked.length : null,
@@ -166,11 +168,14 @@ export async function compose(
     project,
     onText,
     signal,
+    only,
   }: {
     project: string
     /** Also told which AI is writing. */
     onText: (soFar: string, ai?: Made) => void
     signal: AbortSignal
+    /** The one AI to ask, for work that has to stay in one hand. Its other keys may still take over. */
+    only?: Made
   },
 ): Promise<{ text: string; cut: boolean; ai?: Made } | null> {
   const { ais: mine, desk } = store.getState()
@@ -180,12 +185,15 @@ export async function compose(
     throw new WriterError(problems.local)
   const job = typeof asked === 'function' ? await asked() : asked
   if (signal.aborted) return null
-  const thinking = job.task !== 'lines' && job.task !== 'rewrite'
+  const thinking = job.task !== 'lines' && job.task !== 'rewrite' && job.task !== 'edit'
   // The AI that writes is at the top of the list in Settings.
-  const route = routeFor(mine, thinking ? models.analysis : models.writing, localOnly, Date.now(), [
+  const whole = routeFor(mine, thinking ? models.analysis : models.writing, localOnly, Date.now(), [
     models.writing,
     ...order,
   ])
+  const route = only
+    ? whole.filter(stop => stop.provider === only.provider).map(stop => ({ ...stop, model: only.model, backup: '' }))
+    : whole
   if (!route.length) throw new WriterError(failureMessage([]))
 
   let text = ''

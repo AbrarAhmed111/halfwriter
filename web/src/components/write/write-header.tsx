@@ -13,6 +13,7 @@ import {
   NotebookText,
   Plus,
   Scan,
+  SpellCheck,
   SquarePen,
 } from 'lucide-react'
 import { useRouter } from '@/components/shell/nav'
@@ -132,6 +133,11 @@ export function WriteHeader({
               label: 'Who and where',
               icon: <SquarePen />,
               onSelect: onDetails,
+            },
+            {
+              label: 'Edit this chapter',
+              icon: <SpellCheck />,
+              onSelect: () => router.push(`/projects/${project.id}/edit`),
             },
             {
               label: 'Older versions',

@@ -167,3 +167,44 @@ def test_a_long_list_of_secrets_is_sent_whole_when_there_is_room():
 def test_tags_are_explained_only_when_there_are_some():
     assert "<br>" not in " ".join(prompt_for(edit(5)).system)
     assert "<br> for a line" in " ".join(prompt_for(edit(5, text="She was <i>gone</i>.")).system)
+
+
+MODES = ("proofread", "copy", "line", "deep", "develop")
+
+
+def passage(mode, text="[P1] She ran.", **more):
+    return WriterRequest(**{"task": "edit", "mode": mode, "ais": [AI], "text": text, **more})
+
+
+def test_every_way_of_editing_has_its_own_job_and_limits():
+    systems = {mode: " ".join(prompt_for(passage(mode)).system) for mode in MODES}
+    assert len(set(systems.values())) == 5
+    for mode, system in systems.items():
+        assert '{"done":true}' in system and "{{" not in system and "{job}" not in system
+        assert ('"to":' in system) == (mode != "develop")
+        assert ("Never add an event" in system) == (mode != "develop")
+    assert "Never replace a correct word" in systems["proofread"]
+    assert '"p":"P12-P14"' in systems["deep"] and '"P12-P14"' not in systems["line"]
+    assert '"note"' not in systems["copy"] and '"note"' in systems["line"]
+    # A consultant may speak openly about the plan. An editor's words end up in the book.
+    assert "for your eyes only" in systems["line"] and "for your eyes only" not in systems["develop"]
+
+
+def test_an_edit_carries_what_came_before_and_what_was_asked():
+    asked = prompt_for(passage("line", context="He sat.", idea="Keep it short", avoid=["She sprinted."]))
+    said = asked.messages[-1]["content"]
+    assert said.index("He sat.") < said.index("[P1] She ran.") < said.index("Keep it short") < said.index("She sprinted.")
+    assert not asked.fitted.sent
+
+
+def test_an_edit_is_refused_when_it_can_not_be_done_whole():
+    secrets = piece("intents", n=1500, must=True, tier="scene")
+    assert fits(passage("proofread", "[P1] " + "word " * 300), by_letters, 4096)
+    assert not fits(passage("line", pieces=[secrets]), by_letters, 4096)
+    assert not fits(passage("develop", "[P1] " + "word " * 9000), by_letters, 8192)
+    assert fits(passage("develop", "[P1] " + "word " * 9000), by_letters, 128_000)
+
+
+def test_the_second_reading_gets_only_the_two_versions():
+    prompt = prompt_for(WriterRequest(task="verify", ais=[AI], context="1\nbefore: a\nafter: b"))
+    assert len(prompt.system) == 1 and prompt.messages[0]["content"] == "1\nbefore: a\nafter: b"

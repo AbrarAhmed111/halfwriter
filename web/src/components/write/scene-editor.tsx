@@ -12,6 +12,7 @@ import {
   useState,
   type MutableRefObject,
 } from 'react'
+import { useRouter } from '@/components/shell/nav'
 import type { Anchor } from '@/components/ui/overlay'
 import { notifyDone, notifyOops } from '@/components/ui/toast'
 import { desk } from '@/store/deskSlice'
@@ -78,6 +79,7 @@ export function SceneEditor({
   api: MutableRefObject<EditorApi | null>
 }) {
   const app = useApp()
+  const router = useRouter()
   const prefs = usePrefs()
   const jump = useStore(s => s.desk.jump)
   const focus = useStore(s => s.desk.focus)
@@ -815,6 +817,15 @@ export function SceneEditor({
               app(desk.quotedSet(text))
               app(desk.prefsSet({ panel: 'chat' }))
               setSelection(null)
+            }}
+            onEdit={() => {
+              const { doc } = editor.state
+              const inside = blocksIn(doc, { from: 0, to: doc.content.size }).flatMap((b, i) =>
+                b.to > selection.from && b.from < selection.to ? [i] : [])
+              if (inside.length)
+                router.push(
+                  `/projects/${project.id}/edit?scene=${scene.id}&from=${inside[0]}&to=${inside[inside.length - 1]}`,
+                )
             }}
             onClose={() => setSelection(null)}
           />

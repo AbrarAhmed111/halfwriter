@@ -153,7 +153,7 @@ function Contents({ project, onSettings }: { project: Project; onSettings: () =>
       label: 'Write',
       slug: 'write',
       icon: PenLine,
-      on: ['write', 'history', 'export'],
+      on: ['write', 'edit', 'history', 'export'],
     },
     {
       label: 'Story',

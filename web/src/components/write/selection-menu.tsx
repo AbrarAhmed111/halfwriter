@@ -16,12 +16,15 @@ export function SelectionMenu({
   anchor,
   onAction,
   onAsk,
+  onEdit,
   onClose,
 }: {
   editor: Editor
   anchor: Anchor
   onAction: (action: ActionId) => void
   onAsk: () => void
+  /** Opens the editor's desk, where every change is decided one by one. */
+  onEdit: () => void
   onClose: () => void
 }) {
   const [more, setMore] = useState(false)
@@ -104,6 +107,9 @@ export function SelectionMenu({
               {a.label}
             </button>
           ))}
+          <button type="button" className={item} onClick={onEdit}>
+            Edit change by change
+          </button>
         </div>
       )}
     </Floating>

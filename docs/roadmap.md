@@ -1,6 +1,12 @@
 # HalfWriter roadmap: a partner, a consultant and an editor
 
-Written 27 December 2026, from the code at `cabbdfa`. Nothing described as new has been built.
+Written 27 December 2026, from the code at `cabbdfa`. The assessment describes the app as it was then.
+
+**Built since, on `safe-editing`:** the version before each AI change, formatting that survives, and clear refusals
+when a text or the author's rules don't fit (from Phase 0); Phases 2 to 4 apart from moving versions to their own
+table, "Leave this alone" marks and feedback on the whole book at once. There is no separate pass over the joins between
+parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
+on any of it yet.
 
 **The aim:** authors write their own stories. The AI helps them think, critiques honestly and edits carefully. It never
 takes over, and never changes the story without the author seeing it.

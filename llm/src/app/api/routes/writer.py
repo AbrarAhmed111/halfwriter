@@ -127,6 +127,10 @@ def usage_of(request: WriterRequest, event: Finished, prompt: Prompt, count) -> 
     }
 
 
+# Seconds without a word before an AI that reads closely is given up on.
+SLOW = 120.0
+
+
 async def events(request: WriterRequest, writer: Optional[str]) -> AsyncIterator[Dict[str, Any]]:
     deployments, unusable = deployments_for(request.ais, writer)
     for event in unusable:
@@ -151,7 +155,9 @@ async def events(request: WriterRequest, writer: Optional[str]) -> AsyncIterator
         asked.update(prompt=prompt, count=count)
         return Ask(prompt.system, prompt.messages, prompt.max_tokens, prompt.effort)
 
-    gateway = LLMGateway(deployments, timeout=get_settings().GATEWAY_TIMEOUT_SECONDS)
+    # An editor who thinks before the first word would be taken for one that is gone, and rested for nothing.
+    patience = SLOW if request.task in ("edit", "verify", "conflicts") else 0
+    gateway = LLMGateway(deployments, timeout=max(patience, get_settings().GATEWAY_TIMEOUT_SECONDS))
     try:
         async with aclosing(gateway.stream(ask_for=ask_for)) as stream:
             async for event in stream:

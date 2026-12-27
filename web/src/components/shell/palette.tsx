@@ -167,6 +167,7 @@ function Finder({
       })
       ;[
         ['Write', 'write'],
+        ['Edit', 'edit'],
         ['People', 'bible'],
         ['Plan', 'plan'],
         ['Talk', 'talk'],

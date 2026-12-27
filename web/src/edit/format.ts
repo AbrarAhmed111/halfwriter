@@ -1,5 +1,5 @@
 import { Fragment, Slice, type Mark, type Node, type Schema } from '@tiptap/pm/model'
-import type { Transaction } from '@tiptap/pm/state'
+import type { Transform } from '@tiptap/pm/transform'
 
 /**
  * The page as an AI gets to see it: one line for each paragraph, with small tags for italics, bold and line breaks.
@@ -98,7 +98,7 @@ function isPlain(doc: Node, { from, to }: Range) {
  * Puts a new version of a passage in its place. False, with nothing done, when it can't be done without harming
  * the layout: its tags are broken, or its paragraphs no longer match up around a heading, a quote or a divider.
  */
-export function putBack(tr: Transaction, range: Range, text: string): boolean {
+export function putBack(tr: Transform, range: Range, text: string): boolean {
   const { doc } = tr
   const { schema } = doc.type
   const blocks = blocksIn(doc, range)
