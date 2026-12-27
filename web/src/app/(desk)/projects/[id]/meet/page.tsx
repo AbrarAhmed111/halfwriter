@@ -173,7 +173,7 @@ export default function MeetPage() {
             <Button type="submit" look="primary" aria-label="Send" className="h-11" disabled={!text.trim()}><ArrowUp className="h-[18px] w-[18px]" /></Button>
           )}
         </div>
-        <p className="mt-2 text-sm text-ink-3">This talk stays open until you close the tab. Copy what you want to keep.</p>
+        <p className="mt-2 text-sm text-ink-3">This talk is gone once you close or reload the tab. Copy what you want to keep.</p>
       </form>
     </Page>
   )

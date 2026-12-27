@@ -4,7 +4,9 @@ Written 27 December 2026, from the code at `cabbdfa`. The assessment describes t
 
 **Built since, on `safe-editing`:** the version before each AI change, formatting that survives, and clear refusals
 when a text or the author's rules don't fit (from Phase 0); Phases 2 to 4 apart from moving versions to their own
-table, "Leave this alone" marks and feedback on the whole book at once. There is no separate pass over the joins between
+table. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
+A talk with a character isn't saved, and what they are sent from the pages can't tell being there from being spoken of.
+There is no separate pass over the joins between
 parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
 on any of it yet.
 
