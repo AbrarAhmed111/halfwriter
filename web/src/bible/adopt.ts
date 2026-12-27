@@ -13,40 +13,70 @@ const list = (value: Fields[string]) => (Array.isArray(value) ? value : [])
 const number = (value: Fields[string]) => (typeof value === 'number' ? value : undefined)
 
 /** People first, so that what is said about them finds them. */
-const ORDER: Proposal['kind'][] = ['entry', 'bond', 'overview', 'plan', 'thread', 'event', 'decision', 'style']
+const ORDER: Proposal['kind'][] = ['entry', 'bond', 'overview', 'plan', 'thread', 'event', 'decision', 'style', 'belief', 'rumour']
 
 /** Why a proposal can't be saved yet, in words for the author. */
 export function blockedBy(project: Project, p: Proposal): string {
   if (unanswered(p).length) return 'Choose which version is right first.'
-  if (p.kind === 'bond') {
-    const lost = p.pair!.filter(n => !entityNamed(project, n))
+  if (p.kind === 'bond' || p.kind === 'belief') {
+    const lost = (p.pair ?? [p.name]).filter(n => !entityNamed(project, n))
     if (lost.length) return `${lost.join(' and ')} ${lost.length > 1 ? 'aren’t' : 'isn’t'} in your story yet. Approve them first.`
   }
   return ''
+}
+
+/** Where something comes from that was told in a conversation. */
+export interface Talked {
+  talk: string
+  at: number
+  /** The author's message that a section of what was read stands for. */
+  message: (section: string) => string
+}
+
+/** What a proposal takes the place of. Something that was only added to is still there. */
+function replaced(p: Proposal): Origin['was'] {
+  const now = finalFields(p)
+  const old = Object.entries(p.before).filter(([field, was]) => {
+    const will = now[field]
+    if (typeof was === 'string') return was.trim() && typeof will === 'string' && will.trim() && !will.includes(was.trim().replace(/[.\s]+$/, ''))
+    return typeof was === 'number' && typeof will === 'number' && will !== was
+  })
+  return old.length ? (Object.fromEntries(old) as Origin['was']) : undefined
 }
 
 /**
  * What approving some proposals changes in the story, one record at a time. Records keep their ids. A new one is
  * named after its proposal, so saving the same thing twice changes nothing.
  */
-export function adopt(project: Project, proposals: Proposal[], from: BibleImport, sections: Map<string, Section>) {
+export function adopt(
+  project: Project, proposals: Proposal[], from: { id: string; name: string; work: Pick<BibleImport['work'], 'facts'> }, sections: Map<string, Section>, talked?: Talked,
+) {
   const kept: string[] = []
+  const records: Record<string, string> = {}
   const next = createNextState(project, draft => {
     for (const p of [...proposals].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
       if (blockedBy(draft as Project, p)) continue
       const id = put(draft as Project, p, `${from.id}-${stampOf(p.id)}`)
       kept.push(p.id)
+      records[p.id] = id
       const facts = p.facts.flatMap(f => from.work.facts.find(o => o.id === f) ?? [])
       // The same part of the document counts once, however many facts it gave.
       const places = facts.filter((f, i) => facts.findIndex(o => o.section === f.section) === i)
-      const origins: Origin[] = places.slice(0, 6).map(f => ({
-        import: from.id, proposal: p.id, doc: from.name, section: placeOf(sections.get(f.section)), ...(f.quote && { quote: f.quote }),
-      }))
       const all = (draft.origins ??= {})
+      const before = all[id]?.find(o => o.proposal === p.id && o.import === from.id)
+      const was = talked && replaced(p)
+      const origins: Origin[] = places.slice(0, 6).map(f => ({
+        import: from.id, proposal: p.id, doc: from.name, section: talked ? '' : placeOf(sections.get(f.section)), ...(f.quote && { quote: f.quote }),
+        ...(talked && {
+          talk: talked.talk, message: talked.message(f.section), at: before?.at ?? talked.at,
+          as: was && (!f.as || f.as === 'canon') ? ('correction' as const) : (f.as ?? 'canon'), ...(was && { was }),
+        }),
+      }))
+      if (!origins.length) continue
       all[id] = [...(all[id] ?? []).filter(o => o.proposal !== p.id || o.import !== from.id), ...origins].slice(-20)
     }
   })
-  return { puts: changesBetween(project, next), kept }
+  return { after: next, puts: changesBetween(project, next), kept, records }
 }
 
 const RECORDS = ['entities', 'plans', 'decisions', 'threads', 'events', 'rules', 'facts', 'intents'] as const
@@ -123,6 +153,7 @@ function put(project: Project, p: Proposal, fresh: string): string {
     const known = plans.find(o => o.id === p.record)
     const who = ids(list(f.who))
     const knows = ids(list(f.knows))
+    const since = new Map(Object.entries(p.from ?? {}).flatMap(([name, n]) => ids([name]).map(id => [id, n] as const)))
     const chapter = number(f.chapter)
     const reveal = number(f.reveal)
     const plan: Plan = {
@@ -132,7 +163,8 @@ function put(project: Project, p: Proposal, fresh: string): string {
       ...(chapter && { chapter }),
       ...(reveal !== undefined && { reveal }),
       ...(who.length && { who: [...new Set([...(known?.who ?? []), ...who])] }),
-      ...(knows.length && { knows: [...(known?.knows ?? []), ...knows.filter(id => !known?.knows?.some(k => k.who === id)).map(id => ({ who: id }))] }),
+      ...(knows.length && { knows: [...(known?.knows ?? []), ...knows.filter(id => !known?.knows?.some(k => k.who === id)).map(id => ({ who: id, ...(since.has(id) && { from: since.get(id) }) }))] }),
+      ...(p.nobody && !knows.length && !known?.knows?.length && { knows: [] }),
       ...(text(f.why) && { why: text(f.why) }),
     }
     const at = plans.findIndex(o => o.id === plan.id)
@@ -182,6 +214,19 @@ function put(project: Project, p: Proposal, fresh: string): string {
     const known = project.rules.find(r => r.id === id)
     if (known) known.text = text(f.text)
     else project.rules.push({ id, text: text(f.text), on: true })
+    return id
+  }
+  if (p.kind === 'belief') {
+    const entity = entityNamed(project, p.name)!
+    const said = text(f.text)
+    if (!entity.learns?.some(l => l.text === said))
+      entity.learns = [...(entity.learns ?? []), { text: said, chapter: number(f.chapter) ?? 1, ...(p.wrong ? { wrong: true } : { belief: true }) }]
+    return entity.id
+  }
+  if (p.kind === 'rumour') {
+    const id = `fact-${fresh}`
+    if (!project.facts.some(o => o.id === id))
+      project.facts.push({ id, entity: entityNamed(project, p.name)?.id ?? '', text: text(f.text), status: 'canon', scene: '', quote: '', confidence: 1, rumour: true })
     return id
   }
   const id = p.record ?? `decision-${fresh}`

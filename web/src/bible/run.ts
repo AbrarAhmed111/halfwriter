@@ -3,16 +3,16 @@ import { stampOf } from '@/memory/chunks'
 import { imports, type ImportRun } from '@/store/importSlice'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
-import { usableOf } from '@/utils/ais'
 import { uid } from '@/utils/text'
 import { compose, WriterError } from '@/utils/writer'
 import type { Project } from '@/utils/types'
 import { adopt, alreadyIn, blockedBy, decidedBefore, reversed } from './adopt'
-import { missing, plainBond, proposalsIn } from './compare'
+import { inTurn, layBeside, nobodyThere, sizeNow, SIZES, type Size } from './beside'
+import { missing, proposalsIn } from './compare'
 import { factsIn, objectsIn, plainHeading, veiled } from './facts'
 import { shelfFor, type ImportShelf } from './shelf'
 import { packed, sectionsOf } from './source'
-import { batchesOf, joinsIn, matchOf, siftsOf, stampOfFacts, targetsOf, veilIn, veilsOf, type Batch, type Target } from './targets'
+import { batchesOf, joinsIn, matchOf, siftsOf, stampOfFacts, targetsOf, veilIn, veilsOf, type Target } from './targets'
 import type { BibleImport, Joined, Proposal, Same, Section, Work } from './types'
 
 /**
@@ -20,8 +20,6 @@ import type { BibleImport, Joined, Proposal, Same, Section, Work } from './types
  * page, and keeps what it has after every step, so one that was interrupted goes on where it stopped.
  */
 
-/** Letters in one request. Models on the writer's own computer hold far less. */
-const SIZES = { online: { read: 9_000, compare: 12_000, sift: 20_000, atOnce: 3 }, own: { read: 2_500, compare: 3_500, sift: 6_000, atOnce: 1 } }
 const SOON = 800
 const LATER = 5_000
 
@@ -150,23 +148,6 @@ export function startImport(project: string, name: string, source: string) {
   return doc.id
 }
 
-/** Runs jobs a few at a time. The first that fails stops the rest. */
-async function inTurn<T>(jobs: T[], atOnce: number, run: (job: T) => Promise<void>) {
-  const queue = [...jobs]
-  let failed = false
-  await Promise.all(
-    Array.from({ length: Math.min(atOnce, queue.length) }, async () => {
-      while (queue.length && !failed)
-        try {
-          await run(queue.shift()!)
-        } catch (error) {
-          failed = true
-          throw error
-        }
-    }),
-  )
-}
-
 class Stopped extends Error {}
 
 /** Starts or goes on with an import. Everything done before stays done. */
@@ -189,10 +170,7 @@ export async function goOn(id: string, { again = false } = {}) {
   }
   say({})
 
-  const { ais, desk } = getState()
-  const { models, order, localOnly } = desk.prefs
-  const [first] = usableOf(ais, [models.analysis, models.writing, ...order], localOnly)
-  const size = first?.start ? SIZES.own : SIZES.online
+  const size = sizeNow()
 
   const ask = async (task: 'bible' | 'match' | 'veil' | 'sift' | 'compare', context: string) => {
     const answer = await compose({ task, context }, {
@@ -204,7 +182,7 @@ export async function goOn(id: string, { again = false } = {}) {
   }
 
   try {
-    if (!first) throw new WriterError(localOnly ? 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.' : 'Connect an AI in Settings first.')
+    if (!size) throw new WriterError(nobodyThere())
     if (docOf(id).status === 'finished') change(id, { status: 'working' })
     const shelf = await shelfFor(user)
     const past = await lookBack(shelf, project, id)
@@ -243,7 +221,6 @@ async function lookBack(shelf: ImportShelf, project: string, id: string): Promis
 
 type Ask = (task: 'bible' | 'match' | 'veil' | 'sift' | 'compare', context: string) => Promise<{ text: string; cut: boolean }>
 type Say = (run: Partial<ImportRun>) => void
-type Size = (typeof SIZES)['online']
 
 /** What the AI gets to read: some sections, and the names the story knows. */
 export const readingOf = (some: Section[], names: string[]) =>
@@ -352,7 +329,6 @@ function propose(id: string, made: Proposal[], done: Record<string, string>) {
 }
 
 const doneOf = (targets: Target[]) => Object.fromEntries(targets.map(t => [t.key, stampOfFacts(t)]))
-const targetsIn = (batch: Batch) => [...batch.tasks.values()].map(t => t.target)
 
 async function compare(id: string, size: Size, ask: Ask, say: Say, past: Past) {
   const doc = docOf(id)
@@ -364,34 +340,12 @@ async function compare(id: string, size: Size, ask: Ask, say: Say, past: Past) {
   const targets = targetsOf(facts, story, doc.work.same?.pairs, doc.work.sift?.joined)
   const left = targets.filter(t => doc.work.done[t.key] !== stampOfFacts(t))
 
-  const plain = left.flatMap(t => {
-    const p = plainBond(t, story)
-    return p ? [{ t, p }] : []
-  })
-  if (plain.length) propose(id, plain.map(x => x.p), doneOf(plain.map(x => x.t)))
-  const rest = left.filter(t => !plain.some(x => x.t === t))
-  let done = targets.length - rest.length
+  let done = targets.length - left.length
   say({ step: 'compare', done, total: targets.length })
-
-  const take = async (batch: Batch, tries = 0): Promise<void> => {
-    const { text } = await ask('compare', batch.context)
-    const lost = missing(batch, text)
-    const told = targetsIn(batch).filter(t => !lost.includes(t))
-    // What it left out is asked once more. After that, the facts are shown to the author as they are.
-    if (lost.length && !tries) {
-      if (told.length) {
-        const of = new Set(told)
-        const some: Batch = { ...batch, tasks: new Map([...batch.tasks].filter(([, t]) => of.has(t.target))) }
-        propose(id, proposalsIn(some, text, story), doneOf(told))
-        say({ done: (done += told.length) })
-      }
-      for (const again of batchesOf(lost, story, size.compare / 2)) await take(again, 1)
-      return
-    }
-    propose(id, proposalsIn(batch, text, story), doneOf(targetsIn(batch)))
-    say({ done: (done += batch.tasks.size) })
-  }
-  await inTurn(batchesOf(rest, story, size.compare), size.atOnce, batch => take(batch))
+  await layBeside(left, story, size, context => ask('compare', context), (made, told) => {
+    propose(id, made, doneOf(told))
+    say({ done: (done += told.length) })
+  })
 }
 
 /** Compares one thing again, with what the author said about it or because the story has changed since. */

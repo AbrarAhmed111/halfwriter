@@ -211,7 +211,7 @@ const layer = record<Layer>({
   bonds: names,
   known: names,
 })
-const learned = record<Learned>({ text: words, chapter: or(count, 1), wrong: yes, until: count })
+const learned = record<Learned>({ text: words, chapter: or(count, 1), wrong: yes, belief: yes, until: count })
 const entity = record<Entity>({
   id: id('entry'),
   kind: or(one('character', 'location', 'item', 'faction', 'lore'), 'character'),
@@ -257,6 +257,7 @@ const fact = record<Fact>({
   scene: words,
   quote: words,
   confidence: or(number, 1),
+  rumour: yes,
 })
 const excerpt = or(
   record<Excerpt>({ scene: words, before: words, mark: words, after: words }),
@@ -279,6 +280,7 @@ const issue = record<Issue>({
   why: words,
   earlier: excerpt,
   now: excerpt,
+  note: record<NonNullable<Issue['note']>>({ id: words, name: words }),
   canon: words,
   fix: words,
   status: or(one('open', 'ignored', 'intentional', 'canon-updated', 'fixed'), 'open'),
@@ -362,6 +364,11 @@ const origin = record<Origin>({
   doc: words,
   section: words,
   quote: text,
+  talk: text,
+  message: text,
+  at: count,
+  as: one('canon', 'explanation', 'correction', 'idea', 'hypothesis', 'belief', 'rumour', 'mystery', 'decision'),
+  was: map<string | string[] | number>(v => text(v) ?? number(v) ?? maybeList(text)(v)),
 })
 const follows = record<Follows>({
   book: words,

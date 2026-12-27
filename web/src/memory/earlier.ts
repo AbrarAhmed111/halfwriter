@@ -3,7 +3,7 @@ import { alike } from '@/store/sync'
 import { nameTest } from '@/utils/names'
 import { chaptersOf, firstName, toParagraphs } from '@/utils/text'
 import type { Entity, Follows, Layer, Project, Scene } from '@/utils/types'
-import { gently, namesFor } from './chunks'
+import { gently, namesFor, RUMOUR } from './chunks'
 
 /**
  * Books that belong together. Finds which book a new one may continue, and brings its people, places and things along
@@ -26,7 +26,7 @@ export function layersOf(book: Project, e: Entity, follows: Follows): Layer[] {
         ['death', 'twist', 'event'].includes(p.kind ?? 'event'))
       .sort((a, b) => Number(b.kind === 'death') - Number(a.kind === 'death'))
       .map(p => p.text),
-    ...book.facts.filter(f => f.entity === e.id && f.status === 'canon').map(f => f.text),
+    ...book.facts.filter(f => f.entity === e.id && f.status === 'canon').map(f => `${f.rumour ? RUMOUR : ''}${f.text}`),
     ...book.events.filter(v => v.who.includes(e.id)).map(v => [v.title, v.detail].filter(Boolean).join(': ')),
     ...(e.arc ?? []).map(a => a.text),
   ]

@@ -1,5 +1,7 @@
-import type { Category, Conflict, Fields, Proposal, Verdict } from '@/bible/types'
+import type { Category, Conflict, Proposal, Verdict } from '@/bible/types'
 import { kinds } from '@/components/story/plan-item'
+
+export { labelOf, shown } from './labels'
 
 export const categories: { id: Category; name: string }[] = [
   { id: 'people', name: 'Characters' },
@@ -38,24 +40,10 @@ const sorts: Record<string, string> = {
   ...Object.fromEntries(kinds.map(k => [k.id, k.name])),
 }
 
-export function kindOf(p: Pick<Proposal, 'kind' | 'sort' | 'standing'>) {
+export function kindOf(p: Pick<Proposal, 'kind' | 'sort' | 'standing' | 'wrong'>) {
   if (p.kind === 'decision') return p.standing === 'proposed' ? 'Just an idea' : 'Decision'
   if (p.sort) return p.standing === 'proposed' ? `${sorts[p.sort]}, just an idea` : sorts[p.sort]
-  return { bond: 'Relationship', thread: 'Open question', event: 'Before the story', style: 'How it is written' }[p.kind as string] ?? ''
-}
-
-const labels: Record<string, string> = {
-  role: 'In a few words', summary: 'Description', past: 'Before the story', wants: 'What they want', speech: 'How they talk',
-  traits: 'Traits', aliases: 'Other names', knows: 'Who knows', unaware: 'Doesn’t know', who: 'About', why: 'Why', chapter: 'Chapter',
-  reveal: 'Readers find out in', year: 'Year', season: 'Season', place: 'Place', text: 'Text',
-}
-export const labelOf = (field: string, kind: Proposal['kind']) =>
-  field === 'knows' && kind === 'entry' ? 'Knows' : (labels[field] ?? field)
-
-export const shown = (field: string, value: Fields[string]) => {
-  if (Array.isArray(value)) return value.join(', ')
-  if (field === 'reveal' && value !== undefined) return value === 0 ? 'Never' : `Chapter ${value}`
-  return value === undefined ? '' : String(value)
+  return { bond: 'Relationship', thread: 'Open question', event: 'Before the story', style: 'How it is written', belief: p.wrong ? 'Wrong belief' : 'Belief', rumour: 'Rumour' }[p.kind as string] ?? ''
 }
 
 /** What a proposal is called in the list. */

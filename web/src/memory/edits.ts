@@ -216,7 +216,9 @@ function differences(before: Project, after: Project): Difference[] {
 }
 
 /** Wondering aloud asks for nothing, whatever the co-writer makes of it. */
-const WONDERING = /\b(?:what if|what would (?:happen|change|it mean)|suppos(?:e|ing)|imagine (?:if|that)|let[’']?s say|say that|how about if|would it (?:be|work|make|help|change))\b/i
+const WONDERING = /\b(?:what if|what would (?:happen|change|it mean)|suppos(?:e|ing)|imagine (?:if|that)|let[’']?s say|how about if|would it (?:be|work|make|help|change))\b|(?:^|[.!?\n]\s*)say that\b/i
+/** Where in a message the wondering begins. Undefined when there is none. */
+export const wondersAt = (text: string) => WONDERING.exec(text)?.index
 export const isWondering = (question: string) => WONDERING.test(question)
 
 const NAMES: Record<string, string> = {
@@ -270,8 +272,18 @@ const proposed = (text: string) => {
   return text.replace(/^\w+/, w => verbs[w] ?? w)
 }
 
+/** Whether the author asked for a change to what goes by these names. */
+type Wanted = (names: string[]) => boolean
+
+/** What a change is about, by every name the author may have used. */
+const namesIn = (project: Project, ask: Ask) =>
+  [ask.who, ask.name, ask.to].flat().flatMap(w => {
+    const entity = pick(project, w)
+    return entity ? [entity.name, ...entity.aliases] : [line(w, 80)]
+  }).filter(Boolean)
+
 /** What the changes come to, without making them. Those that could lose something wait for the author. */
-export function plan(project: Project, asks: Ask[], agreed = false) {
+export function plan(project: Project, asks: Ask[], agreed = false, wanted: Wanted = () => true) {
   const done: Done[] = []
   const attempt = (on: Project, ask: Ask) => {
     let text: string | undefined
@@ -294,7 +306,7 @@ export function plan(project: Project, asks: Ask[], agreed = false) {
       continue
     }
     // Some only make sense after another one that is waiting.
-    const waits = why !== undefined || !now.text
+    const waits = why !== undefined || !now.text || (!agreed && !wanted(namesIn(later, ask)))
     if (then.text) later = then.after
     if (!waits) next = now.after
     done.push(waits ? { ask: asked, text: proposed(then.text ?? now.text!), asks: true, ...(why && { why }) } : { ask: asked, text: now.text!, ...(now.what.length && { what: now.what }) })
@@ -303,13 +315,13 @@ export function plan(project: Project, asks: Ask[], agreed = false) {
 }
 
 /**
- * Makes the changes an answer asked for, except those the author has to agree to first. Returns what was done, and
- * how to take all of it back. `agreed` makes them all.
+ * Makes the changes an answer asked for, except those the author has to agree to first: what could lose something, and
+ * what they never asked for. Returns what was done, and how to take all of it back. `agreed` makes them all.
  */
-export function makeEdits(id: string, asks: Ask[], agreed = false): { done: Done[]; undo?: () => void } {
+export function makeEdits(id: string, asks: Ask[], agreed = false, wanted?: Wanted): { done: Done[]; undo?: () => void } {
   const project = store.getState().library.projects[id]
   if (!project || !asks.length) return { done: [] }
-  const { puts, done } = plan(project, asks, agreed)
+  const { puts, done } = plan(project, asks, agreed, wanted)
   if (!puts.length) return { done }
   store.dispatch(library.recordsPut({ project: id, puts }))
   // Finding who is in which scene is part of the change, so what is taken back is worked out from the outcome.

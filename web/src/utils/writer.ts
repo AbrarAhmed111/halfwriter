@@ -11,10 +11,10 @@ import { wait, type ActionId } from './cowriter'
 const server = process.env.NEXT_PUBLIC_BASE_URL
 
 export type Job =
-  | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[]; /** Changes to the pages can be shown. */ pages?: boolean }
+  | { task: 'chat' | 'plan'; text: string; read: Gathered; history: Turn[]; /** Changes to the pages can be shown. */ pages?: boolean; /** What the author tells can be offered to be saved. */ tells?: boolean }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'conflicts' | 'verify' | 'notice' | 'review' | 'scene'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'told' | 'conflicts' | 'verify' | 'notice' | 'review' | 'scene'; context: string }
   | { task: 'meet'; context: string; text: string; history: Turn[]; read: Gathered }
   | { task: 'summary'; text: string }
   | { task: 'edit'; mode: Mode; text: string; context: string; idea: string; read: Gathered; avoid: string[]; asked?: boolean }

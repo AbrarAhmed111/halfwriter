@@ -1,6 +1,9 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { Message, Talk } from '@/utils/types'
 
+/** The conversation beside the page. */
+export const CHAT = 'chat'
+
 /** One answer from an AI: what it was given of the story, why, and what it took. */
 export interface Run {
   at: number
@@ -58,9 +61,11 @@ export interface MemoryState {
   live: Record<string, Live>
   runs: Record<string, Run[]>
   indexing: Record<string, Indexing>
+  /** Messages whose news for the story is being worked out right now. */
+  looking: Record<string, true>
 }
 
-const initialState: MemoryState = { talks: {}, live: {}, runs: {}, indexing: {} }
+const initialState: MemoryState = { talks: {}, live: {}, runs: {}, indexing: {}, looking: {} }
 const RUNS = 20
 
 const memorySlice = createSlice({
@@ -94,7 +99,8 @@ const memorySlice = createSlice({
       const talk = state.talks[payload.project]?.find(t => t.id === payload.talk)
       const index = talk?.messages.findIndex(m => m.id === payload.from) ?? -1
       if (!talk || index < 0) return
-      talk.messages = talk.messages.map((m, i) => (i < index ? m : { id: m.id, from: m.from, text: [], cites: [], gone: true }))
+      talk.messages = talk.messages.map((m, i) => (i < index ? m : { id: m.id, from: m.from, text: [], cites: [], gone: true, ...(m.found?.state === 'ignored' && { found: m.found }) }))
+      // What the author didn't want saved isn't offered again, even when the question is asked anew.
       talk.at = Date.now()
     },
     liveSet(state, { payload }: PayloadAction<{ project: string; talk: string; live?: Live }>) {
@@ -104,6 +110,10 @@ const memorySlice = createSlice({
     },
     ran(state, { payload }: PayloadAction<{ project: string; run: Run }>) {
       state.runs[payload.project] = [payload.run, ...(state.runs[payload.project] ?? [])].slice(0, RUNS)
+    },
+    looked(state, { payload }: PayloadAction<{ id: string; busy: boolean }>) {
+      if (payload.busy) state.looking[payload.id] = true
+      else delete state.looking[payload.id]
     },
     indexed(state, { payload }: PayloadAction<{ project: string; state: Indexing }>) {
       state.indexing[payload.project] = payload.state

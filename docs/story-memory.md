@@ -26,7 +26,7 @@ asking for something
 llm           context_budget.py fits it to the model · writer_prompts.py puts it in order · gateway sends it
   │
   ▼
-answer        guard.ts checks a rewrite · notes.ts turns planning answers into suggestions to approve
+answer        guard.ts checks a rewrite · told/ asks whether to save what the author told
 ```
 
 The manuscript stays the only source of truth. Everything in `story_memory` is made from it and can be made again, so
@@ -140,8 +140,11 @@ panel or opening another page doesn't stop it.
 - **Every answer says what was read**, going by what the server really passed on: which chapters in full, which in part and
   which only as a summary (`reading.ts`).
 - **The last ten exchanges are sent whole.** Older questions go along in a line each, and older answers are searched.
-- **Changes to notes.** Adding something happens at once and can be undone. Deleting, merging, replacing what the author
-  wrote, or anything that goes against the story waits for a yes (`risk` in `edits.ts`). A "what if" never changes anything.
+- **Changes to notes.** Only what the author asks for in so many words ("make Fenn stubborn") happens at once, and it can be
+  undone (`asksToChange` in `asks.ts`, which reads the author's words and not the AI's). Deleting, merging, replacing what
+  the author wrote, or anything that goes against the story waits for a yes (`risk` in `edits.ts`). A "what if" never
+  changes anything.
+- **What the author tells** is never saved by itself. See the next section.
 - **Taking a message out** leaves its id behind, marked `gone`, so another device doesn't bring it back.
 - **An answer that was cut off** keeps what came, says why, and can go on from its last whole sentence.
 - **"Meant to be unclear"** on an open question (Plot page) tells the co-writer not to answer it or call it a mistake.
@@ -149,12 +152,41 @@ panel or opening another page doesn't stop it.
 **Chapter summaries.** HalfWriter asks once for each story whether an AI may keep them up to date (`Project.summaries`).
 It waits 30 seconds after a chapter was left, or 10 minutes for the open one, and never replaces one the author wrote.
 
-## Planning conversations
+## What the author tells
 
-The Talk page saves every conversation with the story. Its answers can suggest notes: an event, a secret, a decision, a
-person. Each one appears as a card with **Yes, that's decided**, **Keep as an idea**, **Rule it out** and **Don't save**.
-Until the author picks one, nothing changes. Ideas are never treated as true, and what was ruled out is remembered so it
-isn't suggested again. When two devices add to the same conversation, both keep their messages.
+The author develops the story by talking about it. The co-writer notices what the notes don't have yet, and one card under
+the answer asks **Save Information** or **Ignore**. The rule behind it: the AI detects and proposes, the author decides.
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| Notice | The answer ends with a hidden line that names the points and quotes the author. Without the author's own words it doesn't count | `web/src/told/find.ts`, `_TELLS` |
+| Understand | An AI takes the author's words apart: what kind of statement each is, who knows it, when readers learn it. What can be read in two ways becomes a question | `_TOLD`, `toldIn` |
+| Compare | The same steps as for a story bible, so an existing record is improved and a contradiction is asked about | `web/src/bible/beside.ts` |
+| Decide | The card shows each change next to what the notes say now. Parts can be left out or edited | `web/src/components/story/found.tsx` |
+| Save | The same way as a story bible. `origins` keeps the conversation, the message, the day, the kind of statement and what the record said before | `web/src/told/run.ts`, `adopt.ts` |
+
+Things worth knowing when changing it:
+
+- Until the author says yes, everything stays on the message (`Message.found`), and no other part of the app reads it.
+- What the author wonders about ("what if") is only ever kept as an idea. The code makes sure of that, not the AI.
+- What somebody believes and what is only a rumour are kept apart from facts (`Learned.belief`, `Fact.rumour`).
+- "Save this to my Story Bible" counts as the yes. Contradictions and unclear points are still asked about.
+- What was ignored isn't offered again in that conversation, unless there is something new about it.
+- "Remember this" on a message of the author's does the same when the co-writer noticed nothing.
+- Saving twice adds nothing twice, because ids are made from the message. Undo works until the page is reloaded.
+- `llm` has to be deployed before `web`, because an older server doesn't know the task `told`.
+
+The Talk page works the same way. Cards from before this ("Yes, that's decided") can still be answered. When two devices
+add to the same conversation, both keep their messages.
+
+**Trying it with a real AI.** `web/src/evals/told.ts` holds 40 messages with what a good card says to each, among them questions,
+ideas, roleplay and one that can be read in two ways. It costs money, so it never runs by itself. With `llm` running, in `web`:
+
+```powershell
+$env:TOLD_KEY = 'your key'; npx jest --testMatch '**/evals/told.paid.ts'
+```
+
+`TOLD_AI` picks another AI, `TOLD_ONLY` a few messages by id, and `TOLD_OUT` a file for all that came back.
 
 ## Importing a story bible
 
@@ -254,4 +286,4 @@ A short outage doesn't cause a switch, because the new AI has to read every stor
 - Chapter summaries by AI need the author's yes, because they cost tokens. They are kept up to date only while the story is open.
 - An answer stops when the tab closes. What had come by then is kept, and can be continued.
 - Changes from the chat can be undone until the page is reloaded.
-- The check of the whole story (`web/src/check`) doesn't know yet what is meant to be unclear.
+- The check of the whole story (`web/src/check`) holds pages against the notes too, but it isn't started by a change to the notes.

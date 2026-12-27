@@ -147,6 +147,15 @@ describe('what is sent', () => {
     expect(context).toContain('12 chapters are written, and more will follow')
   })
 
+  it('tells the rules of the world and how people are tied', () => {
+    const story = novel({ entities: [...novel().entities, entry('lore', 'Salt debt', 'A debt in salt passes to the child.')] })
+    const [turn] = turnsOf(story, SIZES.online)
+    const { context } = contextOf(story, blankReview, turn, [], new Map(), true, SIZES.online)
+    const [, notes] = context.match(/<notes>([^]*)<\/notes>/)!
+    expect(notes).toContain('Salt debt: A debt in salt passes to the child.')
+    expect(notes).toContain('in love with Mara Voss')
+  })
+
   it('stays small enough for an AI on the author’s own computer', async () => {
     const [turn] = turnsOf(novel(), SIZES.own)
     const facts = Array.from({ length: 200 }, (_, i) => ({ id: `${i}`, text: `Fact number ${i} about the sea.`, scene: 'c1s1', quote: 'The tide came in' }))

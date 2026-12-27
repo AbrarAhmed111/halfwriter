@@ -95,6 +95,22 @@ describe('asking and planning', () => {
     expect(scenes[0].id).toBe('scene:c8s1')
   })
 
+  it('always brings the secrets of whoever a question is about', async () => {
+    const plans = [
+      ...novel().plans!,
+      { id: 'debt', text: 'Fenn owes the Guild a life', kind: 'secret' as const, status: 'confirmed' as const, who: ['fenn'], knows: [] },
+      { id: 'maybe', text: 'Fenn has wings', kind: 'secret' as const, status: 'proposed' as const, who: ['fenn'] },
+    ]
+    const asks = (text: string, off: string[] = []) => read(novel({ plans }), need('chat', { text, ask: text, off }))
+    const { pieces } = await asks('Why is Fenn so quiet?')
+    const [about, ...more] = pieces.filter(p => p.text.includes('owes the Guild'))
+    expect(about).toMatchObject({ id: 'secrets-of', tier: 'found' })
+    expect(more).toEqual([])
+    expect(about.text).toContain('[debt]')
+    expect(about.text).not.toContain('wings')
+    expect((await asks('Why is Fenn so quiet?', ['intents'])).text).not.toContain('owes the Guild')
+  })
+
   it('plans with the whole plan open, and says what was ruled out', async () => {
     const { text } = await read(novel(), need('plan', { text: 'What if John lives?' }))
     expect(text).toContain('Mara cut the rope')

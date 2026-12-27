@@ -1,4 +1,4 @@
-import { knownLines, unclearIn, type Turn } from '@/check/conflicts'
+import { knownLines, noteLines, notesFor, unclearIn, type Turn } from '@/check/conflicts'
 import { lineIn } from '@/living/voice'
 import { gently, remember } from '@/memory/chunks'
 import { chaptersOf, locate, writtenChapters } from '@/utils/text'
@@ -8,8 +8,8 @@ import type { Kept, Review } from './types'
 
 /** Letters sent at once. Smaller parts than the check for contradictions has, because judging takes closer reading. */
 export const SIZES = {
-  online: { story: 40_000, known: 40_000, meant: 16_000, people: 12_000, cast: 12, facts: 12 },
-  own: { story: 4_000, known: 1_200, meant: 800, people: 900, cast: 3, facts: 4 },
+  online: { story: 40_000, known: 40_000, meant: 16_000, notes: 12_000, people: 12_000, cast: 12, facts: 12 },
+  own: { story: 4_000, known: 1_200, meant: 800, notes: 600, people: 900, cast: 3, facts: 4 },
 }
 export type Size = (typeof SIZES)['online']
 
@@ -104,6 +104,8 @@ export function contextOf(
   facts.forEach((f, i) => refs.set(`K${i + 1}`, f))
   const waits = (f: Kept) => Boolean(f.open && !f.closed)
   const known = knownLines(project, turn, facts, size.known, f => (waits(f) ? '[still open] ' : ''), waits)
+  // What was said once in the notes counts on every page, so a reader is judged by it too.
+  const notes = noteLines(notesFor(project, turn, size, ['rule', 'bond']), false)
   const meant = [...meantIn(project, size.meant), ...linkedTo(project), ...unclearIn(project)]
   const here = new Set(turn.scenes.values())
   const settled = [
@@ -114,6 +116,7 @@ export function contextOf(
   ].slice(size === SIZES.own ? -5 : -60)
   const context = [
     people && `<people>\n${people}\n</people>`,
+    notes.length && `<notes>\n${notes.join('\n')}\n</notes>`,
     known.length && `<known>\n${known.join('\n')}\n</known>`,
     meant.length && `<meant>\n${meant.join('\n')}\n</meant>`,
     settled.length && `<settled>\n${settled.join('\n')}\n</settled>`,

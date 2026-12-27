@@ -2,7 +2,6 @@ import { bare } from '@/edit/format'
 import type { EditSession } from '@/edit/types'
 import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
-import { noteLine } from '@/memory/notes'
 import { startOf } from '@/memory/window'
 import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
@@ -27,9 +26,20 @@ const changed = ({ done = [], undone }: Message) => {
   ]
 }
 
-/** What an answer suggested, with what the author made of it. */
-const suggested = (note: Note) =>
-  `${noteLine(note)}${note.settled === 'dropped' ? '\n(The author didn’t want that kept.)' : note.settled ? '' : '\n(Only your suggestion. The author hasn’t answered it.)'}`
+/** What an answer of an earlier version suggested keeping, with what the author made of it. */
+const suggested = ({ kind, status, text, chapter, settled }: Note) => {
+  const what = `${kind}${chapter ? ` in chapter ${chapter}` : ''}: ${text}`
+  if (settled === 'dropped') return `(You suggested this, and the author didn’t want it kept. ${what})`
+  if (settled) return `(You suggested this, and the author kept it as ${status}. ${what})`
+  return `(Only your suggestion. The author hasn’t answered it. ${what})`
+}
+
+/** What became of what the author told, so that it isn't brought up again. */
+const heard = ({ found }: Message) => {
+  if (!found?.points.length || found.state === 'nothing') return []
+  const what = found.points.join('; ')
+  return [found.state === 'saved' ? `(The author saved this to the notes: ${what})` : found.state === 'ignored' ? `(The author didn’t want this saved, so don’t offer it again: ${what})` : `(The author is being asked whether to save this. It isn’t in the notes yet: ${what})`]
+}
 
 /** What became of the changes it suggested for the pages, so it can say exactly what they were. */
 const onPages = ({ pages = [] }: Message, edits: Edits) =>
@@ -80,7 +90,7 @@ export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] => {
       if (question.from !== 'you' || reply?.from !== 'ai') return []
       const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(suggested), ...changed(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
+      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(suggested), ...changed(reply), ...heard(reply), ...onPages(reply, edits)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
         { role: 'assistant' as const, content: said || UNANSWERED },

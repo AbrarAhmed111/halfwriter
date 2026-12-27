@@ -1,15 +1,14 @@
 import { notifyDone, notifyOops } from '@/components/ui/toast'
-import { asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, wishesOf } from '@/components/write/asks'
+import { asksToChange, asksToSave, asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, tellsMore, wishesOf } from '@/components/write/asks'
 import { takeCites } from '@/components/write/context'
 import { apart, askedOf, historyOf, present } from '@/components/write/history'
-import { liveKey, memory } from '@/store/memorySlice'
+import { CHAT, liveKey, memory } from '@/store/memorySlice'
 import store from '@/store/store'
 import { clip } from '@/utils/cowriter'
 import { locate, toPlain, uid } from '@/utils/text'
 import type { Done, Message, Note, PageChange, Project, Reading } from '@/utils/types'
 import { compose, WriterError, type Job } from '@/utils/writer'
 import { bring } from './bring'
-import { splitNotes } from './notes'
 import { readingOf, type Given } from './reading'
 
 /**
@@ -18,7 +17,7 @@ import { readingOf, type Given } from './reading'
  */
 
 /** The chat beside the page is a conversation like any other, one for each story. */
-export const CHAT = 'chat'
+export { CHAT }
 const CHAT_TITLE = 'Chat beside your page'
 
 /** Asked about a quote or about the open scene, this looks for what doesn't fit the story. */
@@ -32,7 +31,7 @@ const GO_ON = 'Go on exactly where you stopped. Don’t repeat anything, don’t
 export const onPage = { save: () => {} }
 
 /** An answer without the lines that ask for changes, or the start of one still on its way in. */
-const readable = (text: string) => text.replace(/^[ \t]*(?:@@.*|@$)\n?/gm, '')
+export const readable = (text: string) => text.replace(/^[ \t]*(?:@@.*|@$)\n?/gm, '')
 
 export interface Where {
   project: string
@@ -53,7 +52,7 @@ const undos = new Map<string, { undo: () => void; items: number[] }[]>()
 const storyOf = (id: string) => store.getState().library.projects[id] as Project | undefined
 export const talkOf = ({ project, talk }: Where) => store.getState().memory.talks[project]?.find(t => t.id === talk)
 const messageOf = (at: Where, id: string) => talkOf(at)?.messages.find(m => m.id === id)
-const put = (at: Where, message: Message) => store.dispatch(memory.told({ ...at, message }))
+export const putMessage = (at: Where, message: Message) => store.dispatch(memory.told({ ...at, message }))
 const paragraphs = (text: string) => text.trim().split(/\n+/)
 
 /** What the browser is about to lose with the page. Runs before the conversations are saved for the last time. */
@@ -112,8 +111,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
   const here = () => store.getState().memory.owner === owner && Boolean(storyOf(at.project)) && Boolean(talkOf(at))
   const made = (last: boolean): Message => {
     const project = storyOf(at.project)!
-    const { text, notes } = at.talk === CHAT ? { text: raw, notes: [] } : splitNotes(raw)
-    const { text: clean, cites, refs } = takeCites(readable(text), project)
+    const { text: clean, cites, refs } = takeCites(readable(raw), project)
     const seen = last && given ? reader?.(given) : undefined
     const some = <T>(a: T[] | undefined, b: T[] | undefined) => {
       const all = [...new Set([...(a ?? []), ...(b ?? [])])]
@@ -121,8 +119,9 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     }
     const more = {
       ...(ai && { ai }),
-      ...(some(base.notes, last ? notes : []) && { notes: some(base.notes, last ? notes : []) }),
+      ...(base.notes && { notes: base.notes }),
       ...(some(base.refs, last ? refs : []) && { refs: some(base.refs, last ? refs : []) }),
+      ...(base.found && { found: base.found }),
       ...(base.done && { done: base.done }),
       ...(base.pages && { pages: base.pages }),
       // An answer that goes on was read for when it began.
@@ -143,13 +142,13 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     ended = true
     if (runs.get(key)?.control === control) runs.delete(key)
     if (!whole) return
-    put(at, whole)
+    putMessage(at, whole)
     store.dispatch(memory.liveSet(at))
   }
   const partly = (cut: Message['cut']) => (): Message => (was && !raw.trim() ? was : { ...made(true), ...(cut && { cut }) })
   runs.set(key, {
     control,
-    keep: cut => (cut === 'lost' ? here() && put(at, partly(cut)()) : end(partly(cut))),
+    keep: cut => (cut === 'lost' ? here() && putMessage(at, partly(cut)()) : end(partly(cut))),
   })
   store.dispatch(memory.liveSet({ ...at, live: { message: base, stage } }))
 
@@ -176,18 +175,27 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     const changes = at.talk === CHAT && /^\s*@@/m.test(raw) && !told && !onlyAsks(question)
     const edits = changes ? await import('./edits') : undefined
     const all = edits?.splitEdits(raw).asks ?? []
+    const saves = !told && asksToSave(question)
+    const find = !told && !onlyAsks(question) && /^\s*@@.*"told"/m.test(raw) ? await import('@/told/find') : undefined
     const forPages = all.filter(a => a.do === 'page')
     const run = forPages.length ? await import('@/edit/run') : undefined
     end(() => {
-      const message = partly(got.cut ? 'length' : undefined)()
+      const chat = present(talkOf(at)!.messages)
+      const mine = chat.findIndex(m => m.id === base.id) - 1
+      const news = base.found || mine < 0 ? undefined : find?.noticedIn(raw, chat[mine], chat.slice(0, mine), talkOf(at)!.messages.filter(m => m.gone))
+      const message: Message = {
+        ...partly(got.cut ? 'length' : undefined)(),
+        ...(news && { found: { ...news, state: 'open' as const, ...(saves && { saving: true }) } }),
+      }
       if (!edits) return message
       const done = [...(message.done ?? [])]
       const from = done.length
-      const forNotes = all.filter(a => a.do !== 'page')
+      // What was only told has its own card, so it isn't asked about twice.
+      const forNotes = all.filter(a => a.do !== 'page' && a.do !== 'told' && (!news || !['add', 'change', 'bond'].includes(String(a.do)) || asksToChange(question, [])))
       if (forNotes.length && edits.isWondering(question))
         done.push({ ask: '{}', text: 'Nothing was changed in your notes, because you were only wondering. Tell me to change it and I will.', failed: true })
       else if (forNotes.length) {
-        const made = edits.makeEdits(at.project, forNotes)
+        const made = edits.makeEdits(at.project, forNotes, false, names => asksToChange(question, names))
         if (made.undo) remember(at, base.id, made.undo, made.done.flatMap((d, i) => (d.failed || d.asks ? [] : [from + i])))
         done.push(...made.done)
       }
@@ -195,8 +203,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
       const pages: PageChange[] = [...(message.pages ?? [])]
       if (run) {
         onPage.save()
-        const chat = present(talkOf(at)!.messages)
-        const before = chat.slice(0, Math.max(0, chat.findIndex(m => m.id === base.id) - 1))
+        const before = chat.slice(0, Math.max(0, mine))
         for (const wish of wishesOf(storyOf(at.project)!, forPages, { q: question, chat: before, quote: about, open: scene })) {
           try {
             const edit = run.startEdit(at.project, { mode: 'deep', scenes: [wish.scene], wish: wish.wish, asked: true, second: false })
@@ -211,6 +218,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
       const text = message.text.some(Boolean) || !pages.length ? message.text : ['Here is what I’d change in the scene.']
       return { ...message, text, ...(done.length && { done }), ...(pages.length && { pages }) }
     })
+    if (here()) void takeUp(at, base.id, saves).catch(error => console.error('What the author told was not taken up:', error))
   } catch (error) {
     if (control.signal.aborted) return end(partly('stopped'))
     if (!(error instanceof WriterError)) console.error('The co-writer could not answer:', error)
@@ -224,6 +232,25 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     }
     end(() => ({ id: base.id, from: 'ai', cites: [], text: [error instanceof WriterError ? error.message : 'Something went wrong. Try again.'], failed: true, passing }))
   }
+}
+
+/** Works out what the author told, and saves it when they asked for that themselves. */
+async function takeUp(at: Where, id: string, saves: boolean) {
+  const answered = messageOf(at, id)
+  if (!answered || (!answered.found && !saves)) return
+  const run = await import('@/told/run')
+  if (saves) {
+    // “Save this” is the answer to a card that is still waiting for one.
+    const chat = present(talkOf(at)!.messages)
+    const mine = chat.findIndex(m => m.id === id) - 1
+    const waiting = chat.slice(Math.max(0, mine - 8), Math.max(0, mine)).reverse().find(m => m.found?.state === 'open')
+    if (waiting) await run.save(at, waiting.id)
+    else if (!answered.found && mine >= 0 && !answered.done?.some(d => !d.failed)) {
+      const before = tellsMore(chat[mine].text.join('\n')) ? undefined : chat.slice(0, mine).reverse().find(m => m.from === 'you')
+      putMessage(at, { ...answered, found: { points: [], of: [...(before ? [before.id] : []), chat[mine].id], state: 'open', saving: true } })
+    }
+  }
+  if (messageOf(at, id)?.found?.state === 'open') await run.look(at, id)
 }
 
 /** Puts the rest of an answer behind its beginning. Words that go on in the same paragraph stay in it. */
@@ -266,7 +293,7 @@ const goesOn = (topic: string) =>
 
 /** What was said so far. Beside the page, that includes what became of every change to it. */
 const said = (at: Where, before: Message[]) =>
-  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs), pages: true } : { history: historyOf(before) }
+  at.talk === CHAT ? { history: historyOf(before, store.getState().edits.docs), pages: true, tells: true } : { history: historyOf(before), tells: true }
 
 /** Asks the co-writer something. With `again`, the question takes the place of an earlier one and all that followed. */
 export function ask(at: Where, asked: string, { about, scene, again }: { about?: string; scene?: string; again?: string } = {}) {
@@ -279,18 +306,18 @@ export function ask(at: Where, asked: string, { about, scene, again }: { about?:
   if (again) store.dispatch(memory.untold({ ...at, from: again }))
   const before = present(talkOf(at)?.messages ?? [])
   const open = scene ?? story.current
-  put(at, { id: uid('msg'), from: 'you', text: [typed], cites: [], ...(quote && { about: quote }) })
+  putMessage(at, { id: uid('msg'), from: 'you', text: [typed], cites: [], ...(quote && { about: quote }) })
   // What was changed is known, so nobody has to ask an AI to remember it.
   const last = at.talk !== CHAT || quote || !asksWhatChanged(typed) ? undefined : lastChanged(before)
   if (last) {
     const back = last.undone || (!last.pages?.length && last.done?.every(d => d.undone || d.failed || d.asks || d.declined))
-    return put(at, {
+    return putMessage(at, {
       id: uid('msg'), from: 'ai', cites: [], recalls: last.id,
       text: [back ? 'This is what I changed. You took it back, so none of it counts.' : 'This is what I did last, word for word.'],
     })
   }
   const base: Message = { id: uid('msg'), from: 'ai', text: [''], cites: [] }
-  put(at, base)
+  putMessage(at, base)
   // Names picked with @ are only names to everyone else.
   const question = askedOf(typed)
   const topic = at.talk === CHAT && !quote ? goesOnAbout(typed, before) : undefined
@@ -351,7 +378,7 @@ export function takeBack(at: Where, id: string) {
   undos.set(id, all.slice(0, -1))
   last.undo()
   const message = messageOf(at, id)
-  if (message) put(at, { ...message, done: message.done?.map((d, i) => (last.items.includes(i) ? { ...d, undone: true } : d)) })
+  if (message) putMessage(at, { ...message, done: message.done?.map((d, i) => (last.items.includes(i) ? { ...d, undone: true } : d)) })
 }
 
 /** The author's yes or no to a change that waited for them. */
@@ -360,7 +387,7 @@ export async function settleChange(at: Where, id: string, index: number, yes: bo
   if (!change.ask) return
   const set = (to: Done) => {
     const message = messageOf(at, id)
-    if (message) put(at, { ...message, done: message.done?.map((d, i) => (i === index ? to : d)) })
+    if (message) putMessage(at, { ...message, done: message.done?.map((d, i) => (i === index ? to : d)) })
   }
   if (!yes) return set({ ...change, declined: true })
   const { makeEdits } = await import('./edits')
@@ -375,9 +402,9 @@ export async function settleChange(at: Where, id: string, index: number, yes: bo
 export function settleNote(at: Where, id: string, note: Note) {
   // The answer may have changed since it was drawn.
   const message = messageOf(at, id)
-  if (message) put(at, { ...message, notes: message.notes?.map(n => (n.id === note.id ? note : n)) })
+  if (message) putMessage(at, { ...message, notes: message.notes?.map(n => (n.id === note.id ? note : n)) })
 }
 
 /** Whether an answer left something in the story, so asking again would hide what it did. */
 export const leftSomething = (m: Message) =>
-  Boolean(m.pages?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined && !d.undone && !m.undone) || m.notes?.some(n => n.settled === 'kept'))
+  Boolean(m.pages?.length || m.found?.saved?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined && !d.undone && !m.undone) || m.notes?.some(n => n.settled === 'kept'))

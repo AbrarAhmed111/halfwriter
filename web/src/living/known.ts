@@ -87,7 +87,7 @@ function notesOf(project: Project, ledger: Ledger, person: Entity, at: number, p
   ;(person.unaware ?? []).forEach(text => doesnt('unaware', text, 'unaware'))
   for (const l of person.learns ?? []) {
     if (!reached(l.chapter)) doesnt('learns', l.text, 'later')
-    else if (!l.until || !reached(l.until)) knows('learns', l.text, { how: 'told', stance: l.wrong ? 'believes' : 'knows', at: startOfChapter(ledger, l.chapter) })
+    else if (!l.until || !reached(l.until)) knows('learns', l.text, { how: 'told', stance: l.wrong || l.belief ? 'believes' : 'knows', at: startOfChapter(ledger, l.chapter) })
   }
 
   /** Secrets with them in it that never say whether they know. The author is asked, and nothing of it is sent. */
@@ -104,7 +104,7 @@ function notesOf(project: Project, ledger: Ledger, person: Entity, at: number, p
     const theirs = p.who?.includes(me) || namedIn([person], p.text).length > 0
     const secret = p.kind === 'secret' || p.reveal !== undefined
     if (p.chapter && !reached(p.chapter) && !secret) doesnt('plan', p.text, 'later')
-    else if (secret && theirs && !p.knows?.length) {
+    else if (secret && theirs && !p.knows) {
       const said = ruled(noteId('plan', p.text))
       if (!said) unclear.push(p)
       doesnt('plan', p.text, 'unclear')

@@ -18,7 +18,7 @@ function full(): Project {
   base.parts.push({ id: 'p2', title: 'Empty part', chapters: [] })
   const layer = { book: 'one', title: 'One', way: 'after' as const, id: 'john', name: 'John', aliases: [], role: '', summary: '', traits: [], past: 'a', wants: 'b', speech: 'c', bonds: ['d'], known: ['e'] }
   Object.assign(base.entities[0], {
-    past: 'p', now: 'n', mood: 'm', knows: ['k'], unaware: ['u'], learns: [{ text: 'l', chapter: 4 }], ai, aliases: ['Johnny'], appears: [2, 5],
+    past: 'p', now: 'n', mood: 'm', knows: ['k'], unaware: ['u'], learns: [{ text: 'l', chapter: 4 }, { text: 'm', chapter: 5, belief: true }], ai, aliases: ['Johnny'], appears: [2, 5],
     tracks: [{ label: 'Trust', points: [{ chapter: 1, level: 2, word: 'low', note: '' }] }],
     arc: [{ stage: 'Start', chapter: 1, text: 't' }],
     // The same name for him in two books is not a mistake.
@@ -35,8 +35,8 @@ function full(): Project {
       findings: [{ id: 'o', area: 'voice', kind: 'craft', text: 't', at: excerpt, against: excerpt, loose: true, who: 'john', idea: 'i', status: 'meant', ai }],
     },
 
-    facts: [{ id: 'f', entity: 'john', text: 't', status: 'canon', scene: 'c1s1', quote: 'q', confidence: 0.5 }],
-    issues: [{ id: 'i', kind: 'World rule', title: 't', why: 'w', earlier: excerpt, now: excerpt, canon: 'c', fix: 'f', status: 'ignored', ai }],
+    facts: [{ id: 'f', entity: 'john', text: 't', status: 'canon', scene: 'c1s1', quote: 'q', confidence: 0.5, rumour: true }],
+    issues: [{ id: 'i', kind: 'World rule', title: 't', why: 'w', earlier: excerpt, now: excerpt, note: { id: 'john', name: 'John' }, canon: 'c', fix: 'f', status: 'ignored', ai }],
     checked: { at: 5, stamp: 's', lost: 1, ai },
     threads: [{ id: 't', name: 'n', question: 'q', status: 'dormant', beats: [{ chapter: 1, text: 'b' }], payoff: 9, unclear: true, planted: { scene: 'c1s1', quote: 'q' }, touched: [{ scene: 'c1s1' }], paid: { scene: 'c1s1' }, note: '', ai }],
     events: [{ id: 'e', title: 't', detail: 'd', year: -40, season: 'Winter', day: '', chapter: 1, who: ['john'], place: 'x', ai }],
@@ -47,7 +47,7 @@ function full(): Project {
     decisions: [{ id: 'd', text: 't', reason: 'r', date: 'May 1', status: 'proposed' }],
     overview: { premise: 'p', themes: 't', conflicts: 'c', direction: 'd', ending: 'e' },
     follows: { book: 'one', title: 'One', way: 'both', rest: { zero: 'after' }, apart: ['one/mara'] },
-    origins: { john: [{ import: 'i', proposal: 'p', doc: 'd', section: 's', quote: 'q' }] },
+    origins: { john: [{ import: 'i', proposal: 'p', doc: 'd', section: 's', quote: 'q' }, { import: 'told-m', proposal: 'p', doc: '', section: '', talk: 't', message: 'm', at: 5, as: 'correction', was: { text: 'old', who: ['a'], chapter: 3 } }] },
   }
 }
 const copy = (change: object) => readCopy(JSON.stringify({ ...JSON.parse(toBackup(full())), ...change }))

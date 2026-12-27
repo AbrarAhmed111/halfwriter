@@ -98,6 +98,35 @@ describe('what a character can know', () => {
   })
 })
 
+describe('what is only believed or said', () => {
+  const story = () => ({
+    ...edited({ learns: [{ text: 'The bell calls the drowned', chapter: 2, belief: true }, { text: 'Fenn is her uncle', chapter: 2, wrong: true }] }),
+    facts: [{ id: 'r', entity: 'fenn', text: 'Fenn sank the ferry', status: 'canon' as const, scene: '', quote: '', confidence: 1, rumour: true }],
+  })
+
+  it('is never told to the co-writer as true', () => {
+    const { chunks } = remember(story())
+    const entry = chunks.find(c => c.source === 'mara' && c.kind === 'person')!.body
+    expect(entry).toContain('Believes from chapter 2 on, and the story leaves open whether it is so: The bell calls the drowned')
+    expect(entry).toContain('Believes from chapter 2 on, but it isn’t true: Fenn is her uncle')
+    expect(entry).not.toContain('Finds out')
+    expect(chunks.find(c => c.id === 'fact:r')!.body).toBe('Only a rumour in the story, not known to be true: Fenn sank the ferry')
+  })
+
+  it('is a belief to the one who has it, and a rumour nobody is said to have heard stays away', () => {
+    const { mind } = wholeMind(story(), undefined, mara(story()), standing(story(), 5))
+    expect(mind.known.find(k => k.text.includes('drowned'))).toMatchObject({ stance: 'believes' })
+    expect(mindOf(story(), mara(story()), 5, 60_000).text).not.toContain('sank the ferry')
+  })
+
+  it('asks nobody again about a secret that nobody in it knows yet', () => {
+    const secret = (knows?: []) => ({ ...novel(), plans: [{ id: 's', text: 'Mara was born at sea', kind: 'secret' as const, who: ['mara'], ...(knows && { knows }) }] })
+    const why = (s: Project) => wholeMind(s, undefined, mara(s), standing(s, 5)).mind.dark.find(d => d.text.includes('born at sea'))?.why
+    expect(why(secret())).toBe('unclear')
+    expect(why(secret([]))).toBe('others')
+  })
+})
+
 describe('keeping the notes in step', () => {
   const story = novel()
   const [batch] = batchesOf(story, SIZES.online)

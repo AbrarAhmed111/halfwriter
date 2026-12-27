@@ -5,7 +5,8 @@ import type { AppDispatch } from '@/store/store'
 import store from '@/store/store'
 import { aimOf } from '../ask'
 import { slipNote, slips, warning } from '../guard'
-import { keepNote, splitNotes } from '../notes'
+import type { Note } from '@/utils/types'
+import { keepNote } from '../notes'
 import { findWords } from '../search'
 import { remember } from '../chunks'
 import { shortened, wantSummary } from '../summaries'
@@ -58,23 +59,12 @@ describe('searching by words', () => {
 })
 
 describe('suggestions from a planning talk', () => {
-  const reply = [
-    'Let him drown [death]. It pays off [c2s1].',
-    '@@ {"kind":"secret","status":"confirmed","text":"Mara kept the knife","who":["Mara"],"chapter":40,"reveal":35,"knows":["Mara","Nobody"],"why":"Guilt"}',
-    '@@ {"kind":"spell","text":"Not a kind"}',
-    '@@ {"kind":"event","text":"Cut off hal',
-  ].join('\n')
+  const note: Note = {
+    id: 'n', kind: 'secret', status: 'confirmed', text: 'Mara kept the knife', who: ['Mara'], chapter: 40, reveal: 35, knows: ['Mara', 'Nobody'], why: 'Guilt',
+  }
 
-  it('are taken out of the text, and only whole ones count', () => {
-    const { text, notes } = splitNotes(reply)
-    expect(text).toBe('Let him drown [death]. It pays off [c2s1].')
-    expect(notes).toMatchObject([{ kind: 'secret', status: 'confirmed', chapter: 40, reveal: 35, knows: ['Mara', 'Nobody'] }])
-    expect(takeCites(text, novel())).toEqual({ text: 'Let him drown. It pays off.', cites: ['c2s1'], refs: ['death'] })
-  })
-
-  it('never show a marker that is still arriving', () => {
-    expect(splitNotes('Yes.\n@').text).toBe('Yes.')
-    expect(splitNotes('Yes.\n@@ {"kind":"ev').text).toBe('Yes.')
+  it('cite only what the story has', () => {
+    expect(takeCites('Let him drown [death]. It pays off [c2s1].', novel())).toEqual({ text: 'Let him drown. It pays off.', cites: ['c2s1'], refs: ['death'] })
   })
 
   it('change the story only when kept, and can be taken back', () => {
@@ -82,7 +72,6 @@ describe('suggestions from a planning talk', () => {
     app(actions.projectPut(novel()))
     const plans = () => store.getState().library.projects.novel.plans!
     const count = plans().length
-    const [note] = splitNotes(reply).notes
     expect(plans()).toHaveLength(count)
     const undo = keepNote(app, store.getState().library.projects.novel, note, 'rejected')
     expect(plans()[count]).toMatchObject({ text: 'Mara kept the knife', status: 'rejected', who: ['mara'], knows: [{ who: 'mara' }], reveal: 35 })

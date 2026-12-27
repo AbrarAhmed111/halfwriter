@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, wishesOf } from '@/components/write/asks'
+import { asksToChange, asksToSave, asksWhatChanged, goesOnAbout, lastChanged, onlyAsks, wishesOf } from '@/components/write/asks'
 import { historyOf } from '@/components/write/history'
 import type { EditSession } from '@/edit/types'
 import { novel } from '@/memory/__fixtures__/story'
@@ -83,4 +83,27 @@ it('remembers exactly what was changed, in the notes and on the page', () => {
   const said = historyOf([you('colder'), answer], { e: doc })[1].content
   expect(said).toContain('Role was “Pilot” and is now “Spy”')
   expect(said).toContain('now in the story: “It was cold.” becomes “It was freezing.”')
+})
+
+describe('what the author asks for, in their own words', () => {
+  it('is a request only when it asks for a change', () => {
+    for (const q of ['Add Lena and delete Fenn', 'Please rename Jay to John', 'Can you merge Jay and Jahanzaib?', 'Mara is 34 now. Update her age.', 'I want you to delete Jay', 'yes, do it', 'go ahead'])
+      expect([q, asksToChange(q, [])]).toEqual([q, true])
+    for (const q of ['Jay’s full name is John Hale, there are two of them now', 'Mara is his sister', 'Aeloria only cared for her daughter.', 'Don’t add that', 'Make no mistake, she hates him', 'Save Hen, that was all she wanted', 'Yes, she always knew that he was lying about it'])
+      expect([q, asksToChange(q, [])]).toEqual([q, false])
+  })
+
+  it('covers only what was asked about', () => {
+    const q = 'Aeloria was born in Araivel. Add Lena as a ferryman.'
+    expect(asksToChange(q, ['Lena'])).toBe(true)
+    expect(asksToChange(q, ['Aeloria'])).toBe(false)
+    expect(asksToChange('Mara is 34 now. Update her age.', ['Mara Voss', 'Mara'])).toBe(true)
+  })
+
+  it('can be to save what was said', () => {
+    for (const q of ['Save this to my Story Bible', 'save it', 'Please remember this', 'Update Aeloria’s character details with this information', 'Add that to my notes please', 'Can you save this information?'])
+      expect([q, asksToSave(q)]).toEqual([q, true])
+    for (const q of ['Do you remember this?', 'She wanted to save it', 'Save the cat scene is great', 'Don’t save this', 'What should I add to this scene?'])
+      expect([q, asksToSave(q)]).toEqual([q, false])
+  })
 })

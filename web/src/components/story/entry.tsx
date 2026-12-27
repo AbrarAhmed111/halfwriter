@@ -453,7 +453,10 @@ function FindsOut({ first, items, chapter, onChange }: { first: string; items: L
         {sorted.map(item => (
           <li key={`${item.chapter} ${item.text}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-md">
             <BookOpen className="h-4 w-4 shrink-0 text-ink-3" />
-            <span className="min-w-0 flex-1 basis-48">{item.text}</span>
+            <span className="min-w-0 flex-1 basis-48">
+              {item.text}
+              {(item.wrong || item.belief) && <span className="text-sm text-ink-3"> ({item.wrong ? 'believes this, but it isn’t true' : 'only believes this'})</span>}
+            </span>
             <label className="tnum flex items-center gap-2 text-sm text-ink-2">
               in chapter
               <input

@@ -1,4 +1,5 @@
 import type { Review } from '@/review/types'
+import type { Found } from '@/told/types'
 import type { Made } from './ais'
 
 export type SceneStatus = 'outline' | 'drafting' | 'done'
@@ -135,9 +136,14 @@ export interface Learned {
   chapter: number
   /** They take it for true, and it isn't. */
   wrong?: boolean
+  /** They take it for true, and the author leaves open whether it is. */
+  belief?: boolean
   /** The chapter from which they know better, or have forgotten it. */
   until?: number
 }
+
+/** What kind of statement of the author's something rests on. */
+export type Telling = 'canon' | 'explanation' | 'correction' | 'idea' | 'hypothesis' | 'belief' | 'rumour' | 'mystery' | 'decision'
 
 /** What the author said about something the story's record holds. It always wins over what an AI read. */
 export interface Ruling {
@@ -162,6 +168,8 @@ export interface Fact {
   scene: string
   quote: string
   confidence: number
+  /** People in the story say it. Whether it is so, nobody has said. */
+  rumour?: boolean
 }
 
 export type IssueKind =
@@ -188,6 +196,8 @@ export interface Issue {
   why: string
   earlier: Excerpt
   now: Excerpt
+  /** `earlier` isn't on a page. It is what the author's notes say, in the record with this id. */
+  note?: { id: string; name: string }
   canon: string
   fix: string
   status: IssueStatus
@@ -306,6 +316,7 @@ export interface Plan {
   who?: string[]
   /** The first chapter in which readers may learn it. 0 is never. Left out, it comes out when it happens. */
   reveal?: number
+  /** Empty means that nobody does. Left out, nobody has said. */
   knows?: Knower[]
   why?: string
 }
@@ -397,9 +408,18 @@ export interface Origin {
   /** The import, and the change the author approved. */
   import: string
   proposal: string
+  /** Empty when it was told in a conversation. */
   doc: string
   section: string
   quote?: string
+  /** The conversation, and the author's own message in it. */
+  talk?: string
+  message?: string
+  /** When the author said yes to it. */
+  at?: number
+  as?: Telling
+  /** What the record said before, where this took its place. It is history, and never sent as true. */
+  was?: Record<string, string | string[] | number>
 }
 
 export interface Answer {
@@ -424,6 +444,8 @@ export interface Message {
   refs?: string[]
   /** What it suggested remembering. Nothing here counts until the author says so. */
   notes?: Note[]
+  /** What the author told in this exchange that the story doesn't hold. Nothing here counts until they save it. */
+  found?: Found
   /** What it changed in the story's notes, because the author asked. */
   done?: Done[]
   /** The author took those changes back. Messages from before each change could be answered have only this. */

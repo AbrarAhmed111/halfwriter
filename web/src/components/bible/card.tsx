@@ -129,7 +129,7 @@ export const ProposalCard = memo(function ProposalCard({
 })
 
 /** One part of a record, as it is and as it would be. */
-function Part({
+export function Part({
   proposal: p, field, editing, choice, onSkip, onEdit,
 }: {
   proposal: Proposal
@@ -210,17 +210,19 @@ function Edit({ label, field, value, onEdit }: { label: string; field: string; v
 }
 
 /** Two versions that can't both be true, and what the author can do about it. */
-function Clash({
-  project, proposal, conflict: c, onChange,
+export function Clash({
+  project, proposal, conflict: c, onChange, talk,
 }: {
   project: Project
   proposal: Proposal
   conflict: Conflict
   onChange: (change: Partial<Conflict>) => void
+  /** It was said in a conversation, and not in a story bible. */
+  talk?: boolean
 }) {
   const options: { id: Choice; name: string }[] = [
-    { id: 'use', name: 'Use the story bible’s' },
-    { id: 'keep', name: 'Keep what’s in my story' },
+    { id: 'use', name: talk ? 'Use what I said now' : 'Use the story bible’s' },
+    { id: 'keep', name: talk ? 'Keep what’s in my notes' : 'Keep what’s in my story' },
     ...(c.both ? [{ id: 'both' as const, name: 'Combine both' }] : []),
     { id: 'open', name: 'Decide later' },
     { id: 'own', name: 'Write it myself' },
@@ -229,13 +231,13 @@ function Clash({
   const result = shown(c.field, finalFields(proposal)[c.field])
   return (
     <section className="mt-4 rounded-lg border border-draft/40 p-4" aria-label={`Contradiction in ${label}`}>
-      <p className="text-sm font-semibold text-draft">{c.field !== 'text' && `${label}. `}{natures[c.nature]}.</p>
+      <p className="text-sm font-semibold text-draft">{c.field !== 'text' && `${label}. `}{talk && c.nature === 'outdated' ? 'Your notes may be out of date' : natures[c.nature]}.</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <Side title="Your story says">
+        <Side title={talk && !c.scene ? 'Your notes say' : 'Your story says'}>
           {c.existing}
           {c.scene && <Source project={project} scene={c.scene} className="ml-2" />}
         </Side>
-        <Side title="The story bible says" fresh>{c.imported}</Side>
+        <Side title={talk ? 'You said now' : 'The story bible says'} fresh>{c.imported}</Side>
       </div>
       <p className="mt-3 font-semibold">{c.question}</p>
       <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Which one is right?">
@@ -269,7 +271,7 @@ function Clash({
   )
 }
 
-function Ask({ question, answer, busy, onAnswer }: { question: string; answer?: string; busy: boolean; onAnswer: (text: string) => void }) {
+export function Ask({ question, answer, busy, onAnswer, name = 'Compare again' }: { question: string; answer?: string; busy: boolean; name?: string; onAnswer: (text: string) => void }) {
   const [text, setText] = useState(answer ?? '')
   return (
     <form
@@ -282,7 +284,7 @@ function Ask({ question, answer, busy, onAnswer }: { question: string; answer?: 
       <p className="font-semibold">{question}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <input className="field min-w-0 flex-1 basis-56" aria-label="Your answer" placeholder="Your answer" value={text} onChange={e => setText(e.target.value)} />
-        <Button type="submit" className="h-11" busy={busy} disabled={!text.trim()}>{busy ? 'Comparing' : 'Compare again'}</Button>
+        <Button type="submit" className="h-11" busy={busy} disabled={!text.trim()}>{busy ? 'Comparing' : name}</Button>
       </div>
     </form>
   )

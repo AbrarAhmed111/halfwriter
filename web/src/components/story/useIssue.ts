@@ -23,7 +23,7 @@ export function useIssue(project: Project) {
         app(library.issueSet({ project: project.id, id: issue.id, status: to }))
       const factId = `canon-${issue.id}`
       const old = project.facts.find(
-        f => f.status === 'conflict' && f.scene === issue.earlier.scene && issue.earlier.mark.includes(f.quote.slice(0, 12)),
+        f => !issue.note && f.status === 'conflict' && f.scene === issue.earlier.scene && issue.earlier.mark.includes(f.quote.slice(0, 12)),
       )
       set(status)
       if (status === 'canon-updated') {

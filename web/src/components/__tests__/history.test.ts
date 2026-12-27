@@ -1,6 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
 import { historyOf } from '@/components/write/history'
-import { splitNotes } from '@/memory/notes'
 import type { Message, Note } from '@/utils/types'
 
 const note = (more: Partial<Note> = {}): Note => ({
@@ -16,11 +15,18 @@ describe('what the co-writer remembers of a conversation', () => {
     expect(turns[0].content).toBe('naa')
     expect(turns[1].content).toContain('She died that night.')
   })
-  it('shows its suggestions the way it wrote them, with what the author made of them', () => {
+  it('says what the author made of its earlier suggestions, in no form that it could copy', () => {
     const [, reply] = historyOf([you('How?'), ai('Like this.', [note({ status: 'rejected', settled: 'kept' })])])
-    const { text, notes } = splitNotes(reply.content)
-    expect(text).toBe('Like this.')
-    expect(notes[0]).toMatchObject({ kind: 'twist', status: 'rejected', text: 'She died that night.', chapter: 41, knows: ['Kevin'] })
+    expect(reply.content).toContain('Like this.')
+    expect(reply.content).toMatch(/kept it as rejected.*twist in chapter 41: She died that night\./)
+    expect(reply.content).not.toContain('@@')
+  })
+  it.each<['saved' | 'ignored' | 'open', string]>([
+    ['saved', 'saved this'], ['ignored', 'didn’t want this saved'], ['open', 'isn’t in the notes yet'],
+  ])('says what became of what the author told: %s', (state, said) => {
+    const [, reply] = historyOf([you('She is his aunt.'), { ...ai('I see.'), found: { points: ['Mara is his aunt'], of: [], state } }])
+    expect(reply.content).toContain(said)
+    expect(reply.content).toContain('Mara is his aunt')
   })
   it('keeps a question nothing answered, so a “?” after it makes sense', () => {
     for (const nothing of [ai(''), { ...ai('We couldn’t reach the server.'), failed: true }]) {

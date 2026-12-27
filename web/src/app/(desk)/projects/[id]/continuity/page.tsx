@@ -10,10 +10,12 @@ import {
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { stands } from '@/check/conflicts'
 import { checkStory, isSameProse, stopCheck } from '@/check/run'
 import { CheckTabs, viewOf } from '@/components/review/tabs'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
+import { NoteLink } from '@/components/story/note-link'
 import { Quoted, Source } from '@/components/story/source'
 import { useIssue } from '@/components/story/useIssue'
 import { Which, type Side } from '@/components/story/which'
@@ -81,6 +83,12 @@ function Contradictions() {
   const sorted = project.issues.filter(i => i.status !== 'open')
   const at = Math.min(index, open.length - 1)
   const issue = open[at]
+
+  // A note that was changed since no longer goes against the page.
+  const over = open.filter(i => i.note && !stands(project, i)).map(i => i.id).join(' ')
+  useEffect(() => {
+    if (over) over.split(' ').forEach(id => app(library.issueSet({ project: project.id, id, status: 'fixed' })))
+  }, [app, over, project.id])
 
   // Settling the last one is worth a moment. Arriving to a clean page isn’t.
   const seal = useRef<HTMLSpanElement>(null)
@@ -295,6 +303,7 @@ function Question({
 }) {
   const [right, setRight] = useState<Side | null>(null)
   const later = locate(project, issue.now.scene)?.chapterNo
+  const { note } = issue
   const passage = (excerpt: Excerpt) => ({
     label: `Chapter ${locate(project, excerpt.scene)?.chapterNo ?? ''} is right: ${excerpt.mark}`,
     head: (
@@ -321,10 +330,25 @@ function Question({
         className="mt-3"
         value={right}
         onPick={setRight}
-        passages={{ earlier: passage(issue.earlier), now: passage(issue.now) }}
+        passages={{
+          earlier: note
+            ? {
+                label: `Your notes are right: ${issue.earlier.mark}`,
+                head: <NoteLink project={project} note={note} className="relative z-10" />,
+                body: <Quoted excerpt={issue.earlier} className="text-lg leading-relaxed" />,
+              }
+            : passage(issue.earlier),
+          now: passage(issue.now),
+        }}
       />
 
-      {right && (
+      {right === 'now' && note && (
+        <div className="pop-in mt-3 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-pencil-wash p-5">
+          <p className="min-w-0 flex-1 basis-72 text-md">Then your notes should change. Once they do, this goes away by itself.</p>
+          <NoteLink project={project} note={note} className="h-10 bg-raised px-4" />
+        </div>
+      )}
+      {right && !(right === 'now' && note) && (
         <div className="pop-in mt-3 flex flex-wrap items-center gap-x-6 gap-y-4 rounded-xl bg-pencil-wash p-5">
           <div className="flex min-w-0 flex-1 basis-72 gap-4">
             <Caret className="mt-[3px]" />

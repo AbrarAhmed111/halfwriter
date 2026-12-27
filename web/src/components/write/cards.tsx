@@ -1,5 +1,6 @@
 'use client'
 
+import { NoteLink } from '@/components/story/note-link'
 import { Quoted, Source } from '@/components/story/source'
 import { useIssue } from '@/components/story/useIssue'
 import { Avatar } from '@/components/ui/avatar'
@@ -90,7 +91,9 @@ export function ConflictCard({
         <p className="text-md font-bold">{issue.title}</p>
         <p className="mt-1 text-ink-2">{issue.why}</p>
         <div className="mt-4 rounded bg-desk-soft p-4">
-          <Source project={project} scene={other.scene} text={other.mark} className="mb-2" />
+          {mine && issue.note
+            ? <NoteLink project={project} note={issue.note} className="mb-2" />
+            : <Source project={project} scene={other.scene} text={other.mark} className="mb-2" />}
           <Quoted excerpt={other} />
         </div>
         {mine && (

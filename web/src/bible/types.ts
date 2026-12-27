@@ -1,5 +1,5 @@
 import type { Made } from '@/utils/ais'
-import type { EntityKind, PlanKind, Standing } from '@/utils/types'
+import type { EntityKind, PlanKind, Standing, Telling } from '@/utils/types'
 
 /** A piece of the document under one heading. Its id comes from its words, so the same text always has the same one. */
 export interface Section {
@@ -17,7 +17,7 @@ export interface BibleFact {
   section: string
   /** The document's own words. Left out when they couldn't be found in it. */
   quote?: string
-  kind: 'entry' | 'bond' | 'overview' | 'plan' | 'decision' | 'thread' | 'event' | 'style'
+  kind: 'entry' | 'bond' | 'overview' | 'plan' | 'decision' | 'thread' | 'event' | 'style' | 'belief' | 'rumour'
   /** Which sort of entry, plan or part of the overview. */
   sort?: EntityKind | PlanKind | OverviewKey
   name?: string
@@ -35,6 +35,12 @@ export interface BibleFact {
   season?: string
   place?: string
   standing: Standing
+  /** The chapter from which someone in `knows` knows it, by their name. */
+  from?: Record<string, number>
+  /** What kind of statement of the author's it is, when it was told in a conversation. */
+  as?: Telling
+  /** For a belief: the author says it isn't true. */
+  wrong?: boolean
   /** The author hasn't settled this. */
   open?: boolean
   sure: number
@@ -104,6 +110,12 @@ export interface Proposal {
   state: 'waiting' | 'approved' | 'rejected'
   /** Parts of it the author left out. */
   skip?: string[]
+  /** Only for what was told in a conversation. The chapter from which each of `knows` knows it, by name. */
+  from?: Record<string, number>
+  /** The author says that nobody in the story knows it yet. */
+  nobody?: boolean
+  /** A belief that isn't true. */
+  wrong?: boolean
   /** The author changed it before saying yes. */
   edited?: boolean
 }

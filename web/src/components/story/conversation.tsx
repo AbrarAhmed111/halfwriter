@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Copy, Pencil, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react'
+import { BookmarkPlus, Check, Copy, Pencil, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -25,6 +25,7 @@ import { Thinking } from './thinking'
 
 const PageChange = dynamic(() => import('@/components/write/page-change').then(m => m.PageChange))
 const Diff = dynamic(() => import('@/components/write/diff').then(m => m.Diff))
+const FoundCard = dynamic(() => import('./found').then(m => m.FoundCard))
 const save = () => onPage.save()
 
 const none: Message[] = []
@@ -38,7 +39,7 @@ const cuts = {
 }
 
 /** Stopped, or the page was closed, before anything came. */
-const isEmpty = (m: Message) => !m.failed && !m.done?.length && !m.pages?.length && !m.recalls && !m.notes?.length && !m.text.some(Boolean)
+const isEmpty = (m: Message) => !m.failed && !m.done?.length && !m.pages?.length && !m.recalls && !m.notes?.length && !m.found && !m.text.some(Boolean)
 
 /** A conversation with the answer that is on its way in, wherever it was asked for. */
 export function useConversation({ project, talk }: Where) {
@@ -68,12 +69,15 @@ export function Conversation({ project, at, messages, busy, stage, scene }: {
     takeBack: (id: string) => takeBack(now.current.at, id),
     settle: (id: string, index: number, yes: boolean) => void settleChange(now.current.at, id, index, yes),
     note: (id: string, note: Note) => settleNote(now.current.at, id, note),
+    remember: (id: string) => void import('@/told/run').then(m => m.remind(now.current.at, id), () => notifyOops('That didn’t load. Check your connection and try again.')),
   }), [])
   const last = messages[messages.length - 1]
   const question = messages[messages.length - 2]
   /** The last question can be asked again, unless its answer already changed the story. */
   const open = !busy && question?.from === 'you' && last?.from === 'ai' && !leftSomething(last) ? question : undefined
   const list = messages.slice(-shown)
+  /** Messages of the author's that a card already asks about, or that were saved. */
+  const taken = new Set(messages.flatMap(m => (m.found && ['open', 'saved'].includes(m.found.state) ? m.found.of : [])))
 
   return (
     <>
@@ -85,11 +89,12 @@ export function Conversation({ project, at, messages, busy, stage, scene }: {
       <div aria-live="polite" aria-busy={busy}>
         {list.map(m =>
           m.from === 'you' ? (
-            <Question key={m.id} message={m} act={act} open={m === open} />
+            <Question key={m.id} project={project} at={at} message={m} act={act} open={m === open} taken={busy || taken.has(m.id)} />
           ) : (
             <Answer
               key={m.id}
               project={project}
+              at={at}
               message={m}
               shows={(m.recalls && messages.find(o => o.id === m.recalls)) || m}
               act={act}
@@ -111,9 +116,18 @@ interface Acts {
   takeBack: (id: string) => void
   settle: (id: string, index: number, yes: boolean) => void
   note: (id: string, note: Note) => void
+  remember: (id: string) => void
 }
 
-const Question = memo(function Question({ message, act, open }: { message: Message; act: Acts; open: boolean }) {
+const Question = memo(function Question({ project, at, message, act, open, taken }: {
+  project: Project
+  at: Where
+  message: Message
+  act: Acts
+  open: boolean
+  /** There is nothing to remember here just now. */
+  taken: boolean
+}) {
   const [draft, setDraft] = useState<string | null>(null)
   const text = message.text.join('\n')
   if (draft !== null && open)
@@ -156,7 +170,17 @@ const Question = memo(function Question({ message, act, open }: { message: Messa
       </form>
     )
   return (
-    <div className="group mt-7 flex items-start justify-end gap-1 first:mt-0">
+    <div className="mt-7 space-y-3 first:mt-0">
+    <div className="group flex items-start justify-end gap-1">
+      {!taken && (
+        <IconButton
+          label="Remember this"
+          onClick={() => act.remember(message.id)}
+          className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100 [&_svg]:h-4 [&_svg]:w-4"
+        >
+          <BookmarkPlus />
+        </IconButton>
+      )}
       {open && (
         <IconButton
           label="Edit question"
@@ -170,11 +194,14 @@ const Question = memo(function Question({ message, act, open }: { message: Messa
         {message.about ? `About “${clip(message.about, 80)}”: ${text}` : text}
       </p>
     </div>
+    {message.found && <FoundCard project={project} at={at} id={message.id} found={message.found} />}
+    </div>
   )
 })
 
-const Answer = memo(function Answer({ project, message: m, shows, act, last, again, busy, stage }: {
+const Answer = memo(function Answer({ project, at, message: m, shows, act, last, again, busy, stage }: {
   project: Project
+  at: Where
   message: Message
   /** The answer whose changes are listed: this one, or an earlier one it was asked about. */
   shows: Message
@@ -240,6 +267,7 @@ const Answer = memo(function Answer({ project, message: m, shows, act, last, aga
           <Refs project={project} ids={m.refs} />
         </div>
       )}
+      {m.found && <FoundCard project={project} at={at} id={m.id} found={m.found} />}
       {m.notes?.map(n => <NoteCard key={n.id} project={project} note={n} onSettle={note => act.note(m.id, note)} />)}
       {!busy && !unanswered && (
         <div className="-ml-2.5 flex items-start gap-0.5">

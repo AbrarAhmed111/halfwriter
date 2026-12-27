@@ -84,6 +84,7 @@ function Row({ project, fact }: { project: Project; fact: Fact }) {
   return (
     <li className="flex items-center gap-3 border-b border-line py-2.5">
       <div className="min-w-0 flex-1">
+        {fact.rumour && <p className="text-sm text-ink-3">Only a rumour in the story</p>}
         <Editable
           label="Something to remember"
           value={fact.text}

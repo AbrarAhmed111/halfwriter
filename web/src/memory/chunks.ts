@@ -250,7 +250,10 @@ export function profile(e: Entity, short = false, past = false, written = Infini
     e.mood && `Mood now: ${e.mood}`,
     ...(e.knows ?? []).map(k => `Knows: ${k}`),
     ...(e.unaware ?? []).map(k => `Doesn’t know: ${k}`),
-    ...(e.learns ?? []).filter(l => l.chapter <= written).map(l => `Finds out in chapter ${l.chapter}, and doesn’t know it before: ${l.text}`),
+    ...(e.learns ?? []).filter(l => l.chapter <= written).map(l =>
+      l.wrong || l.belief
+        ? `Believes from chapter ${l.chapter} on, ${l.wrong ? 'but it isn’t true' : 'and the story leaves open whether it is so'}: ${l.text}`
+        : `Finds out in chapter ${l.chapter}, and doesn’t know it before: ${l.text}`),
     before.length > 0 && 'From the books before this one. Where they differ, what is above is right:',
     ...(e.from ?? []).map(l => layerText(l, person, past)),
   ])
@@ -271,6 +274,9 @@ function layerText(l: Layer, person: boolean, past: boolean) {
     ...l.known,
   ])
 }
+
+/** Said before a rumour wherever an AI reads it, or it would be taken for a fact. */
+export const RUMOUR = 'Only a rumour in the story, not known to be true: '
 
 const memories = new WeakMap<Project, Memory>()
 
@@ -331,7 +337,7 @@ export function remember(project: Project): Memory {
     }
     // What someone only finds out in a chapter that isn't written yet is still ahead for readers too.
     for (const l of e.learns ?? [])
-      if (l.chapter > written) add('plan', `learns:${e.id}:${stampOf(l.text + l.chapter)}`, e.id, `What ${e.name} finds out`, l.text, {
+      if (l.chapter > written) add('plan', `learns:${e.id}:${stampOf(l.text + l.chapter)}`, e.id, `What ${e.name} ${l.wrong ? 'wrongly believes' : l.belief ? 'believes' : 'finds out'}`, l.text, {
         chapter: l.chapter, reveal: l.chapter, who: [e.id, ...namedIn(entities, l.text)], knows: [{ who: e.id, from: l.chapter }],
       })
     // How someone changes later on is as much a secret as any plot.
@@ -346,7 +352,7 @@ export function remember(project: Project): Memory {
 
   for (const f of project.facts) {
     if (f.status === 'conflict') continue
-    add('fact', `fact:${f.id}`, f.id, nameOf(f.entity), f.text, {
+    add('fact', `fact:${f.id}`, f.id, nameOf(f.entity), `${f.rumour ? RUMOUR : ''}${f.text}`, {
       chapter: locate(project, f.scene)?.chapterNo,
       scene: f.scene,
       who: [...(entities.some(e => e.id === f.entity) ? [f.entity] : []), ...namedIn(entities, f.text)],

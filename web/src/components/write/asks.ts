@@ -55,6 +55,44 @@ export function goesOnAbout(q: string, before: Message[]): string | undefined {
   return goesOnAbout(question, before.slice(0, -2))
 }
 
+const MANNERS = String.raw`(?:(?:please|pls|now|also|and|so|then|ok|okay|yes|yeah|hey|just|well|can you|can u|could you|would you|will you|i want you to|i want u to|i['’]?d like you to|i need you to|you can|let['’]?s|go ahead and)[,\s]+)*`
+const CHANGES = String.raw`(?:add|create|delete|remove|rename|merge|combine|replace|update|correct|fix|edit|mark|drop|turn|give|get rid of|change(?! of\b)|set(?! in\b)|call(?! me\b| it\b)|make(?! no\b| sense\b| sure\b)|note down|write down)\b`
+const REQUEST = new RegExp(`^${MANNERS}${CHANGES}`, 'i')
+/** “Mara is 34 now, so update her age.” Without such a word it may be the story that is being told. */
+const REQUEST_LATER = new RegExp(`[,;:]\\s+(?:and |then )?(?:so|please|so please)\\s+${CHANGES}`, 'i')
+const GO_AHEAD = /^(?:(?:yes|yeah|yep|sure|ok|okay|please|pls)[,\s]+)*(?:do (?:it|that|this|so|both|all(?: of (?:it|them|that))?)|go ahead|go for it|make (?:the|that|those|these|both) changes?)(?:[,\s]+(?:please|pls|then|now))*$/i
+const sentencesOf = (q: string) => q.split(/[.!?\n]+/).map(flat).filter(Boolean)
+const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u)
+
+/**
+ * Whether the author asks for a change themselves, going by their words and not by what a model makes of them.
+ * `names` are of what would change: a request for one entry is no yes to changing another. When it can't be told, it
+ * isn't one, so the worst that can happen is one question too many.
+ */
+export function asksToChange(q: string, names: string[]) {
+  const wanted = new Set(names.flatMap(words).filter(w => w.length > 2 && w !== 'the'))
+  return sentencesOf(q).some(s => {
+    if (GO_AHEAD.test(s)) return true
+    if (!REQUEST.test(s) && !REQUEST_LATER.test(s)) return false
+    return !wanted.size || words(s).some(w => wanted.has(w)) || /\b(?:her|him|his|hers|it|its|them|their|this|that|they|both)\b/i.test(s)
+  })
+}
+
+const THIS = '(?:all (?:of )?)?(?:this|that|it|these|those|them|the above|everything)(?: (?:information|info|details?|facts?|points?|explanation|part))?(?: (?:i (?:just )?(?:said|told you|explained|wrote)|above))?'
+const BIBLE = '(?:my|the|her|his|their|our) (?:story(?: |-)?(?:bible|notes|memory)|bible|notes?|memory|(?:character )?(?:profile|details|entry|notes))'
+const ENDING = '(?:[,\\s]+(?:please|pls|too|as well|now|for (?:me|later)))*$'
+const SAVES = [
+  `(?:save|remember|store|record|note(?: down)?|write down)\\s+${THIS}(?: (?:to|in|into|for|under) ${BIBLE})?`,
+  `(?:add|put|keep|write)\\s+${THIS} (?:to|in|into|on|under) ${BIBLE}`,
+  `(?:update|change|improve|complete|fill in|extend)\\s+(?:[^,;:]{1,60}['’]s?|${BIBLE.replace('|bible|', '|')}|my|the|her|his|their)?(?: ?(?:story bible|bible|character|details?|profile|entry|notes?|record|backstory|page))* (?:with|to include|using|from) ${THIS}`,
+].map(s => new RegExp(`^${MANNERS}${s}${ENDING}`, 'i'))
+
+/** “Save this to my story bible.” That is a yes to saving what was said, so nobody has to be asked again. */
+const isSaving = (sentence: string) => SAVES.some(r => r.test(sentence))
+export const asksToSave = (q: string) => sentencesOf(q).some(isSaving)
+/** Whether the message with that request also tells something itself. Otherwise it is about what was said before. */
+export const tellsMore = (q: string) => sentencesOf(q).filter(s => !isSaving(s)).join(' ').split(' ').length > 4
+
 /** The last answer that changed something, or suggested to. */
 export const lastChanged = (chat: Message[]) =>
   [...chat].reverse().find(m => m.pages?.length || m.done?.some(d => !d.failed && !d.asks && !d.declined))

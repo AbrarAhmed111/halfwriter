@@ -6,7 +6,7 @@ import { usableOf, type Made } from '@/utils/ais'
 import { scenesOf } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { WriterError } from '@/utils/writer'
-import { contextOf, readAnswer, sameIssue, SIZES, stands, turnsOf, type Known } from './conflicts'
+import { contextOf, notesFor, readAnswer, sameIssue, SIZES, stands, turnsOf, type Known } from './conflicts'
 import { askPart, readings } from './reading'
 
 const { dispatch, getState } = store
@@ -43,21 +43,22 @@ export async function checkStory(id: string) {
     let lost = 0
     for (const [i, turn] of turns.entries()) {
       checks.say(id, i, turns.length)
+      const notes = notesFor(storyOf(id)!, turn, size)
       const show = (text: string, by?: Made) => {
         const now = storyOf(id)
         if (!now || signal.aborted) return
-        const issues = readAnswer(text, now, turn, known).issues.filter(
+        const issues = readAnswer(text, now, turn, known, notes).issues.filter(
           (issue, n, all) =>
             !now.issues.some(old => old.status !== 'fixed' && sameIssue(old, issue)) &&
             all.findIndex(other => sameIssue(other, issue)) === n,
         )
         if (issues.length) dispatch(library.issuesFound({ project: id, issues: issues.map(x => ({ ...x, ...(by && { ai: by }) })) }))
       }
-      const context = contextOf(storyOf(id)!, turn, known, i === turns.length - 1, size)
+      const context = contextOf(storyOf(id)!, turn, known, i === turns.length - 1, size, notes)
       const made = await askPart({ task: 'conflicts', context }, { project: id, signal, show })
       if (!made) return
       ai = made.ai
-      const answer = readAnswer(made.text, story, turn, known)
+      const answer = readAnswer(made.text, story, turn, known, notes)
       // The facts come last, so once there are some, every conflict was written down.
       if (made.cut && !answer.known.length) throw new WriterError('Your co-writer stopped before it was done. Check again to look for more.')
       if (!answer.clear) throw new WriterError('Your co-writer gave no clear answer. Try again, or pick another AI in Settings.')

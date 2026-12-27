@@ -1,4 +1,4 @@
-import { namedIn, profile, remember } from '@/memory/chunks'
+import { namedIn, profile, remember, RUMOUR } from '@/memory/chunks'
 import { isPast, sideOf } from '@/store/series'
 import type { Decision, Entity, Fact, Overview, Project, Scene } from '@/utils/types'
 import { chaptersOf, countWords, locate, plansOf, toPlain } from '@/utils/text'
@@ -31,7 +31,7 @@ export const labelled = (project: Project, scene: Scene, text: string) =>
   `[${scene.id}] Chapter ${locate(project, scene.id)?.chapterNo}, “${scene.title}”\n${text}`
 
 const known = (facts: Fact[]) =>
-  facts.filter(f => f.status === 'canon').map(f => `${f.text} [${f.scene}]`)
+  facts.filter(f => f.status === 'canon').map(f => `${f.rumour ? RUMOUR : ''}${f.text}${f.scene ? ` [${f.scene}]` : ''}`)
 
 /** Everything the story notes say about someone or something. */
 const about = (project: Project, e: Entity, past: boolean) =>

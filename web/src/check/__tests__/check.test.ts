@@ -4,7 +4,7 @@ import { ais } from '@/store/aisSlice'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import type { Project } from '@/utils/types'
-import { contextOf, excerptOf, readAnswer, SIZES, stands, turnsOf } from '../conflicts'
+import { contextOf, excerptOf, notesFor, readAnswer, sameIssue, SIZES, stands, turnsOf } from '../conflicts'
 
 const mockCompose = jest.fn<(job: { context: string }, o: { onText: (t: string, ai?: object) => void; signal: AbortSignal }) => Promise<unknown>>()
 jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: class WriterError extends Error {} }))
@@ -83,6 +83,44 @@ describe('reading the answer', () => {
     expect(stands(story, issue)).toBe(true)
     expect(stands(novel({ parts: [] }), issue)).toBe(false)
     expect(excerptOf(story, 'c5s1', 'x')).toBeNull()
+  })
+})
+
+describe('holding the pages against the notes', () => {
+  const story = novel({ facts: [{ id: 'r', entity: 'mara', text: 'Mara eats seagulls', status: 'canon', scene: '', quote: '', confidence: 1, rumour: true }] })
+  const [turn] = turnsOf(story, SIZES.online)
+  const notes = notesFor(story, turn, SIZES.online)
+  const label = (words: string) => [...notes].find(([, n]) => n.text.includes(words))![0]
+
+  it('sends what the author settled, and no ideas, rumours or pages', () => {
+    const context = contextOf(story, turn, [], true, SIZES.online, notes)
+    const [, sent] = context.match(/<notes>([^]*)<\/notes>/)!
+    expect(sent).toMatch(/N\d+\. .*Mara cut the rope/)
+    expect(sent).toMatch(/N\d+\. .*Mara Voss.*Mends nets/)
+    expect(sent).toContain('in love with Mara Voss')
+    expect(sent).not.toMatch(/has a twin|seagulls|folded it small/)
+  })
+
+  it('keeps to the room of a small AI, with what is about this part', () => {
+    const [small] = turnsOf(longer(), SIZES.own)
+    const some = notesFor(longer(), small, SIZES.own)
+    expect([...some.values()].reduce((n, x) => n + x.text.length, 0)).toBeLessThanOrEqual(SIZES.own.notes)
+  })
+
+  it('shows the note next to the passage, until either is changed', () => {
+    const n = label('Mends nets')
+    const { issues } = readAnswer(conflict({ a: { s: n, q: 'Mends nets and keeps accounts' } }), story, turn, [], notes)
+    expect(issues).toMatchObject([{ note: { id: 'mara' }, earlier: { scene: '', mark: 'Mends nets and keeps accounts' }, now: { scene: 'c5s1' } }])
+    expect(stands(story, issues[0])).toBe(true)
+    const changed = { ...story, entities: story.entities.map(e => (e.id === 'mara' ? { ...e, summary: 'Sells eels.' } : e)) }
+    expect(stands(changed, issues[0])).toBe(false)
+    expect(sameIssue(issues[0], { ...issues[0], id: 'x' })).toBe(true)
+  })
+
+  it('takes no words that the note doesn’t have, and no two notes', () => {
+    const n = label('Mends nets')
+    expect(readAnswer(conflict({ a: { s: n, q: 'She was never born' } }), story, turn, [], notes)).toMatchObject({ issues: [], lost: 1 })
+    expect(readAnswer(conflict({ a: { s: n, q: 'Mends nets' }, b: { s: n, q: 'keeps accounts' } }), story, turn, [], notes)).toMatchObject({ issues: [], lost: 1 })
   })
 })
 

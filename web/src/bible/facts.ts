@@ -1,4 +1,4 @@
-import type { EntityKind, PlanKind } from '@/utils/types'
+import type { EntityKind, PlanKind, Telling } from '@/utils/types'
 import type { BibleFact, EntryField, OverviewKey, Section } from './types'
 
 export type Loose = Record<string, unknown>
@@ -55,6 +55,7 @@ const FIELDS: Record<string, EntryField> = {
   alias: 'aliases', aliases: 'aliases', knows: 'knows', unaware: 'unaware',
 }
 const OVERVIEW: OverviewKey[] = ['premise', 'themes', 'conflicts', 'direction', 'ending']
+const TELLINGS: Telling[] = ['canon', 'explanation', 'correction', 'idea', 'hypothesis', 'belief', 'rumour', 'mystery', 'decision']
 const PLANS: PlanKind[] = ['event', 'death', 'twist', 'secret', 'foreshadowing', 'outline']
 
 /** A heading without its number in the document, which says nothing about the story. */
@@ -86,21 +87,29 @@ export function factsIn(reply: string, sections: Section[]): BibleFact[] {
 
     const n = counts.get(section.id) ?? 0
     counts.set(section.id, n + 1)
-    const standing = o.sure === 'proposed' || o.sure === 'open' ? 'proposed' : 'confirmed'
+    const standing = o.sure === 'proposed' || o.sure === 'open' || o.as === 'idea' || o.as === 'hypothesis' ? 'proposed' : 'confirmed'
     const base: Omit<BibleFact, 'kind'> = {
       id: `${section.id}.${n}`, section: section.id, text, standing,
       sure: Math.min(share(o.c, 0.9), other < 0 ? 0.6 : 1),
       ...(other >= 0 && { quote }),
       ...(o.sure === 'open' && { open: true }),
+      ...(TELLINGS.includes(o.as as Telling) && { as: o.as as Telling }),
       ...(line(o.why) && { why: line(o.why, 400) }),
     }
     const who = names(o.who)
-    const knows = names(o.knows)
+    // Someone who learns it later comes with the chapter: {"who":"Fenn","from":5}.
+    const knowers = (Array.isArray(o.knows) ? o.knows : [o.knows]).map((k): Loose => (k && typeof k === 'object' ? (k as Loose) : { who: k }))
+    const knows = names(knowers.map(k => k.who))
+    const from = Object.fromEntries(knowers.flatMap(k => {
+      const since = whole(k.from)
+      return line(k.who, 100) && since && tells(section, since) ? [[line(k.who, 100), since]] : []
+    }))
     const chapter = whole(o.chapter)
     const reveal = whole(o.reveal, 0)
     const about = {
       ...(who.length && { who }),
       ...(knows.length && { knows }),
+      ...(Object.keys(from).length > 0 && { from }),
       ...(chapter !== undefined && tells(section, chapter) && { chapter }),
       ...(reveal !== undefined && (!reveal || tells(section, reveal)) && { reveal }),
     }
@@ -120,6 +129,11 @@ export function factsIn(reply: string, sections: Section[]): BibleFact[] {
       if (o.hidden === true && field !== 'aliases') return secret(field === 'knows' ? `${name} knows: ${text}` : said, [name])
       if (standing !== 'confirmed') return idea(said)
       return [{ ...base, kind: 'entry', sort: ENTRIES[o.kind], name, field }]
+    }
+    if (o.kind === 'belief' || o.kind === 'rumour') {
+      if (standing !== 'confirmed') return idea(text)
+      if (o.kind === 'belief' && !name) return []
+      return [{ ...base, kind: o.kind, as: o.kind, ...(name && { name }), ...(about.chapter && { chapter: about.chapter }), ...(o.wrong === true && { wrong: true }) }]
     }
     if (o.kind === 'bond') {
       const to = line(o.to, 100)

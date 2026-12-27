@@ -155,8 +155,8 @@ export default function TalkPage() {
         </p>
       )}
       <p className="mb-5 max-w-[60ch] text-md text-ink-2">
-        Talk through where your story is going. Nothing you say here changes it. When something is worth keeping, you
-        decide whether it’s settled, just an idea, or ruled out.
+        Talk through where your story is going. Nothing you say here changes it. When you tell something new,
+        you’re asked whether to save it.
       </p>
       {box}
       <Starters ideas={starts} onPick={send} className="mt-4" />

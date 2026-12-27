@@ -483,6 +483,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   }
 
   /* What is still to come. */
+  const told = new Set<string>()
   const later = memory.chunks.filter(c => (c.kind === 'plan' || c.kind === 'secret') && c.status === 'canon' && !(c.pastOnly && !past))
   if (depth.future === 'warn') {
     const close = new Set(findWords(later, `${passage} ${need.text}`, 6).map(f => f.chunk.id))
@@ -498,6 +499,14 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     // Planning starts from the plan itself, all of it, shortened when the story is long.
     const line = (c: Chunk) => `[${c.source}] ${warning(project, c, chapter, [])}`
     add({ id: 'plan', name: 'Your plan', tier: need.job === 'plan' ? 'story' : 'found', score: 0.97, text: off.includes('plan') ? '' : list([...later].sort((a, b) => ordered(a) - ordered(b)).map(line)) })
+  } else if (need.job === 'chat') {
+    // The reason behind someone is often a secret, worded nothing like the question. So it is never left to a search.
+    const theirs = later.filter(c => c.who.some(w => near.has(w)) && !off.includes(c.kind === 'secret' ? 'intents' : 'plan')).slice(-24)
+    theirs.forEach(c => told.add(c.id))
+    add({
+      id: 'secrets-of', name: 'Secret or planned, about who you asked about', tier: 'found', score: 0.95,
+      text: list(theirs.sort((a, b) => ordered(a) - ordered(b)).map(c => `[${c.source}] ${warning(project, c, chapter, [])}`)),
+    }, 'You asked about them')
   }
   if (talking) {
     const no = [...(project.plans ?? []).filter(p => p.status === 'rejected').map(p => p.text), ...project.decisions.filter(d => d.status === 'rejected').map(decided)]
@@ -650,7 +659,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       // Already there in another form.
       .filter(({ chunk: c }) => !(c.kind === 'summary' && sent.has('summaries') && !aim.chapters.includes(c.chapter!)))
       .filter(({ chunk: c }) => !(c.kind === 'bond' && sent.has('bonds') && c.who.every(w => present.includes(w))))
-      .filter(({ chunk: c }) => !((c.kind === 'plan' || c.kind === 'secret') && need.job === 'plan'))
+      .filter(({ chunk: c }) => !told.has(c.id) && !((c.kind === 'plan' || c.kind === 'secret') && need.job === 'plan'))
       .filter(({ chunk: c }) => !(c.kind === 'decision' && sent.has('decisions') && c.status === 'canon'))
       .filter(({ chunk: c }) => ![`who-${c.source}`, `lore-${c.source}`].some(id => sent.has(id)))
       .filter(({ chunk: c }) => !(c.kind === 'fact' && c.who.some(w => sent.has(`who-${w}`) && near.has(w)) && c.status === 'canon'))

@@ -225,6 +225,15 @@ describe('changes to the notes', () => {
     expect(canUndo(id)).toBe(false)
   })
 
+  it('wait for a yes when the author only told something', async () => {
+    const before = story()
+    await talkTo('Lena rows the ferry with Fenn', `Good to know.\n${add}`)
+    expect(story()).toBe(before)
+    expect(last().done).toMatchObject([{ asks: true, text: 'Add Lena' }])
+    await settleChange(at, last().id, 0, true)
+    expect(has('Lena')).toBe(true)
+  })
+
   it('are left alone after a no', async () => {
     await talkTo('Delete Fenn', `Shall I?\n${remove}`)
     await settleChange(at, last().id, 0, false)
@@ -308,7 +317,7 @@ describe('a few words after an answer', () => {
 
 describe('what did you change', () => {
   it('is answered from what is known, without an AI', async () => {
-    await talkTo('Fenn is a pilot', 'Noted.\n@@ {"do":"change","who":"fenn","add":{"traits":["stubborn"]}}')
+    await talkTo('Make Fenn stubborn', 'Noted.\n@@ {"do":"change","who":"fenn","add":{"traits":["stubborn"]}}')
     const { id, done } = last()
     expect(done![0].what).toMatchObject([{ label: 'Traits', now: expect.stringContaining('stubborn') }])
     ask(at, 'What did you change?')
@@ -326,14 +335,14 @@ describe('what did you change', () => {
 })
 
 describe('planning', () => {
-  it('sends the conversation, and keeps what it suggests apart', async () => {
+  it('sends the conversation, and makes no notes by itself', async () => {
     const plan = { project: 'novel', talk: 't1' }
-    says('Let her drown.\n@@ {"kind":"death","text":"Mara drowns.","status":"proposed"}')
+    says('Let her drown.\n@@ {"kind":"death","text":"Mara drowns.","status":"proposed"}\n@')
     ask(plan, 'How should it end?')
     await over()
     expect(sent[0].task).toBe('plan')
-    expect(last('t1').notes).toMatchObject([{ kind: 'death', text: 'Mara drowns.' }])
-    expect(last('t1').done).toBeUndefined()
+    expect(last('t1').text).toEqual(['Let her drown.'])
+    expect(last('t1').notes ?? last('t1').done ?? last('t1').found).toBeUndefined()
   })
 })
 
