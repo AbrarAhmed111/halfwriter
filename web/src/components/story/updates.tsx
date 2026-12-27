@@ -7,10 +7,14 @@ import { Button } from '@/components/ui/button'
 import { notifyDone, notifyOops } from '@/components/ui/toast'
 import { Caret } from '@/components/write/cowriter-bar'
 import { changesOf, freshScenes } from '@/living/notice'
+import { findOuts } from '@/living/findouts'
 import { acceptUpdate, noticeStory, refuseUpdate, startFromHere, stopNotice } from '@/living/run'
 import { anyConnected } from '@/store/aisSlice'
-import { useStore } from '@/store/hooks'
+import { useReads } from '@/ledger/useReads'
+import { useApp, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import { clip } from '@/utils/cowriter'
+import { cn } from '@/utils/text'
 import type { NoteUpdate, Project } from '@/utils/types'
 import { Source } from './source'
 
@@ -20,9 +24,12 @@ export function Updates({ project }: { project: Project }) {
   const connected = useStore(s => anyConnected(s.ais))
   const fresh = useMemo(() => freshScenes(project).length, [project])
   const waiting = project.updates ?? []
+  const app = useApp()
+  const reads = useReads(project.id)
+  const found = useMemo(() => findOuts(project, reads), [project, reads])
   const first = !project.noticed
 
-  if (!run && !waiting.length && (!fresh || !connected || !project.entities.length)) return null
+  if (!run && !waiting.length && !found.length && (!fresh || !connected || !project.entities.length)) return null
   return (
     <section className="mb-10 rounded-xl border border-line p-5 sm:p-6" aria-label="Keep your notes up to date">
       {run ? (
@@ -49,6 +56,14 @@ export function Updates({ project }: { project: Project }) {
           </div>
         </div>
       ) : null}
+      {!run && found.length > 0 && (
+        <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2', fresh > 0 && connected && 'mt-5')}>
+          <p className="min-w-0 flex-1 basis-64 text-ink-2">
+            On your pages, people find out {found.length === 1 ? 'something' : `${found.length} things`} your notes don’t have yet.
+          </p>
+          <Button onClick={() => app(library.updatesFound({ project: project.id, updates: found }))}>Show {found.length === 1 ? 'it' : 'them'}</Button>
+        </div>
+      )}
       {waiting.length > 0 && (
         <>
           <h3 className={run || (fresh > 0 && connected) ? 'mt-6 font-semibold' : 'text-lg font-bold tracking-tight'}>

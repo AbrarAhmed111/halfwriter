@@ -14,7 +14,18 @@ export interface Scene {
   who: string[]
   when: string
   status: SceneStatus
+  /** Where it stands in story time, when that isn't right after the scene before it. The author's word. */
+  time?: SceneTime
 }
+
+/** past: before the story began. The others stand by another scene, or by the one before it. now: where the book has it. */
+export interface SceneTime {
+  is: 'now' | 'past' | 'before' | 'after' | 'same'
+  of?: string
+}
+
+/** A moment in story time, to stand someone in. */
+export type Moment = { scene: string; edge: 'start' | 'end' } | { event: string; edge: 'before' | 'after' }
 
 export interface Chapter {
   id: string
@@ -26,6 +37,8 @@ export interface Chapter {
   archived?: boolean
   /** Set before the other book, in a story that goes on both sides of it. See isPast in store/series.ts. */
   past?: boolean
+  /** Notes about this chapter while it is put away. See utils/renumber.ts. */
+  held?: string[]
   scenes: Scene[]
 }
 
@@ -120,6 +133,23 @@ export interface Entity {
 export interface Learned {
   text: string
   chapter: number
+  /** They take it for true, and it isn't. */
+  wrong?: boolean
+  /** The chapter from which they know better, or have forgotten it. */
+  until?: number
+}
+
+/** What the author said about something the story's record holds. It always wins over what an AI read. */
+export interface Ruling {
+  id: string
+  /** The record it is about, with its words, for when the record gets another name after a rewrite. */
+  item: string
+  text: string
+  /** wrong: it isn't so. The last two are about one person. */
+  says: 'right' | 'wrong' | 'knows' | 'unaware'
+  who?: string
+  /** The scene from which they know it. Without one, they always did. */
+  from?: string
 }
 
 export type FactStatus = 'canon' | 'proposed' | 'draft' | 'conflict' | 'retconned'
@@ -218,8 +248,9 @@ export interface StoryEvent {
   id: string
   title: string
   detail: string
-  year: number
-  season: 'Winter' | 'Spring' | 'Summer' | 'Autumn'
+  /** Left out when the story gives no date. */
+  year?: number
+  season?: 'Winter' | 'Spring' | 'Summer' | 'Autumn'
   day: string
   /** Chapter that tells it, which may not match story order. */
   chapter: number
@@ -354,6 +385,9 @@ export interface Project {
   follows?: Follows
   /** Where a record came from, by its id, when a story bible told it. */
   origins?: Record<string, Origin[]>
+  /** Whether an AI may read each scene once, to keep a record of what happens and who knows it. */
+  reading?: 'auto' | 'off'
+  rulings?: Ruling[]
   /** Whether an AI may keep the chapter summaries up to date. Missing until the author was asked. */
   summaries?: 'auto' | 'off'
 }
@@ -404,6 +438,18 @@ export interface Message {
   read?: Reading
   /** Taken out by the author. Only its id stays, so that another device doesn't bring it back. */
   gone?: boolean
+}
+
+/** One thing a character knew, and why. */
+export interface Basis {
+  id: string
+  text: string
+  /** How they come to know it, in words for the author. */
+  how: string
+  scene?: string
+  quote?: string
+  /** An AI worked it out, and nobody confirmed it. */
+  unsure?: boolean
 }
 
 export interface PageChange {
@@ -475,4 +521,18 @@ export interface Talk {
   title: string
   messages: Message[]
   at: number
+}
+
+/** Who the author talks with, and when in their life. It is never saved, and nothing said there is part of the story. */
+export interface Meeting {
+  who: string
+  /** Left out, they speak from the last moment they are alive and on the page. */
+  at?: Moment
+  /** Records they may know here all the same, and ones kept from them. Only for this conversation. */
+  allow?: string[]
+  hide?: string[]
+  /** Pages only from these chapters, by number. What they know stays the same. */
+  only?: number[]
+  /** Something they know here that the story doesn't say. */
+  told?: string
 }

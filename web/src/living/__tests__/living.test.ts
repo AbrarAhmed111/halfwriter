@@ -5,18 +5,24 @@ import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { scenesOf } from '@/utils/text'
 import type { Entity, Project } from '@/utils/types'
-import { letsSlip, mindOf, without } from '../known'
+import { endOfChapterNo, letsSlip, prepare, wholeMind, without } from '../known'
 import { batchesOf, changesOf, freshScenes, readUpdates, SIZES } from '../notice'
 
 const mockCompose = jest.fn<(job: { task: string; context: string; history?: unknown[] }, o: { onText: (t: string, ai?: object) => void }) => Promise<unknown>>()
 jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: class WriterError extends Error {} }))
 jest.mock('@/components/ui/toast', () => ({ notify: () => {}, notifyDone: () => {}, notifyOops: () => {} }))
-const { acceptUpdate, askThem, meetKey, noticeStory, refuseUpdate, startFromHere } = jest.requireActual<typeof import('../run')>('../run')
+const { acceptUpdate, askThem, leaveMeet, meetKey, noticeStory, refuseUpdate, startFromHere } = jest.requireActual<typeof import('../run')>('../run')
 
 const edited = (change: Partial<Entity>, story = novel()): Project => ({ ...story, entities: story.entities.map(e => (e.name.startsWith('Mara') ? { ...e, ...change } : e)) })
 const mara = (story: Project) => story.entities.find(e => e.name.startsWith('Mara'))!
 const now = () => store.getState().library.projects.novel
 const line = (o: object) => JSON.stringify(o)
+const standing = (story: Project, chapter: number, only?: number[]) => ({ who: mara(story).id, at: endOfChapterNo(story, undefined, chapter), ...(only && { only }) })
+/** Everything someone is given at the end of a chapter. */
+const mindOf = (story: Project, person: Entity, chapter: number, room: number, only?: number[]) => {
+  const { context, read } = prepare(story, undefined, person, standing(story, chapter, only), '', room)
+  return { text: [context, ...read.pieces.map(p => `${p.name}\n${p.text}`)].join('\n'), passages: read.pages.length }
+}
 
 describe('what a character can know', () => {
   it('leaves out whatever comes later or is kept from them', () => {
@@ -29,17 +35,17 @@ describe('what a character can know', () => {
     expect(early).toContain('She mends nets.')
     expect(early).toContain('The bell tower is empty')
     expect(early).not.toMatch(/lost daughter|insurance/)
-    expect(early).not.toContain('(Chapter 5)')
+    expect(early).not.toContain('Chapter 5, where')
     const later = mindOf(story, mara(story), 5, 60_000).text
     expect(later).toContain('insurance')
-    expect(later).toContain('(Chapter 5)')
+    expect(later).toContain('Chapter 5, where')
     expect(later).not.toContain('lost daughter')
   })
 
   it('keeps within the room a small model has, with the latest pages first', () => {
     const story = novel()
-    const mind = mindOf(story, mara(story), 12, 400)
-    expect(mind.text.length).toBeLessThan(500)
+    const mind = mindOf(story, mara(story), 12, 600)
+    expect(mind.text.length).toBeLessThan(750)
     expect(mind.passages).toBeGreaterThan(0)
     expect(mind.passages).toBeLessThan(mindOf(story, mara(story), 12, 60_000).passages)
   })
@@ -58,9 +64,9 @@ describe('what a character can know', () => {
   it('takes pages only from the chapters picked', () => {
     const story = novel()
     const { text } = mindOf(story, mara(story), 5, 60_000, [5])
-    expect(text).toContain('(Chapter 5)')
-    expect(text).not.toContain('(Chapter 2)')
-    expect(meetKey('novel', 'mara', 5, [2, 5])).not.toBe(meetKey('novel', 'mara', 5))
+    expect(text).toContain('Chapter 5, where')
+    expect(text).not.toContain('Chapter 2, where')
+    expect(meetKey('novel', standing(story, 5, [2, 5]))).not.toBe(meetKey('novel', standing(story, 5)))
   })
 
   it('keeps a note that shares only a few words with a long secret', () => {
@@ -76,10 +82,10 @@ describe('what a character can know', () => {
 
   it('says when an answer touches what they can’t know, unless the author brought it up', () => {
     const story = edited({ learns: [{ text: 'The ferry was sunk for the insurance money', chapter: 9 }] })
-    const said = 'They sank the ferry for insurance.'
-    expect(letsSlip(story, mara(story), 3, 'What happened?', said)).toContain('insurance')
-    expect(letsSlip(story, mara(story), 9, 'What happened?', said)).toBeUndefined()
-    expect(letsSlip(story, mara(story), 3, 'Was the ferry sunk for the insurance money?', said)).toBeUndefined()
+    const slip = (chapter: number, asked: string) => letsSlip(story, wholeMind(story, undefined, mara(story), standing(story, chapter)).mind, '', asked, 'They sank the ferry for insurance.')
+    expect(slip(3, 'What happened?')).toContain('insurance')
+    expect(slip(9, 'What happened?')).toBeUndefined()
+    expect(slip(3, 'Was the ferry sunk for the insurance money?')).toBeUndefined()
   })
 
   it('tells the co-writer when somebody finds something out, and hides what isn’t written yet', () => {
@@ -160,18 +166,33 @@ describe('keeping the notes in step', () => {
     expect(freshScenes(now())).toEqual([])
   })
 
+  it('never saves a talk, puts it nowhere in the story, and forgets it when the author leaves', async () => {
+    const [story, talks] = [now(), store.getState().memory.talks]
+    mockCompose.mockResolvedValue({ text: 'I burned the harbour down.', cut: false })
+    await askThem('novel', standing(story, 2), 'What did you do?')
+    expect(now()).toBe(story)
+    expect(store.getState().memory.talks).toBe(talks)
+    leaveMeet()
+    expect(store.getState().living.meet).toBeUndefined()
+    await askThem('novel', standing(story, 2), 'And now?')
+    expect(mockCompose.mock.calls[1][0].history).toEqual([])
+    leaveMeet()
+  })
+
   it('keeps talks apart by chapter, and sends what was said before', async () => {
     mockCompose.mockImplementation(async (_, { onText }) => {
       onText('Aye.')
       return { text: 'Aye.', cut: false }
     })
-    const id = mara(now()).id
-    await askThem('novel', id, 2, 'Are you well?')
-    await askThem('novel', id, 2, 'Truly?')
+    const [two, three] = [standing(now(), 2), standing(now(), 3)]
+    await askThem('novel', two, 'Are you well?')
+    await askThem('novel', two, 'Truly?')
     expect(mockCompose.mock.calls[1][0].history).toEqual([{ role: 'user', content: 'Are you well?' }, { role: 'assistant', content: 'Aye.' }])
-    expect(mockCompose.mock.calls[1][0].context).toContain('end of chapter 2')
-    const { meets } = store.getState().living
-    expect(meets[meetKey('novel', id, 2)]).toHaveLength(4)
-    expect(meets[meetKey('novel', id, 3)]).toBeUndefined()
+    expect(mockCompose.mock.calls[1][0].context).toContain('It is chapter 2')
+    expect(store.getState().living.meet).toMatchObject({ key: meetKey('novel', two), lines: { length: 4 } })
+    // Another moment is another talk, and nobody remembers the one before.
+    await askThem('novel', three, 'Do you remember me?')
+    expect(mockCompose.mock.calls[2][0].history).toEqual([])
+    expect(store.getState().living.meet!.lines).toHaveLength(2)
   })
 })

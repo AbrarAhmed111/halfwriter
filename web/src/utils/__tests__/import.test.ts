@@ -174,6 +174,7 @@ describe('getting to know the people', () => {
         '{"kind":"chapter","n":99,"summary":"No such chapter."}',
         '{"kind":"event","title":"He leaves","year":1920,"season":"Spring","chapter":1,"who":["Kevin","Nobody"]}',
         '{"kind":"event","title":"No year","season":"Spring","chapter":1}',
+        '{"kind":"event","title":"No chapter","year":1920,"season":"Spring"}',
         '{"kind":"constructor","name":"x"}',
         '{"kind":"question","name":"Cut sho',
       ].join('\n'),
@@ -192,7 +193,7 @@ describe('getting to know the people', () => {
     // Marked with who noticed it, so its icon can be shown.
     expect(story.entities.find(e => e.name === 'The road')?.ai).toEqual(ai)
     expect(story.events[0].ai).toEqual(ai)
-    expect(story.events.map(e => [e.title, e.who.length])).toEqual([['He leaves', 1]])
+    expect(story.events.map(e => [e.title, e.who.length])).toEqual([['He leaves', 1], ['No year', 0]])
     expect(story.threads).toEqual([])
   })
 })

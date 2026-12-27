@@ -1,4 +1,5 @@
 import type { Made } from './ais'
+import { inStoryOrder } from './events'
 import { nameTest } from './names'
 import { toParagraphs, uid } from './text'
 import type {
@@ -200,15 +201,15 @@ export function learn(
       const title = line(f.title, 100)
       const season = SEASONS.find(s => same(s, line(f.season)))
       const chapter = chapterNo(f.chapter)
-      // The timeline can only place what has a year, and stories don't always give one.
-      if (!title || !season || !chapter || !Number.isInteger(f.year)) continue
+      if (!title || !chapter) continue
       if (draft.events.some(e => same(e.title, title))) continue
       const event: StoryEvent = {
         id: uid('event'),
         title,
         detail: line(f.detail, 300),
-        year: f.year as number,
-        season,
+        // Stories don't always give a date. Then the chapters tell the order.
+        ...(Number.isInteger(f.year) && { year: f.year as number }),
+        ...(season && { season }),
         day: line(f.day, 40),
         chapter,
         who: list(f.who).flatMap(n => find([n])?.id ?? []),
@@ -219,7 +220,6 @@ export function learn(
     }
   }
   // The timeline reads them in story order.
-  const when = (e: StoryEvent) => e.year * 4 + SEASONS.indexOf(e.season)
-  draft.events.sort((a, b) => when(a) - when(b))
+  draft.events = inStoryOrder(draft.events)
   if (changed.size) settle(draft, [...changed])
 }

@@ -23,7 +23,7 @@ from src.app.schemas.writer import Piece
 BUDGETS: Dict[str, int] = {
     "polish": 900, "shorten": 1_400, "rewrite": 3_600, "describe": 3_600, "expand": 4_200, "show": 3_600,
     "emotion": 4_200, "tension": 4_200, "dialogue": 5_000, "lines": 7_000, "chat": 24_000, "plan": 28_000,
-    "check": 24_000,
+    "check": 24_000, "meet": 8_000,
     "proofread": 900, "copy": 2_400, "line": 6_000, "deep": 9_000, "develop": 24_000,
 }
 # Never fill a window completely: counts are estimates.

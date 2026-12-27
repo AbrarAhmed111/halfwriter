@@ -72,6 +72,22 @@ from later chapters is never used. Searching by meaning gets 1.5 seconds; after 
 There is no index on embeddings, on purpose. Row level security limits every search to one author and one story, which
 is a few thousand rows at most. An exact scan of those is fast and misses nothing.
 
+## Who knows what, and since when
+
+`web/src/ledger` keeps a record of the story that is made from its scenes. Once the author agrees, their AI reads each
+scene one time (`read.ts`, `run.ts`) and notes what happens, who was there, who learns what and how, and who feels what.
+Every line needs a quote that is really on the page. The notes are kept in `story_readings`, or in the browser without an
+account. They can be thrown away and made again, and they never change the story.
+
+- **Story time** (`time.ts`): scenes are put in the order they happen. The author can set a scene's place in time under
+  “Who and where”, and that counts before anything an AI read.
+- **What someone knows** (`mind.ts`): `mindAt` works out what a person knows at a moment. It uses when *they* learn a
+  thing. When *readers* learn it plays no part. If nothing says whether they know something about themselves, the author is asked.
+- **The author's word**: corrections are kept in `project.rulings` and are never overwritten by a reading.
+- **Where it is used**: talking to characters, “What they know” and feelings on a person's page, the chat (`brief.ts`,
+  only for questions, never for lines of the book), the timeline, suggestions for the notes, and Check, “Who knows what”
+  (`checks.ts`), which counts and asks no AI.
+
 ## Secrets and what is still to come
 
 Say John dies in chapter 40, Mara is responsible, and readers must not learn it before chapter 35. On the Plan page

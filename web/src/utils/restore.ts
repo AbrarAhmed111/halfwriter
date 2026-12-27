@@ -25,7 +25,9 @@ import type {
   Project,
   Relationship,
   Rule,
+  Ruling,
   Scene,
+  SceneTime,
   Snapshot,
   Spot,
   StateTrack,
@@ -154,6 +156,7 @@ const all =
       { must: true as const },
     )
 
+const sceneTime = record<SceneTime>({ is: or(one('now', 'past', 'before', 'after', 'same'), 'now'), of: text })
 const scene = record<Scene>({
   id: id('scene'),
   title: words,
@@ -170,6 +173,10 @@ const scene = record<Scene>({
   who: names,
   when: words,
   status: or(one('outline', 'drafting', 'done'), 'drafting'),
+  time: v => {
+    const time = sceneTime(v)
+    return time && one('now', 'past', 'before', 'after', 'same')((v as SceneTime).is) ? time : undefined
+  },
 })
 const chapter = record<Chapter>({
   id: id('chapter'),
@@ -179,6 +186,7 @@ const chapter = record<Chapter>({
   goal: or(count, 2400),
   archived: yes,
   past: yes,
+  held: maybeList(text),
   scenes: all(scene),
 })
 const part = record<Part>({
@@ -203,7 +211,7 @@ const layer = record<Layer>({
   bonds: names,
   known: names,
 })
-const learned = record<Learned>({ text: words, chapter: or(count, 1) })
+const learned = record<Learned>({ text: words, chapter: or(count, 1), wrong: yes, until: count })
 const entity = record<Entity>({
   id: id('entry'),
   kind: or(one('character', 'location', 'item', 'faction', 'lore'), 'character'),
@@ -320,8 +328,8 @@ const event = record<StoryEvent>({
   id: id('event'),
   title: words,
   detail: words,
-  year: or(number, 0),
-  season: or(one('Winter', 'Spring', 'Summer', 'Autumn'), 'Spring'),
+  year: number,
+  season: one('Winter', 'Spring', 'Summer', 'Autumn'),
   day: words,
   chapter: or(count, 1),
   who: names,
@@ -425,6 +433,10 @@ const project = record<Project>({
   updates: maybeRecords(noteUpdate, 'update'),
   unwanted: maybeList(text),
   summaries: one('auto', 'off'),
+  reading: one('auto', 'off'),
+  rulings: maybeRecords(record<Ruling>({
+    id: id('ruling'), item: words, text: words, says: or(one('right', 'wrong', 'knows', 'unaware'), 'right'), who: text, from: text,
+  }), 'ruling'),
   review,
 })
 

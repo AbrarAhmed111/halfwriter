@@ -1,4 +1,5 @@
 import { sideOf } from '@/store/series'
+import { dateOf } from '@/utils/events'
 import { nameTest } from '@/utils/names'
 import { chaptersOf, firstName, locate, toParagraphs, writtenChapters } from '@/utils/text'
 import type { Entity, EntityKind, Knower, Layer, Project, Scene, Talk } from '@/utils/types'
@@ -342,7 +343,7 @@ export function remember(project: Project): Memory {
   }
 
   for (const e of project.events) {
-    add('event', `event:${e.id}`, e.id, e.title, join([e.detail, `${e.season} ${e.year}${e.place ? `, ${e.place}` : ''}`]), {
+    add('event', `event:${e.id}`, e.id, e.title, join([e.detail, [dateOf(e), e.place].filter(Boolean).join(', ')]), {
       chapter: e.chapter,
       who: [...e.who, ...namedIn(entities, `${e.title} ${e.detail} ${e.place}`)],
       status: e.chapter <= written ? 'written' : 'canon',

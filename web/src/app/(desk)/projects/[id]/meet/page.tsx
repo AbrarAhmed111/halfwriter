@@ -1,60 +1,56 @@
 'use client'
 
-import { Copy, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { ChevronDown, Copy, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AskReading } from '@/components/story/ask-reading'
 import { ChapterPick } from '@/components/story/chapter-pick'
 import { Composer } from '@/components/story/composer'
 import { Prose } from '@/components/story/prose'
 import { untagged } from '@/components/story/said'
 import { Starters } from '@/components/story/starters'
 import { Thinking } from '@/components/story/thinking'
-import { useDraft } from '@/components/story/useDraft'
 import { JumpDown, useEnd } from '@/components/story/useEnd'
-import { meet, useAnswering } from '@/components/story/useMeeting'
+import { useRule, WhatTheyKnow } from '@/components/story/what-they-know'
 import { Page } from '@/components/shell/page'
+import { useGo } from '@/components/shell/useGo'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
-import { Empty } from '@/components/ui/bits'
+import { Empty, Segmented } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/tip'
 import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { unmarked } from '@/components/write/history'
-import { chaptersToMeet, shortName } from '@/living/known'
-import { meetKey, stopMeet } from '@/living/run'
+import { useReads } from '@/ledger/useReads'
+import { chaptersToMeet, latestMoment, momentName, questionsFor, shortName, wholeMind } from '@/living/known'
+import { askThem, leaveMeet, meetKey, stopMeet } from '@/living/run'
 import { anyConnected } from '@/store/aisSlice'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { living, type Said } from '@/store/livingSlice'
+import { chaptersOf, cn, writtenChapters } from '@/utils/text'
+import type { Basis, Entity, Meeting, Project } from '@/utils/types'
 
+type Mode = 'latest' | 'moment' | 'own'
 const none: Said[] = []
+const MODES: Record<Mode, string> = {
+  latest: 'From the last moment they are alive and on the page, with everything they lived through, also what readers learn later. Never what they can’t know.',
+  moment: 'From one moment, with only what they know by then.',
+  own: 'You decide what they may know, for this talk only.',
+}
 
-/** A talk with someone from the story, as they are at the end of the last chapter picked. Nothing said here becomes part of the story. */
+/** A talk with someone from the story. It is never saved, and nothing said here becomes part of the story. */
 export default function MeetPage() {
   const project = useProject()!
-  const app = useApp()
   const params = useSearchParams()
   const people = project.entities.filter(e => e.kind === 'character')
-  const chapters = useMemo(() => chaptersToMeet(project), [project])
   const [who, setWho] = useState(params.get('who') ?? '')
-  /** Null stands for every chapter. */
-  const [at, setAt] = useState<number[] | null>(null)
   const connected = useStore(s => anyConnected(s.ais))
   const person = people.find(p => p.id === who) ?? people[0]
-  const picked = chapters.map(c => c.no).filter(no => !at || at.includes(no))
-  const chapter = picked[picked.length - 1] ?? 0
-  // Every chapter up to the last one picked needs no list.
-  const only = picked.length === chapter ? undefined : picked
-  const key = meetKey(project.id, person?.id ?? '', chapter, only)
-  const lines = useStore(s => s.living.meets[key] ?? none)
-  const busy = useAnswering(key)
-  // By person, so another choice of chapters doesn't take away what is being typed.
-  const [text, setText] = useDraft(project.id, `meet/${person?.id ?? ''}`)
-  const field = useRef<HTMLTextAreaElement>(null)
-  const { end, away, jump } = useEnd(lines, lines.length ? key : '')
+  const written = writtenChapters(project) > 0
 
-  if (!person || !chapters.length || !connected)
+  if (!person || !written || !connected)
     return (
-      <Page title="Meet a character" className="max-w-3xl">
+      <Page title="Talk to a character" className="max-w-3xl">
         <Empty
           title={!connected ? 'Connect an AI to talk to your characters' : person ? 'Write a little first' : 'Nobody to talk to yet'}
           action={
@@ -67,12 +63,50 @@ export default function MeetPage() {
         </Empty>
       </Page>
     )
+  return <Talk key={person.id} project={project} person={person} people={people} onWho={setWho} />
+}
 
+function Talk({ project, person, people, onWho }: { project: Project; person: Entity; people: Entity[]; onWho: (id: string) => void }) {
+  const app = useApp()
+  const reads = useReads(project.id)
+  const [mode, setMode] = useState<Mode>('latest')
+  const [scene, setScene] = useState('')
+  /** Null stands for every chapter. */
+  const [pages, setPages] = useState<number[] | null>(null)
+  const [allow, setAllow] = useState<string[]>([])
+  const [hide, setHide] = useState<string[]>([])
+  const [told, setTold] = useState('')
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const chapters = useMemo(() => chaptersToMeet(project), [project])
   const name = shortName(person)
+  const own = mode === 'own'
+
+  const meeting = useMemo((): Meeting => ({
+    who: person.id,
+    ...(mode !== 'latest' && scene && { at: { scene, edge: 'end' as const } }),
+    ...(own && allow.length && { allow }), ...(own && hide.length && { hide }), ...(own && pages && { only: pages }),
+  }), [person.id, mode, scene, own, allow, hide, pages])
+  const { ledger, mind } = useMemo(() => wholeMind(project, reads, person, meeting), [project, reads, person, meeting])
+  const latest = latestMoment(ledger, person.id)
+  const key = meetKey(project.id, meeting)
+  const lines = useStore(s => (s.living.meet?.key === key ? s.living.meet.lines : none))
+  const busy = useStore(s => s.living.meet?.key === key && Boolean(s.living.meet.busy))
+  const field = useRef<HTMLTextAreaElement>(null)
+  // Before the first question there is no end to go to, and the choices on top stay in view.
+  const { end, away, jump } = useEnd(lines, lines.length ? key : '')
+  const unread = [...new Set(mind.lived.filter(p => !p.read).map(p => p.chapter))]
+  const unclear = mind.dark.filter(d => d.why === 'unclear')
+  const chosen = scene ? ledger.places.find(p => p.scene.id === scene) : undefined
+  const past = chosen && mind.dies && mode !== 'latest' && mind.at < chosen.span.lo
+
+  // A talk belongs to one person at one moment. Leaving it ends it, and nothing of it is kept.
+  useEffect(() => leaveMeet, [key])
+
   const ask = (question: string) => {
-    if (!question.trim() || busy || !chapter) return
+    if (!question.trim() || busy) return
     // A name picked with @ is only a name to them.
-    meet(key, project.id, person.id, chapter, unmarked(question), only)
+    void askThem(project.id, own && told.trim() ? { ...meeting, told } : meeting, unmarked(question))
     jump()
   }
   const again = () => {
@@ -81,12 +115,16 @@ export default function MeetPage() {
     app(living.cutFrom({ key, id: question.id }))
     ask(question.text)
   }
-  const starts = [`What do you want most right now, ${name}?`, 'What are you not telling anyone?', 'Who do you trust, and why?']
+  const pick = (to: Mode) => {
+    setMode(to)
+    if (to !== 'latest' && !scene) setScene('scene' in latest ? latest.scene : ledger.places.filter(p => p.span.lo <= mind.at && p.scene.words).pop()?.scene.id ?? '')
+  }
+  const turn = (list: string[], id: string) => [...new Set([...list, id])]
 
   return (
     <Page
       title={`Talk to ${name}`}
-      lead="They answer as they are at the end of the last chapter you pick, from the chapters you pick. What they say is a rehearsal: nothing here changes your story or your notes."
+      lead="A rehearsal: nothing here changes your story or your notes, and nothing is saved."
       className="max-w-3xl"
       dock={
         <div className="relative">
@@ -105,14 +143,26 @@ export default function MeetPage() {
             }}
             onStop={() => stopMeet(key)}
             busy={busy}
-            disabled={!chapter}
             most={4_000}
             label={`Ask ${name} something`}
-            placeholder={chapter ? `Ask ${name} something` : 'Pick a chapter first'}
+            placeholder={`Ask ${name} something`}
             box={field}
             className="rounded-xl"
           />
-          <p className="mt-2 px-1 text-sm text-ink-3">This talk is gone once you close or reload the tab. Copy what you want to keep.</p>
+          <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm text-ink-3">
+            <p>This talk is gone when you leave it. Copy what you want to keep.</p>
+            {lines.length > 0 && (
+              <button
+                type="button" disabled={busy} className="flex items-center gap-1.5 font-semibold text-ink-2 hover:text-ink disabled:opacity-50"
+                onClick={() => {
+                  app(living.meetSet({ key, lines: [] }))
+                  notify('Started over', () => app(living.meetSet({ key, lines })))
+                }}
+              >
+                <Trash2 aria-hidden className="h-4 w-4" /> Start over
+              </button>
+            )}
+          </div>
         </div>
       }
     >
@@ -120,30 +170,71 @@ export default function MeetPage() {
         <Avatar entity={person} />
         <label className="min-w-0 flex-1 basis-40 text-sm font-semibold text-ink-2">
           Who
-          <select className="field mt-1 w-full font-normal text-ink" value={person.id} onChange={e => setWho(e.target.value)}>
+          <select className="field mt-1 w-full font-normal text-ink" value={person.id} onChange={e => onWho(e.target.value)}>
             {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <div className="min-w-0 flex-1 basis-40 text-sm font-semibold text-ink-2">
-          Chapters they know
-          <ChapterPick chapters={chapters} picked={picked} onPick={setAt} />
+        <Segmented
+          label="What they know" value={mode} onChange={pick}
+          options={[{ id: 'latest', label: 'Latest' }, { id: 'moment', label: 'A moment' }, { id: 'own', label: 'My own' }]}
+        />
+      </div>
+      <p className="mt-3 text-sm text-ink-2">{MODES[mode]} {mode === 'latest' && <span className="font-medium text-ink">{momentName(project, ledger, latest)}.</span>}</p>
+
+      {mode !== 'latest' && (
+        <div className="mt-3 flex flex-wrap gap-3">
+          <label className="min-w-0 flex-1 basis-56 text-sm font-semibold text-ink-2">
+            They have lived until the end of
+            <select className="field mt-1 w-full font-normal text-ink" value={scene} onChange={e => setScene(e.target.value)}>
+              {chaptersOf(project).map((c, i) => c.scenes.some(s => s.words > 0) && (
+                <optgroup key={c.id} label={`Chapter ${i + 1}: ${c.title}`}>
+                  {c.scenes.filter(s => s.words > 0).map((s, n, all) => (
+                    <option key={s.id} value={s.id}>{all.length === 1 ? `Chapter ${i + 1}: ${c.title}` : n === all.length - 1 ? `${s.title} (end of chapter ${i + 1})` : s.title}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {own && (
+            <div className="min-w-0 flex-1 basis-56 text-sm font-semibold text-ink-2">
+              Pages they remember word for word
+              <ChapterPick chapters={chapters} picked={chapters.map(c => c.no).filter(no => !pages || pages.includes(no))} onPick={setPages} />
+            </div>
+          )}
+          {own && (
+            <label className="w-full text-sm font-semibold text-ink-2">
+              They also know
+              <textarea className="field mt-1 w-full resize-none font-normal text-ink [field-sizing:content]" rows={1} maxLength={1_000} value={told} onChange={e => setTold(e.target.value)} placeholder="Someone has just told them that…" />
+            </label>
+          )}
         </div>
-        {lines.length > 0 && (
-          <Button
-            look="quiet"
-            disabled={busy}
-            onClick={() => {
-              app(living.talkSet({ key, lines: [] }))
-              notify('Started over', () => app(living.talkSet({ key, lines })))
-            }}
-          >
-            <Trash2 className="h-4 w-4" /> Start over
-          </Button>
+      )}
+      {past && <p className="mt-3 text-sm text-draft">{name} is dead by then, so they speak from just before that.</p>}
+
+      <div className="mt-4 space-y-3">
+        <AskReading project={project} again />
+        {unread.length > 0 && (
+          <p className="text-sm text-ink-3">
+            {unread.length === 1 ? `Chapter ${unread[0]} hasn’t` : `${unread.length} chapters haven’t`} been read closely yet. There, {name} goes by where the page names them, and may remember a little too much or too little.
+          </p>
+        )}
+        {unclear.length > 0 && !own && <Unclear project={project} person={person} items={unclear} />}
+        <button type="button" aria-expanded={open} className="flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink" onClick={() => setOpen(!open)}>
+          <ChevronDown aria-hidden className={cn('h-4 w-4 transition-transform', !open && '-rotate-90')} /> What {name} knows here
+        </button>
+        {open && (
+          <WhatTheyKnow
+            project={project} person={person} mind={mind}
+            own={own ? {
+              allow: id => { setHide(hide.filter(h => h !== id)); setAllow(turn(allow, id)) },
+              hide: id => { setAllow(allow.filter(a => a !== id)); setHide(turn(hide, id)) },
+            } : undefined}
+          />
         )}
       </div>
 
       <div className="mt-8" role="log" aria-label={`Talk with ${name}`} aria-busy={busy}>
-        {!lines.length && <Starters ideas={starts} onPick={ask} disabled={!chapter} />}
+        {!lines.length && <Starters ideas={questionsFor(project, person, mind)} onPick={ask} />}
         {lines.map((l, i) => {
           if (l.from === 'you')
             return (
@@ -169,7 +260,7 @@ export default function MeetPage() {
               {l.slip && (
                 <p className="flex max-w-[68ch] gap-2.5 rounded-lg bg-draft-wash px-4 py-3 text-sm">
                   <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-draft" />
-                  <span className="min-w-0 break-words">{name} may be saying something they can’t know yet: “{l.slip}”</span>
+                  <span className="min-w-0 break-words">{name} may be saying something they can’t know: “{l.slip}”</span>
                 </p>
               )}
               {l.cut && <p className="text-sm text-ink-3">This stopped before it was done.</p>}
@@ -177,7 +268,7 @@ export default function MeetPage() {
                 <Button size="sm" onClick={again}><RotateCcw aria-hidden className="h-3.5 w-3.5" /> Try again</Button>
               )}
               {!writing && !l.failed && l.text && (
-                <div className="-ml-2.5 flex gap-0.5">
+                <div className="-ml-2.5 flex flex-wrap items-center gap-0.5">
                   {newest && (
                     <IconButton label="Answer again" onClick={again} className="[&_svg]:h-4 [&_svg]:w-4">
                       <RotateCcw />
@@ -190,6 +281,7 @@ export default function MeetPage() {
                   >
                     <Copy />
                   </IconButton>
+                  {l.basis && <Why project={project} person={person} basis={l.basis} />}
                 </div>
               )}
             </div>
@@ -198,5 +290,50 @@ export default function MeetPage() {
         {end}
       </div>
     </Page>
+  )
+}
+
+/** What nobody but the author can say: whether someone knows a thing about themselves. Until then they don't. */
+function Unclear({ project, person, items }: { project: Project; person: Entity; items: { id: string; text: string }[] }) {
+  const rule = useRule(project)
+  const name = shortName(person)
+  const [item] = items
+  return (
+    <section aria-label="A question for you" className="rounded-xl bg-draft-wash px-4 py-3 text-sm">
+      <p className="font-semibold">Does {name} know this?</p>
+      <p className="mt-1">{item.text}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Button size="sm" onClick={() => rule({ item: item.id, text: item.text, says: 'knows', who: person.id }, `${name} knows that now`)}>They know</Button>
+        <Button size="sm" onClick={() => rule({ item: item.id, text: item.text, says: 'unaware', who: person.id }, `${name} doesn’t know that`)}>They don’t</Button>
+        <span className="text-ink-2">{items.length > 1 ? `${items.length - 1} more like this. ` : ''}Until you say so, they won’t bring it up.</span>
+      </div>
+    </section>
+  )
+}
+
+/** What an answer seems to rest on, with the page it is from. */
+function Why({ project, person, basis }: { project: Project; person: Entity; basis: Basis[] }) {
+  const go = useGo(project.id)
+  const rule = useRule(project)
+  const [open, setOpen] = useState(false)
+  const name = shortName(person)
+  return (
+    <>
+      <Button size="sm" look="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>Why they said this</Button>
+      {open && (
+        <ul className="ml-2.5 mt-1.5 w-full space-y-2 rounded-lg border border-line px-4 py-3 text-sm">
+          {basis.map(b => (
+            <li key={b.id}>
+              <p>{b.text}</p>
+              <p className="text-ink-3">
+                {b.how}{b.unsure && '. Worked out by an AI, not said on the page'}
+                {b.scene && <> · <button type="button" className="font-semibold text-ink-2 hover:text-ink" onClick={() => go(b.scene!, b.quote)}>Show the page</button></>}
+                {' '}· <button type="button" className="font-semibold text-ink-2 hover:text-ink" onClick={() => rule({ item: b.id, text: b.text, says: 'unaware', who: person.id }, `${name} doesn’t know that now`)}>They can’t know this</button>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }

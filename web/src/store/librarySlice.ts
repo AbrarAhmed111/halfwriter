@@ -5,7 +5,9 @@ import { wayTo } from './series'
 import { dayOf, wordsOn } from '@/utils/days'
 import { countWords, toPlain, uid } from '@/utils/text'
 import { blankReview, type Review } from '@/review/types'
+import { inStoryOrder } from '@/utils/events'
 import { learn, settle, type Find } from '@/utils/learn'
+import { keepNumbers } from '@/utils/renumber'
 import type {
   Chapter,
   Checked,
@@ -20,6 +22,7 @@ import type {
   NoteUpdate,
   Plan,
   Project,
+  Ruling,
   Scene,
   Snapshot,
   StyleBible,
@@ -168,7 +171,7 @@ const librarySlice = createSlice({
         payload,
       }: In<{
         change: Partial<
-          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'due' | 'current' | 'overview' | 'summaries'>
+          Pick<Project, 'title' | 'author' | 'genre' | 'art' | 'target' | 'dailyGoal' | 'due' | 'current' | 'overview' | 'summaries' | 'reading'>
         >
       }>,
     ) {
@@ -231,13 +234,13 @@ const librarySlice = createSlice({
       const part = project.parts.find(p => p.id === payload.part)
       if (!part) return
       const scene = blankScene('Scene 1')
-      part.chapters.push({
+      keepNumbers(project, () => part.chapters.push({
         id: uid('chapter'),
         title: 'Untitled chapter',
         summary: '',
         goal: 2400,
         scenes: [scene],
-      })
+      }))
       project.current = scene.id
     },
     chapterEdited(
@@ -247,7 +250,7 @@ const librarySlice = createSlice({
       const project = state.projects[payload.project]
       const found = findChapter(project, payload.chapter)
       if (!found) return
-      Object.assign(found.chapter, payload.change)
+      keepNumbers(project, () => Object.assign(found.chapter, payload.change))
       if (payload.change.archived && found.chapter.scenes.some(s => s.id === project.current)) {
         const next = project.parts
           .flatMap(p => p.chapters)
@@ -260,9 +263,11 @@ const librarySlice = createSlice({
       const from = findChapter(project, payload.chapter)
       const to = project.parts.find(p => p.id === payload.part)
       if (!from || !to) return
-      const [chapter] = from.part.chapters.splice(from.index, 1)
-      const shift = from.part.id === to.id && from.index < payload.index ? 1 : 0
-      to.chapters.splice(payload.index - shift, 0, chapter)
+      keepNumbers(project, () => {
+        const [chapter] = from.part.chapters.splice(from.index, 1)
+        const shift = from.part.id === to.id && from.index < payload.index ? 1 : 0
+        to.chapters.splice(payload.index - shift, 0, chapter)
+      })
     },
 
     /** Several records at once, of any kind. The same call the other way round takes them back. */
@@ -299,8 +304,7 @@ const librarySlice = createSlice({
       // Last, because the names on the page have just had their say about who is in a scene.
       for (const { list, id, now } of payload.puts)
         if (list === 'scenes' && now) Object.assign(findScene(project, id)?.scene ?? {}, now)
-      const when = (e: Project['events'][number]) => e.year * 4 + ['Winter', 'Spring', 'Summer', 'Autumn'].indexOf(e.season)
-      if (payload.puts.some(p => p.list === 'events')) project.events.sort((a, b) => when(a) - when(b))
+      if (payload.puts.some(p => p.list === 'events')) project.events = inStoryOrder(project.events)
     },
 
     factPut(state, { payload }: In<{ fact: Fact }>) {
@@ -356,6 +360,18 @@ const librarySlice = createSlice({
       if (!project) return
       project.updates = (project.updates ?? []).filter(u => u.id !== payload.id)
       if (payload.refusal) project.unwanted = [...(project.unwanted ?? []), payload.refusal].slice(-300)
+    },
+    /** The author's word on something in the story's record. The last one about the same thing counts. */
+    ruled(state, { payload }: In<{ ruling: Ruling }>) {
+      const project = state.projects[payload.project]
+      if (!project) return
+      const { ruling } = payload
+      const same = (r: Ruling) => r.item === ruling.item && r.who === ruling.who
+      project.rulings = [...(project.rulings ?? []).filter(r => !same(r)), ruling]
+    },
+    ruledBack(state, { payload }: In<{ id: string }>) {
+      const project = state.projects[payload.project]
+      if (project) project.rulings = project.rulings?.filter(r => r.id !== payload.id)
     },
     /** Marks a paragraph as meant exactly as it is, or takes the mark away. Editing it takes it away too. */
     leaveSet(state, { payload }: In<{ scene: string; text: string; on: boolean }>) {

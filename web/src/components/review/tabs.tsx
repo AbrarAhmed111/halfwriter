@@ -8,6 +8,7 @@ import { cn } from '@/utils/text'
 
 const tabs = [
   { id: 'contradictions', label: 'Contradictions' },
+  { id: 'knowledge', label: 'Who knows what' },
   { id: 'opinion', label: 'Opinion' },
   { id: 'repetition', label: 'Repetition' },
   { id: 'pacing', label: 'Pacing' },

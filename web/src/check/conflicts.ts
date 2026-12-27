@@ -1,5 +1,6 @@
 import { chaptersOf, locate, toParagraphs, uid } from '@/utils/text'
 import type { Excerpt, Issue, IssueKind, Project } from '@/utils/types'
+import { fold } from './quotes'
 
 /** Letters of story sent at once. Models on the writer's own computer hold far less. */
 export const SIZES = {
@@ -90,10 +91,6 @@ export function contextOf(project: Project, turn: Turn, known: Known[], last: bo
     last ? 'This is the last part.' : `More of the story follows. Add up to ${size.facts} facts for it.`,
   ].filter(Boolean).join('\n\n')
 }
-
-// One letter for one letter, so a place in the folded text is the same place in the real one.
-const fold = (text: string) =>
-  text.replace(/[‘’‛]/g, "'").replace(/[“”„]/g, '"').replace(/[–—]/g, '-').replace(/\s/g, ' ')
 
 const BEFORE = 160
 

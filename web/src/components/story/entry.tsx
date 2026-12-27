@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowLeft, BookOpen, Check, Ellipsis, Lock, MessageCircle, Trash2, Unlink, X } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -20,6 +21,10 @@ import { Layers, MatchByHand } from './layers'
 import { Origins } from './origins'
 import { AddLine } from './parts'
 import { StateTrackChart } from './state-track'
+
+// Only the tabs that show them need these.
+const KnowsFromPages = dynamic(() => import('./from-pages').then(m => m.KnowsFromPages))
+const FeelsFromPages = dynamic(() => import('./from-pages').then(m => m.FeelsFromPages))
 
 type Tab = 'about' | 'bonds' | 'journey' | 'knows'
 
@@ -68,7 +73,7 @@ export function Entry({
   const tabs = [
     { id: 'about' as const, label: 'About' },
     ...(bonds.length || person ? [{ id: 'bonds' as const, label: 'Relationships' }] : []),
-    ...(entity.arc || entity.tracks
+    ...(entity.arc || entity.tracks || (person && project.reading === 'auto')
       ? [{ id: 'journey' as const, label: 'Journey' }]
       : []),
     ...(entity.knows || entity.unaware || entity.learns || person
@@ -342,6 +347,7 @@ export function Entry({
                 <StateTrackChart track={t} chapters={chapters} />
               </Block>
             ))}
+            {person && <FeelsFromPages project={project} person={entity} />}
           </>
         )}
 
@@ -368,6 +374,7 @@ export function Entry({
             />
           </div>
         )}
+        {tab === 'knows' && person && <KnowsFromPages project={project} person={entity} />}
       </article>
     </main>
   )

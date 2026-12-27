@@ -157,14 +157,14 @@ function put(project: Project, p: Proposal, fresh: string): string {
     const year = number(f.year)
     const chapter = number(f.chapter)
     const who = ids(list(f.who))
-    if (season && year !== undefined && chapter) {
-      const event: StoryEvent = { id: `event-${fresh}`, title: p.name, detail: text(f.text), year, season, day: '', chapter, who, place: text(f.place) }
+    if (chapter) {
+      const event: StoryEvent = { id: `event-${fresh}`, title: p.name, detail: text(f.text), ...(year !== undefined && { year }), ...(season && { season }), day: '', chapter, who, place: text(f.place) }
       const at = project.events.findIndex(e => e.id === event.id)
       if (at >= 0) project.events[at] = event
       else project.events.push(event)
       return event.id
     }
-    // The timeline can only place what has a year, a season and a chapter. The rest is remembered with whom it is about.
+    // The timeline can only place what has a chapter. The rest is remembered with whom it is about.
     const about = entityNamed(project, text(f.place))?.id ?? who[0]
     const said = `${year !== undefined && !text(f.text).includes(String(year)) ? `${year}: ` : ''}${text(f.text)}`
     if (about) {

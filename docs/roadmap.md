@@ -4,7 +4,8 @@ Written 27 December 2026, from the code at `cabbdfa`. The assessment describes t
 
 **Built since:** all phases. Old versions are in `story_versions`, and each is sent once. From Phase 0, the version before each AI change, formatting that survives, and clear refusals
 when a text or the author's rules don't fit; one saved, honest chat (Phase 1); Phases 2 to 4. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
-A talk with a character isn't saved, and what they are sent from the pages can't tell being there from being spoken of.
+A talk with a character isn't saved, on purpose. With the author's consent an AI reads each scene once and notes who was there and who learned what, so
+being there and being spoken of are kept apart. Without that reading they can't be. See `docs/story-memory.md`.
 There is no separate pass over the joins between
 parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
 on any of it yet.

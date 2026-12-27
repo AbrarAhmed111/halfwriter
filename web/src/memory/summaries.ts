@@ -1,10 +1,10 @@
-import { anyConnected } from '@/store/aisSlice'
 import store from '@/store/store'
 import { library } from '@/store/librarySlice'
 import { chaptersOf, countWords, locate, toPlain } from '@/utils/text'
-import type { Chapter, Project } from '@/utils/types'
+import type { Chapter, Project, Scene } from '@/utils/types'
 import { compose } from '@/utils/writer'
 import { stampOf } from './chunks'
+import { keepUp } from './keep-up'
 
 interface Text {
   text: string
@@ -76,71 +76,23 @@ export async function summarise(
   onStep(0)
 }
 
-/** A chapter that was left counts as finished sooner than the one that is open. */
-const LEFT = 30_000
-const OPEN = 10 * 60_000
-/** After an AI couldn't do it, for whatever reason. */
-const AGAIN = 10 * 60_000
+/** Keeps a story's summaries up to date for as long as it is open, once the author has agreed. Returns how to stop it. */
+export const keepSummaries = (project: string) =>
+  keepUp(project, {
+    name: 'summaries',
+    // An AI that reads every scene sums them up on the way, so nothing is paid for twice.
+    on: p => p.summaries === 'auto' && p.reading !== 'auto',
+    parts: p => chaptersOf(p).map(c => ({ id: c.id, of: c.scenes })),
+    open: p => locate(p, p.current)?.chapter.id,
+    wanted: p => wantSummary(p).map(c => c.id),
+    run: (due, signal) => summarise(project, () => {}, signal, c => due(c.id)),
+  })
 
-/**
- * Keeps a story's summaries up to date for as long as it is open, once the author has agreed. Waits until writing
- * pauses, or the same chapter would be paid for again and again. Returns how to stop it.
- */
-export function keepSummaries(project: string) {
-  const control = new AbortController()
-  /** When the text of each chapter last changed. */
-  const changed = new Map<string, number>()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let busy = false
-  let rest = 0
-  let last: Project | undefined
-  const story = () => store.getState().library.projects[project] as Project | undefined
-
-  /** When a chapter may be summed up. */
-  const due = (id: string) => {
-    const now = story()
-    const open = now && locate(now, now.current)?.chapter.id === id
-    return Math.max(rest, (changed.get(id) ?? 0) + (open ? OPEN : LEFT))
-  }
-  const plan = () => {
-    clearTimeout(timer)
-    const now = story()
-    if (busy || control.signal.aborted || now?.summaries !== 'auto' || !anyConnected(store.getState().ais)) return
-    const wanted = wantSummary(now)
-    if (wanted.length) timer = setTimeout(work, Math.max(1_000, Math.min(...wanted.map(c => due(c.id))) - Date.now()))
-  }
-  const work = async () => {
-    busy = true
-    const job = () => summarise(project, () => {}, control.signal, c => due(c.id) <= Date.now())
-    try {
-      // Two tabs with the same story would both pay for it.
-      if (navigator.locks) await navigator.locks.request(`halfwriter-summaries-${project}`, { ifAvailable: true }, lock => (lock ? job() : void (rest = Date.now() + LEFT)))
-      else await job()
-    } catch (error) {
-      console.error('Chapter summaries have to wait:', error)
-      rest = Date.now() + AGAIN
-    }
-    busy = false
-    // An AI that says nothing must not be asked without end.
-    rest = Math.max(rest, Date.now() + 5_000)
-    plan()
-  }
-  const look = () => {
-    const now = story()
-    if (now === last) return
-    const first = !last
-    const before = new Map(last ? chaptersOf(last).map(c => [c.id, c]) : [])
-    if (now)
-      for (const chapter of chaptersOf(now))
-        if (before.get(chapter.id)?.scenes !== chapter.scenes) changed.set(chapter.id, first ? 0 : Date.now())
-    last = now
-    plan()
-  }
-  look()
-  const unsubscribe = store.subscribe(look)
-  return () => {
-    control.abort()
-    clearTimeout(timer)
-    unsubscribe()
-  }
+/** Sums up chapters from what was noted of their scenes, where a summary is wanted and every scene has been read. */
+export function sumUp(project: Project, of: (scene: Scene) => string | undefined) {
+  return wantSummary(project).flatMap(c => {
+    const all = c.scenes.filter(s => toPlain(s.html).trim()).map(of)
+    const summary = all.every(Boolean) ? all.join(' ').trim() : ''
+    return summary ? [{ id: c.id, change: { summary, summaryOf: textOf(c).stamp } }] : []
+  })
 }

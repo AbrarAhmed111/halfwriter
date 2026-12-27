@@ -21,6 +21,7 @@ import type { Project } from '@/utils/types'
 import { ChangeCard, type Doing, type View } from './change-card'
 import { Report } from './report'
 import { rich } from './rich'
+import { Whole } from './whole'
 
 const easy = (c: Change) => c.state === 'open' && !c.checking && !c.warnings.length
 
@@ -30,7 +31,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
   const go = useGo(project.id)
   const run = useStore(s => s.edits.runs[id])
   const unsaved = useStore(s => s.edits.unsaved[id])
-  const [view, setView] = useState<View>('changes')
+  const [view, setView] = useState<View | 'whole'>('whole')
   const [at, setAt] = useState<string | null>(null)
   const busy = Boolean(run?.busy)
   const open = doc.changes.filter(c => c.state === 'open')
@@ -41,7 +42,9 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
 
   const show = useCallback((change: string) => {
     setAt(change)
-    document.getElementById(`change-${change}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setView(v => (v === 'whole' ? 'changes' : v))
+    // The changes may only be drawn with the next picture.
+    requestAnimationFrame(() => document.getElementById(`change-${change}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
   }, [])
   const step = useCallback((by: 1 | -1, from = current) => {
     const i = open.findIndex(c => c.id === from?.id)
@@ -58,7 +61,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
         const { done, gone } = accept(id, ids)
         if (gone.length)
           notify(`${gone.length === 1 ? 'One paragraph has' : `${gone.length} paragraphs have`} changed since, so ${gone.length === 1 ? 'it was' : 'they were'} left alone`)
-        else if (done.length > 1) notifyDone(`${done.length} changes are in your story`, () => undo(done))
+        else if (done.length > 1 || (done.length && view === 'whole')) notifyDone(done.length === 1 ? 'The change is in your story' : `${done.length} changes are in your story`, () => undo(done))
       },
       refuse: ids => refuse(id, ids),
       reopen: undo,
@@ -67,7 +70,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
       reword: (change, to) => reword(id, change, to),
       leave: (para, on) => leave(id, para, on),
     }
-  }, [id])
+  }, [id, view])
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
@@ -76,7 +79,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
       const key = e.key.toLowerCase()
       if (key === 'j') step(1)
       else if (key === 'k') step(-1)
-      else if ((key === 'a' || key === 'x') && current && !current.checking) {
+      else if ((key === 'a' || key === 'x') && current && !current.checking && view !== 'whole') {
         step(1)
         if (key === 'a') doing.keep([current.id])
         else doing.refuse([current.id])
@@ -85,7 +88,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
     }
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
-  }, [current, doing, step])
+  }, [current, doing, step, view])
 
   const byId = useMemo(() => new Map(doc.paras.map(p => [p.id, p])), [doc.paras])
   const texts = useMemo(() => new Map(doc.paras.map(p => [p.id, [p.text]])), [doc.paras])
@@ -94,7 +97,10 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
   const showPara = (para: string) => {
     const change = doc.changes.find(c => c.paras.includes(para))
     if (change) return show(change.id)
-    if (!opinion) return document.getElementById(`para-${para}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (!opinion) {
+      setView(v => (v === 'whole' ? 'changes' : v))
+      return requestAnimationFrame(() => document.getElementById(`para-${para}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    }
     const p = byId.get(para)
     if (p) go(p.scene, bare(p.text).trim().split('\n')[0].slice(0, 80))
   }
@@ -167,9 +173,9 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
               label="View"
               value={view}
               onChange={setView}
-              options={[{ id: 'changes', label: 'Changes' }, { id: 'both', label: 'Side by side' }, { id: 'clean', label: 'Clean' }]}
+              options={[{ id: 'whole', label: 'New version' }, { id: 'changes', label: 'Changes' }, { id: 'both', label: 'Side by side' }]}
             />
-            {open.length > 0 && (
+            {open.length > 0 && view !== 'whole' && (
               <p className="flex items-center gap-4 text-sm text-ink-3 max-md:hidden">
                 <span><Keys keys="J" /> next</span>
                 <span><Keys keys="K" /> back</span>
@@ -178,7 +184,9 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
               </p>
             )}
           </div>
-          <div>
+          {view === 'whole' ? (
+            <Whole project={project} doc={doc} open={open.length} warned={open.length - ready.length} busy={busy || !ready.length} onUse={() => doing.keep(ready.map(c => c.id))} onShow={show} />
+          ) : <div>
             {doc.paras.map((p, i) => {
               const change = starts.get(p.id)
               const scene = i > 0 && doc.paras[i - 1].scene !== p.scene && locate(project, p.scene)?.scene.title
@@ -207,7 +215,7 @@ export function Review({ project, doc }: { project: Project; doc: EditSession })
                 </div>
               )
             })}
-          </div>
+          </div>}
         </>
       )}
     </Page>

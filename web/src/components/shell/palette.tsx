@@ -187,6 +187,7 @@ function Finder({
         ['People', 'bible'],
         ['Plan', 'plan'],
         ['Talk', 'talk'],
+        ['Talk to a character', 'meet'],
         ['Timeline', 'timeline'],
         ['Plot', 'threads'],
         ['Check', 'continuity'],

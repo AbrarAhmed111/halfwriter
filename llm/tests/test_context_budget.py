@@ -249,3 +249,22 @@ def test_new_pages_are_never_cut_short_unseen():
     request = WriterRequest(task="notice", ais=[AI], context="page " * 8_000)
     assert prompt_for(request).messages[0]["content"] == request.context.strip()
     assert not fits(request, lambda t: len(t) // 4, 8_000) and fits(request, lambda t: len(t) // 4, 64_000)
+
+
+def test_what_a_character_knows_goes_next_to_the_question_within_its_budget():
+    known = [piece(f"known{i}", n=900, score=1 - i / 100) for i in range(40)]
+    request = WriterRequest(task="meet", ais=[AI], context="Your name: Mara.", text="Who are you?", pieces=known)
+    prompt = prompt_for(request)
+    asked = prompt.messages[-1]["content"]
+    assert asked.startswith("<known>\n## known0\n") and asked.endswith("The author says to you:\nWho are you?")
+    # Who they are stays the same from one question to the next, so it can be reused.
+    assert "known0" not in prompt.system[0]
+    assert prompt.fitted.tokens <= 8_000 and prompt.fitted.left
+    small = prompt_for(request, window=4_096)
+    assert small.fitted.tokens + small.max_tokens < 4_096
+
+
+def test_a_scene_is_read_whole_or_not_at_all():
+    request = WriterRequest(task="scene", ais=[AI], context="page " * 8_000)
+    assert prompt_for(request).messages[0]["content"] == request.context.strip()
+    assert not fits(request, lambda t: len(t) // 4, 8_000) and fits(request, lambda t: len(t) // 4, 64_000)

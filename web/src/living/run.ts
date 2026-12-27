@@ -1,24 +1,18 @@
 import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
-import { stampOf } from '@/memory/chunks'
+import { isOwn, readsOf } from '@/ledger/run'
+import { readThrough, stampOf } from '@/memory/chunks'
 import { makeEdits } from '@/memory/edits'
 import { library } from '@/store/librarySlice'
 import { living, type Said } from '@/store/livingSlice'
 import store from '@/store/store'
-import { usableOf } from '@/utils/ais'
 import { scenesOf, uid } from '@/utils/text'
-import type { NoteUpdate, Project } from '@/utils/types'
+import type { Meeting, NoteUpdate, Project } from '@/utils/types'
 import { compose, WriterError, type Turn } from '@/utils/writer'
-import { letsSlip, mindOf, ROOM } from './known'
+import { basisOf, letsSlip, prepare, ROOM } from './known'
 import { batchesOf, readUpdates, refusalOf, SIZES } from './notice'
 
 const { dispatch, getState } = store
 const storyOf = (id: string): Project | undefined => getState().library.projects[id]
-
-/** Whether the AI that would answer runs on the writer's own computer, and holds little at once. */
-const isOwn = () => {
-  const { ais, desk: { prefs } } = getState()
-  return Boolean(usableOf(ais, [prefs.models.analysis, prefs.models.writing, ...prefs.order], prefs.localOnly)[0]?.start)
-}
 
 const running = new Map<string, AbortController>()
 export const stopNotice = (project: string) => running.get(project)?.abort()
@@ -110,26 +104,35 @@ export function refuseUpdate(id: string, update: NoteUpdate) {
   dispatch(library.updateSettled({ project: id, id: update.id, refusal: refusalOf(update) }))
 }
 
-/** What this talk is kept under. Someone in chapter 3 isn't who they are in chapter 20. */
-export const meetKey = (project: string, who: string, chapter: number, only?: number[]) =>
-  `${project}/${who}/${only ? only.join('+') : chapter}`
+/** Stands for a person at a moment, with what they may know there. */
+export const meetKey = (project: string, { told: _, ...meeting }: Meeting) => `${project}/${JSON.stringify(meeting)}`
 
+/** Stops the answer on its way in. What came already stays. */
 export const stopMeet = (key: string) => running.get(key)?.abort()
+
+/** Ends a talk. Nobody remembers it, and nothing of it was kept. */
+export function leaveMeet() {
+  const { meet } = getState().living
+  if (!meet) return
+  stopMeet(meet.key)
+  dispatch(living.meetSet(undefined))
+}
 
 const historyOf = (lines: Said[]): Turn[] =>
   lines.flatMap((line, i) => {
     const reply = lines[i + 1]
     if (line.from !== 'you' || reply?.from !== 'them' || reply.failed || !reply.text) return []
-    return [{ role: 'user' as const, content: line.text }, { role: 'assistant' as const, content: reply.text }]
+    return [{ role: 'user' as const, content: line.text }, { role: 'assistant' as const, content: reply.text.slice(0, 20_000) }]
   }).slice(-40)
 
-/** Asks a character something. They get only what they can know at the end of that chapter, from the pages of `only` if given. */
-export async function askThem(id: string, who: string, chapter: number, text: string, only?: number[]) {
+/** Asks a character something. They get only what they can know at that moment, worked out before any AI is asked. */
+export async function askThem(id: string, meeting: Meeting, text: string) {
   const story = storyOf(id)
-  const person = story?.entities.find(e => e.id === who)
-  const key = meetKey(id, who, chapter, only)
+  const person = story?.entities.find(e => e.id === meeting.who)
+  const key = meetKey(id, meeting)
   if (!story || !person || running.has(key) || !text.trim()) return
-  const history = historyOf(getState().living.meets[key] ?? [])
+  const { meet } = getState().living
+  const history = historyOf(meet?.key === key ? meet.lines : [])
   const reply = uid('said')
   dispatch(living.said({ key, lines: [{ id: uid('said'), from: 'you', text: text.trim() }, { id: reply, from: 'them', text: '' }] }))
   const show = (change: Partial<Said>) => dispatch(living.lineSet({ key, id: reply, change }))
@@ -137,15 +140,18 @@ export async function askThem(id: string, who: string, chapter: number, text: st
   running.set(key, stop)
   let soFar = ''
   try {
-    const { text: mind } = mindOf(story, person, chapter, isOwn() ? ROOM.own : ROOM.online, only)
-    const when = `It is the end of chapter ${chapter}.${only ? ` You get only the pages of these chapters: ${only.join(', ')}.` : ''}`
+    await readThrough(story)
+    // What was asked just before says what a short question is about.
+    const about = [...history.slice(-2).map(t => t.content), text].join('\n')
+    const { context, read, mind } = prepare(story, readsOf(id), person, meeting, about, isOwn() ? ROOM.own : ROOM.online)
     const made = await compose(
-      { task: 'meet', context: `${when}\n\n${mind}`, text: text.trim(), history },
+      { task: 'meet', context, text: text.trim(), history, read },
       { project: id, signal: stop.signal, onText: (said, ai) => show({ text: (soFar = said), ...(ai && { ai }) }) },
     )
     if (!made) return show(soFar ? { cut: true } : { failed: true, text: 'You stopped this.' })
-    const slip = letsSlip(story, person, chapter, [text, ...history.map(t => t.content)].join('\n'), made.text)
-    show({ text: made.text, ...(made.cut && { cut: true }), ...(slip && { slip }), ...(made.ai && { ai: made.ai }) })
+    const slip = letsSlip(story, mind, context, [text, ...history.map(t => t.content)].join('\n'), made.text)
+    const basis = basisOf(story, person.id, mind, text, made.text)
+    show({ text: made.text, ...(made.cut && { cut: true }), ...(slip && { slip }), ...(basis.length && { basis }), ...(made.ai && { ai: made.ai }) })
   } catch (error) {
     if (!(error instanceof WriterError)) console.error('A character could not answer:', error)
     // What already came in stays.
@@ -156,5 +162,6 @@ export async function askThem(id: string, who: string, chapter: number, text: st
   } finally {
     unsubscribe()
     running.delete(key)
+    dispatch(living.quiet(key))
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { SceneTimePick } from '@/components/story/scene-time'
 import { Segmented } from '@/components/ui/bits'
 import { burst } from '@/components/ui/burst'
 import { Button } from '@/components/ui/button'
@@ -102,6 +103,7 @@ export function SceneDetails({
             </div>
           </div>
         )}
+        <SceneTimePick project={project} scene={scene} />
         <div ref={progress}>
           <p className="mb-2 font-semibold">How far along is it?</p>
           <Segmented

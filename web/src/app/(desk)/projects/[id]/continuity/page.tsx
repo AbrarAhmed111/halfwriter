@@ -38,10 +38,12 @@ const outcome: Record<Exclude<IssueStatus, 'open'>, string> = {
 }
 
 // None of these is needed to show the first tab, so they follow right after it.
+const loadKnowledge = () => import('@/components/review/knowledge')
 const loadOpinion = () => import('@/components/review/opinion')
 const loadRepeats = () => import('@/components/review/repetition')
 const loadPace = () => import('@/components/review/pacing')
 const views = {
+  knowledge: dynamic(loadKnowledge, { loading: Opening }),
   opinion: dynamic(loadOpinion, { loading: Opening }),
   repetition: dynamic(loadRepeats, { loading: Opening }),
   pacing: dynamic(loadPace, { loading: Opening }),
@@ -55,7 +57,7 @@ export default function CheckPage() {
   const project = useProject()!
   const view = viewOf(useSearchParams())
   useEffect(() => {
-    const timer = setTimeout(() => void Promise.all([loadOpinion(), loadRepeats(), loadPace()]).catch(() => {}), 300)
+    const timer = setTimeout(() => void Promise.all([loadKnowledge(), loadOpinion(), loadRepeats(), loadPace()]).catch(() => {}), 300)
     return () => clearTimeout(timer)
   }, [])
   if (view === 'contradictions') return <Contradictions />

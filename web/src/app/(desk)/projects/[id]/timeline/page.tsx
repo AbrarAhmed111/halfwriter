@@ -2,13 +2,17 @@
 
 import { ChartSpline } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { AskReading } from '@/components/story/ask-reading'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
-import { Empty } from '@/components/ui/bits'
+import { Empty, Segmented } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
+import { eventsIn } from '@/ledger/brief'
+import { useReads } from '@/ledger/useReads'
 import { useProject } from '@/store/hooks'
+import { dateOf, inStoryOrder, toldLate } from '@/utils/events'
 import { chaptersOf, cn } from '@/utils/text'
 import type { StoryEvent } from '@/utils/types'
 
@@ -20,47 +24,34 @@ const BOTTOM = 190
 
 export default function TimelinePage() {
   const project = useProject()!
-  const { events } = project
+  const reads = useReads(project.id)
+  const pages = useMemo(() => eventsIn(project, reads), [project, reads])
+  const notes = useMemo(() => inStoryOrder(project.events), [project.events])
+  const [picked, setPicked] = useState<'notes' | 'pages' | null>(null)
+  const view = picked ?? (notes.length || !pages.length ? 'notes' : 'pages')
+  const events: (StoryEvent & { scene?: string; quote?: string; when?: string })[] = view === 'notes' ? notes : pages
   const chapters = chaptersOf(project)
   const [active, setActive] = useState<string | null>(null)
   const [compare, setCompare] = useState(false)
   const rows = useRef<Record<string, HTMLLIElement | null>>({})
 
   // An event is out of order when a later one has already been told.
-  const late = useMemo(() => {
-    const set = new Set<string>()
-    events.forEach((e, i) => {
-      if (events.slice(i + 1).some(later => later.chapter < e.chapter))
-        set.add(e.id)
-    })
-    return set
-  }, [events])
+  const late = useMemo(() => toldLate(events), [events])
 
+  /** What shares a date stands together. In a story without dates, that is everything. */
   const seasons = useMemo(() => {
-    const out: {
-      key: string
-      year: number
-      season: string
-      from: number
-      events: StoryEvent[]
-    }[] = []
+    const out: { key: string; label: string; from: number; events: typeof events }[] = []
     events.forEach((e, i) => {
       const last = out[out.length - 1]
-      if (last && last.year === e.year && last.season === e.season)
-        last.events.push(e)
-      else
-        out.push({
-          key: `${e.year}-${e.season}`,
-          year: e.year,
-          season: e.season,
-          from: i,
-          events: [e],
-        })
+      const label = e.when ?? dateOf(e)
+      // Something undated belongs to what it stands after.
+      if (last && (last.label === label || !label)) last.events.push(e)
+      else out.push({ key: `${i}-${label}`, label, from: i, events: [e] })
     })
     return out
   }, [events])
 
-  if (!events.length)
+  if (!notes.length && !pages.length)
     return (
       <StoryPage project={project} tab="timeline">
         <Empty
@@ -74,11 +65,12 @@ export default function TimelinePage() {
           As you write, the big moments of your story line up here in the order
           they happen.
         </Empty>
+        <AskReading project={project} />
       </StoryPage>
     )
 
-  const total = Math.max(31, chapters.length)
-  const xStory = (i: number) => PAD + (i / (events.length - 1)) * (W - PAD * 2)
+  const total = Math.max(2, chapters.length, ...events.map(e => e.chapter))
+  const xStory = (i: number) => PAD + (i / Math.max(1, events.length - 1)) * (W - PAD * 2)
   const xTold = (chapter: number) =>
     PAD + ((chapter - 1) / (total - 1)) * (W - PAD * 2)
   const pick = (id: string) => {
@@ -98,7 +90,17 @@ export default function TimelinePage() {
         </Button>
       }
     >
-      {compare && (
+      <div className="mb-8 space-y-4">
+        {pages.length > 0 && (
+          <Segmented
+            label="Which events" value={view} onChange={v => { setPicked(v); setActive(null) }}
+            options={[{ id: 'notes', label: 'Big moments' }, { id: 'pages', label: 'Everything on your pages' }]}
+          />
+        )}
+        <AskReading project={project} />
+      </div>
+      {!events.length && <p className="text-ink-2">None in your notes yet.</p>}
+      {compare && events.length > 0 && (
         <figure className="pop-in -mx-5 mb-12 overflow-x-auto px-5 sm:mx-0 sm:px-0">
           <p className="mb-4 max-w-xl text-md text-ink-2">
             Top: when it happens in your story. Bottom: the chapter where
@@ -117,8 +119,7 @@ export default function TimelinePage() {
                   y="14"
                   className="fill-ink text-[13px] font-medium"
                 >
-                  {s.season}
-                  {(i === 0 || seasons[i - 1].year !== s.year) && ` ${s.year}`}
+                  {view === 'notes' && s.label}
                 </text>
                 {i > 0 && (
                   <line
@@ -235,8 +236,7 @@ export default function TimelinePage() {
             {chosen ? (
               <>
                 <span className="font-semibold text-ink">{chosen.title}.</span>{' '}
-                Happens in {chosen.season.toLowerCase()} {chosen.year}, told in
-                chapter {chosen.chapter}
+                {dateOf(chosen) && `Happens in ${dateOf(chosen)}. `}Told in chapter {chosen.chapter}
                 {late.has(chosen.id) ? ', out of order.' : '.'}
               </>
             ) : (
@@ -247,11 +247,9 @@ export default function TimelinePage() {
       )}
 
       <div className="space-y-9">
-        {seasons.map((s, i) => (
+        {seasons.map(s => (
           <section key={s.key}>
-            <h2 className="mb-1 text-lg font-bold tracking-tight">
-              {s.season} {(i === 0 || seasons[i - 1].year !== s.year) && s.year}
-            </h2>
+            {s.label && <h2 className="mb-1 text-lg font-bold tracking-tight">{s.label}</h2>}
             <ol className="-mx-3">
               {s.events.map(e => (
                 <li
@@ -265,15 +263,18 @@ export default function TimelinePage() {
                     compare && e.id === active && 'bg-desk-soft',
                   )}
                 >
-                  <span className="tnum w-28 shrink-0 text-sm text-ink-3 max-sm:w-full">
-                    {e.day}
-                  </span>
+                  {view === 'notes' && (
+                    <span className="tnum w-28 shrink-0 text-sm text-ink-3 max-sm:w-full">
+                      {e.day}
+                    </span>
+                  )}
                   <div className="min-w-0 flex-1 basis-48">
                     <p className="text-md font-semibold">
                       {e.title}
                       <AiMark made={e.ai} className="ml-2 align-[-0.15em]" />
                     </p>
-                    <p className="text-ink-2">{e.detail}</p>
+                    {e.detail && <p className="text-ink-2">{e.detail}</p>}
+                    {late.has(e.id) && <p className="text-sm text-ink-3">Readers find out later than it happens</p>}
                   </div>
                   <span className="flex -space-x-2">
                     {e.who.map(w => {
@@ -293,10 +294,11 @@ export default function TimelinePage() {
                     })}
                   </span>
                   <span className="w-full sm:w-24 sm:text-right">
-                    {chapters[e.chapter - 1] && (
+                    {(e.scene || chapters[e.chapter - 1]) && (
                       <Source
                         project={project}
-                        scene={chapters[e.chapter - 1].scenes[0].id}
+                        scene={e.scene ?? chapters[e.chapter - 1].scenes[0].id}
+                        text={e.quote}
                       />
                     )}
                   </span>

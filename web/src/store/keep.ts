@@ -508,6 +508,10 @@ export async function bringStrays() {
     void import('@/edit/shelf')
       .then(shelf => shelf.moveEdits(ids, account))
       .catch(error => console.error('Edits stayed in this browser:', error))
+  if (account)
+    void import('@/ledger/shelf')
+      .then(shelf => shelf.moveReads(ids, account))
+      .catch(error => console.error('What was read stayed in this browser:', error))
   const gone = strays.map(s => s.id)
   await Promise.all([
     from.save(new Map([...from.things()].filter(([id]) => !gone.includes(id)))),

@@ -11,7 +11,7 @@ import type { Change } from '@/edit/types'
 import { cn } from '@/utils/text'
 import { rich } from './rich'
 
-export type View = 'changes' | 'both' | 'clean'
+export type View = 'changes' | 'both'
 
 const settled = {
   kept: 'Changed in your story',
@@ -116,7 +116,7 @@ export const ChangeCard = memo(function ChangeCard({
       )}
     >
       <div className="text-[1.125rem] leading-[1.75]">
-        {!open || view === 'clean' ? texts(shown)
+        {!open ? texts(shown)
           : view === 'both' || !single ? (
             <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
               <div>

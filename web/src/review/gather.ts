@@ -1,8 +1,9 @@
 import { knownLines, unclearIn, type Turn } from '@/check/conflicts'
-import { gently, namedIn, remember } from '@/memory/chunks'
+import { lineIn } from '@/living/voice'
+import { gently, remember } from '@/memory/chunks'
 import { chaptersOf, locate, writtenChapters } from '@/utils/text'
 import type { Entity, Project } from '@/utils/types'
-import { scanOf, speechIn } from './scan'
+import { scanOf } from './scan'
 import type { Kept, Review } from './types'
 
 /** Letters sent at once. Smaller parts than the check for contradictions has, because judging takes closer reading. */
@@ -28,21 +29,9 @@ export async function linesOf(project: Project): Promise<Map<string, Line[]>> {
   const scenes = chaptersOf(project).flatMap((c, i) => c.scenes.map(scene => ({ scene, chapter: i + 1 })))
   const paragraphs = scenes.flatMap(s => scanOf(s.scene).paragraphs.map(text => ({ ...s, text })))
   await gently(people.length ? paragraphs : [], ({ scene, chapter, text }) => {
-    const speech = speechIn(text)
-    if (!speech.length) return
-    let told = ''
-    let at = 0
-    for (const [from, to] of speech) {
-      told += `${text.slice(at, from)} `
-      at = to
-    }
-    told += text.slice(at)
-    // With two people around, or a long description, it could be anyone.
-    if (!told.trim() || told.length > 200) return
-    const [who, other] = namedIn(people, told)
-    // The first stretch is one piece of the text as written, so it can be quoted back.
-    const said = text.slice(...speech[0]).replace(/^[“"«„‘'\s]+|[”"»’'\s]+$/g, '')
-    if (!who || other || said.length < 12 || said.length > 260 || said.includes('\n')) return
+    const line = lineIn(people, text)
+    if (!line || line.said.length < 12 || line.said.length > 260) return
+    const { who, said } = line
     lines.set(who, [...(lines.get(who) ?? []), { scene: scene.id, chapter, text: said }])
   })
   return lines
