@@ -54,6 +54,8 @@ const problems = {
   server: 'We couldn’t reach HalfWriter’s server. Check your connection and try again.',
   settings: 'Your AI settings or your text didn’t fit. Check your models in Settings.',
   signIn: 'Sign in again to use your saved keys.',
+  busy: 'That was a lot at once for HalfWriter’s server. Your keys are fine. Wait a minute, then try again.',
+  long: 'That was too much text to send at once. Try a smaller part.',
 }
 
 const unreachable = () => new WriterError(problems.server, true)
@@ -62,6 +64,8 @@ const unreachable = () => new WriterError(problems.server, true)
 const TRIES = [300, 1_200]
 /** What a proxy says while there is nothing behind it. */
 const AWAY = [502, 503, 504]
+/** The longest the server may ask us to hold on before the writer hears of it. */
+const HOLD_ON = 3
 
 /** How long to wait for the sign-in, which may have to be renewed first. */
 const SIGN_IN_WAIT = 8_000
@@ -146,6 +150,13 @@ async function reach(url: string, init: RequestInit & { signal: AbortSignal }) {
     const last = tried === TRIES.length
     try {
       const response = await fetch(url, init)
+      // Long work goes on by itself when the server only wants a second or two.
+      const hold = response.status === 429 ? Number(response.headers.get('Retry-After')) : 0
+      if (!last && hold > 0 && hold <= HOLD_ON) {
+        await wait(hold * 1_000, init.signal)
+        init.signal.throwIfAborted()
+        continue
+      }
       if (last || !AWAY.includes(response.status)) return response
     } catch (error) {
       if (last || init.signal.aborted) throw error
@@ -205,6 +216,8 @@ export async function compose(
     })
     if (response.status === 401) throw new WriterError(problems.signIn)
     if (response.status === 422) throw new WriterError(problems.settings)
+    if (response.status === 413) throw new WriterError(problems.long, true)
+    if (response.status === 429) throw new WriterError(problems.busy, true)
     if (!response.ok || !response.body) throw unreachable()
     for await (const event of readEvents(response.body)) {
       if (signal.aborted) return null

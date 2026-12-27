@@ -222,14 +222,16 @@ relevant app directory — see [`web/README.md`](web/README.md) and
   leaked key.
 - Those keys and the story text pass through `llm`. Serve it over HTTPS, and don't
   log request bodies in front of it.
-- `/api/chat` spends the keys in `llm/.env` and has no sign-in. Leave them blank
-  or protect that route on a public server.
+- `/api/chat` spends the keys in `llm/.env` and has no sign-in, only a limit that
+  each running copy of `llm` counts for itself. Leave the keys blank or protect that
+  route on a public server.
 - Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser and must
   never contain secrets.
 - `.env` files are gitignored in both apps and at the repo root; never commit
   real secrets.
-- Before deploying, restrict `ALLOWED_ORIGINS` to your production frontend and
-  add authentication and rate limiting to `llm` as needed.
+- Before deploying, restrict `ALLOWED_ORIGINS` to your production frontend and set
+  `CLIENT_ADDRESS_HEADER`. [Limits](llm/README.md#limits) says what the built-in
+  rate limits cover and what they don't.
 
 ## Production deployment
 
@@ -241,7 +243,8 @@ Go in this order, for the first deploy and for updates that touch saved keys:
 
 1. Run the new files in [`supabase/migrations`](supabase/migrations). Saved keys
    need the `ai_keys` table.
-2. Deploy `llm` with `SUPABASE_URL` and `SEAL_KEYS` set.
+2. Deploy `llm` with `SUPABASE_URL`, `SEAL_KEYS` and
+   `CLIENT_ADDRESS_HEADER=x-vercel-forwarded-for` set.
 3. Copy its production URL into the web project and deploy `web`.
 
 `SEAL_KEYS` is the master key for writers' saved keys. Whoever runs the server

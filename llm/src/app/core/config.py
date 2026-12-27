@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # CORS Whitelist (comma-separated strings)
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # The header that says who a request is really from. Only name one that your host always writes itself, or anyone
+    # could make up addresses to get around the limits. On Vercel: x-vercel-forwarded-for. Empty: the connection's own.
+    CLIENT_ADDRESS_HEADER: str = ""
+
     # Assistant Identity
     ASSISTANT_NAME: str = "AI Knowledge Assistant"
 

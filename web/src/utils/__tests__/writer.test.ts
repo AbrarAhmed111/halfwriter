@@ -140,6 +140,26 @@ describe('asking the co-writer', () => {
     expect(fetched).toHaveBeenCalledTimes(2)
   })
 
+  it('waits its turn when the server asks for a moment', async () => {
+    const hold = (seconds: string) => new Response('{}', { status: 429, headers: { 'Retry-After': seconds } })
+    fetched.mockResolvedValueOnce(hold('1'))
+    fetched.mockResolvedValueOnce(new Response(bytes(...lines({ type: 'using', ...at(0) }, { type: 'text', text: 'Here.' }, { type: 'done', cut: false }))))
+    expect((await run())?.text).toBe('Here.')
+    expect(fetched).toHaveBeenCalledTimes(2)
+  })
+
+  it('never blames the keys when too much was asked of the server', async () => {
+    for (const headers of [{ 'Retry-After': '40' }, undefined]) {
+      fetched.mockReset()
+      fetched.mockResolvedValue(new Response('{}', { status: 429, headers }))
+      await expect(run()).rejects.toMatchObject({ message: expect.stringContaining('Your keys are fine'), passing: true })
+      expect(fetched).toHaveBeenCalledTimes(1)
+    }
+    expect(keys().every(k => !Object.keys(k.rests).length)).toBe(true)
+    fetched.mockResolvedValue(new Response('{}', { status: 413 }))
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining('too much text'), passing: true })
+  })
+
   it('stops quietly when the writer stops it', async () => {
     const control = new AbortController()
     fetched.mockImplementation(async () => {

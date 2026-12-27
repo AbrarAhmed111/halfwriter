@@ -133,6 +133,22 @@ curl -X POST http://localhost:8000/api/chat \
 
 The response includes the assistant reply, provider and model, token usage, detected intent, retrieved sources, and provider status events.
 
+### Limits
+
+A request over a limit gets 429 with `Retry-After` in seconds, and one that is too big gets 413. `src/app/core/limits.py` holds the numbers. They leave room for checking a whole story or bringing in a story bible, which send hundreds of requests in a row.
+
+| Path | At once | Then, per minute | Biggest request |
+| --- | --- | --- | --- |
+| `/api/writer/stream`, `/api/writer/embed` | 300 | 300 | 4.5 MB |
+| `/api/writer/seal` | 200 | 60 | 16 KB |
+| `/api/chat` | 20 | 20 | 256 KB |
+
+A request with a valid sign-in token counts for that writer, any other for the address it came from. The web app sends the token only when it uses saved keys, so writers with browser keys count by address, and people behind one address share it.
+
+**Behind a proxy, set `CLIENT_ADDRESS_HEADER`** to the header your host always writes itself. On Vercel that is `x-vercel-forwarded-for`. Without it no header is believed, because anyone can send one: elsewhere the proxy's own address is counted, so everyone shares one limit. On Vercel, where that would lock everyone out together, signed-out requests aren't limited at all until it is set, and the server warns about it when it starts.
+
+**What this does and doesn't cover.** The counts are in the memory of one running copy of the server. Vercel runs as many copies as it needs, each counts for itself, and a new one starts from zero. So the real limit is the one above times the number of copies. It stops a script gone wrong or one eager visitor. It doesn't stop a flood from many addresses, and it isn't a spending cap for `/api/chat`. For that, add a rate limit rule in Vercel's Firewall, which counts before a request reaches any copy. To share the counts between copies, write a class with the one method of `RateStore` over a database such as Redis, and pass it in `main.py`: `app.add_middleware(Limits, store=...)`. If a store fails, requests are let through and the failure is logged.
+
 ### Other endpoints
 
 - `GET /api/chat/fast-prompts` returns suggested prompts.
@@ -157,7 +173,7 @@ uv run pytest
 ```text
 src/app/
 ├── api/          # FastAPI routes
-├── core/         # Settings, logging, sign-in tokens, and key encryption
+├── core/         # Settings, logging, limits, sign-in tokens, and key encryption
 ├── gateway/      # Providers, key switching, failover, and status
 ├── intent/       # Rule-based intent detection
 ├── rag/          # Ingestion, chunking, retrieval, and context building
