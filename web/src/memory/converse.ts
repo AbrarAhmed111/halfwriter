@@ -4,7 +4,6 @@ import { takeCites } from '@/components/write/context'
 import { apart, askedOf, historyOf, present } from '@/components/write/history'
 import { liveKey, memory } from '@/store/memorySlice'
 import store from '@/store/store'
-import { aiOf } from '@/utils/ais'
 import { clip } from '@/utils/cowriter'
 import { locate, toPlain, uid } from '@/utils/text'
 import type { Done, Message, Note, PageChange, Project, Reading } from '@/utils/types'
@@ -165,8 +164,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
         show()
       },
       onStage: (next, failed) => {
-        const { name } = aiOf(next.provider)
-        stage = !failed ? `Asking ${name}` : next.provider === failed.provider ? `${name} couldn’t answer. Trying again` : `${aiOf(failed.provider).name} couldn’t answer. Asking ${name}`
+        stage = !failed ? 'Asking AI' : next.provider === failed.provider ? 'No answer yet. Trying again' : 'No answer yet. Asking another AI'
         show()
       },
       onRead: g => (given = g),

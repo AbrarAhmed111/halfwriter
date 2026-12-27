@@ -94,7 +94,7 @@ describe('an answer', () => {
     says('', { hang: true })
     ask(at, 'How does Mara feel?')
     expect(live().stage).toBe('Finding what matters in your story')
-    await until(() => live()?.stage === 'Asking Gemini')
+    await until(() => live()?.stage === 'Asking AI')
     stop(at)
   })
 
