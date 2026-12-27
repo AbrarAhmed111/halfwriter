@@ -1,36 +1,67 @@
+import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
 import { noteLine } from '@/memory/notes'
-import type { Message, Project } from '@/utils/types'
+import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
 
-/** The changes an answer made, the way it asked for them. */
+/** The changes an answer made, the way it asked for them, with what became of each. */
 const changed = ({ done = [], undone }: Message) => {
-  const made = done.filter(d => !d.failed).map(d => `@@ ${d.ask}`)
-  const missed = done.filter(d => d.failed).map(d => `(This didn’t work: ${d.ask})`)
-  return [...(undone && made.length ? ['(The author took these changes back:)'] : []), ...made, ...missed]
+  const made = done.filter(d => !d.failed && !d.asks && !d.declined)
+  const back = made.filter(d => undone || d.undone)
+  const lines = (all: Done[]) => all.map(d => `@@ ${d.ask}`)
+  return [
+    ...(back.length ? ['(The author took these changes back:)', ...lines(back)] : []),
+    ...lines(made.filter(d => !back.includes(d))),
+    ...done.filter(d => d.asks).map(d => `(The author hasn’t agreed to this yet, so it isn’t done: ${d.ask})`),
+    ...done.filter(d => d.declined).map(d => `(The author said no to this: ${d.ask})`),
+    ...done.filter(d => d.failed).map(d => `(This didn’t work: ${d.ask})`),
+  ]
 }
+
+/** What an answer suggested, with what the author made of it. */
+const suggested = (note: Note) =>
+  `${noteLine(note)}${note.settled === 'dropped' ? '\n(The author didn’t want that kept.)' : note.settled ? '' : '\n(Only your suggestion. The author hasn’t answered it.)'}`
 
 /** Stands in for an answer that never came. Without the question, a “?” sent after it would be about nothing. */
 const UNANSWERED = '(This was never answered.)'
 
 /** A question as it is sent, with the words of the story it is about. */
-export const askedOf = (q: string, about?: string) => (about ? `About “${about}”: ${q}` : q)
+export const askedOf = (q: string, about?: string) => (about ? `About “${about}”: ${unmarked(q)}` : unmarked(q))
+
+/** “@Mara Voss” picks a name from a list while typing. What is meant is only the name. */
+export const unmarked = (q: string) => q.replace(/(^|[\s(“"'‘])@(?=[\p{L}\d])/gu, '$1')
+
+/** Questions with their answers that are sent along whole. What was said before those can be looked up. */
+export const RECENT = 10
+
+/** Without what the author took out. */
+export const present = (chat: Message[]) => chat.filter(m => !m.gone)
+
+/** The questions whose exchanges are sent along whole, and those before them in a line each. */
+export function apart(chat: Message[]) {
+  const questions = present(chat).filter(m => m.from === 'you')
+  const older = questions.slice(0, -RECENT || undefined)
+  return {
+    recent: questions.slice(-RECENT).map(m => m.id),
+    older: older.slice(-60).map(m => clip(askedOf(m.text.join(' '), m.about && clip(m.about, 60)), 160)),
+  }
+}
 
 /** What was asked and answered so far, for a follow-up question to build on. */
 export const historyOf = (chat: Message[]): Turn[] =>
-  chat
-    .flatMap((question, i) => {
-      const reply = chat[i + 1]
+  present(chat)
+    .flatMap((question, i, all) => {
+      const reply = all[i + 1]
       if (question.from !== 'you' || reply?.from !== 'ai') return []
       const content = askedOf(question.text.join('\n').trim(), question.about).slice(0, 20_000)
       // With what it suggested, or it wouldn't know what a “no” is about.
-      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(noteLine), ...changed(reply)].join('\n').trim().slice(0, 20_000)
+      const said = reply.failed ? '' : [...reply.text, ...(reply.notes ?? []).map(suggested), ...changed(reply)].join('\n').trim().slice(0, 20_000)
       return [
         { role: 'user' as const, content },
         { role: 'assistant' as const, content: said || UNANSWERED },
       ]
     })
-    .slice(-20)
+    .slice(-RECENT * 2)
 
 /** One chip a chapter, however many of its scenes the answer drew on. */
 export const chapters = (project: Project, scenes: string[]) => {

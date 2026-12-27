@@ -165,11 +165,17 @@ export async function compose(
   {
     project,
     onText,
+    onStage,
+    onRead,
     signal,
   }: {
     project: string
     /** Also told which AI is writing. */
     onText: (soFar: string, ai?: Made) => void
+    /** Told whose turn it is before there are words, and who couldn't do it. */
+    onStage?: (next: Made, failed?: Failure) => void
+    /** Told what the AI was given to read, with its first words. */
+    onRead?: (given: Extract<WriterEvent, { type: 'read' }>) => void
     signal: AbortSignal
   },
 ): Promise<{ text: string; cut: boolean; ai?: Made } | null> {
@@ -196,6 +202,7 @@ export async function compose(
     const saved = route.some(stop => stop.keys.some(key => 'sealed' in key))
     // Only saved keys need it, so browser keys never wait on the account.
     const token = saved ? await signInToken(signal) : null
+    onStage?.(route[0])
     const { read, ...rest } = { read: undefined, ...job }
     const response = await reach(`${server}/api/writer/stream`, {
       method: 'POST',
@@ -212,6 +219,7 @@ export async function compose(
         case 'failed':
           failures.push(event)
           store.dispatch(ais.keyFailed({ ...event, now: Date.now() }))
+          onStage?.(route.find((_, i) => i > route.findIndex(r => r.provider === event.provider)) ?? event, event)
           break
         case 'using': {
           const switched = switchNote(failures, event, store.getState().ais)
@@ -230,6 +238,7 @@ export async function compose(
           break
         case 'read':
           given = event
+          onRead?.(event)
           break
         case 'done':
           if (event.usage && ai) note(project, job, ai, event.usage, given)

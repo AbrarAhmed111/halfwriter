@@ -27,12 +27,12 @@ const keyOf = (story: string, id: string) => `${story}/${id}`
 const flat = (talks: Talks) =>
   new Map(Object.entries(talks).flatMap(([story, all]) => all.map(talk => [keyOf(story, talk.id), { story, talk }] as const)))
 
-/** Both sides' messages. One changed on both keeps the version from here. */
+/** Both sides' messages. One changed on both keeps the version from here, unless it was taken out there. */
 export function mergeTalk(mine: Talk, theirs: Talk): Talk {
   const here = new Map(mine.messages.map(m => [m.id, m]))
   const there = new Set(theirs.messages.map(m => m.id))
   const messages: Message[] = [
-    ...theirs.messages.map(m => here.get(m.id) ?? m),
+    ...theirs.messages.map(m => (m.gone ? m : (here.get(m.id) ?? m))),
     ...mine.messages.filter(m => !there.has(m.id)),
   ]
   return { ...theirs, ...mine, at: Math.max(mine.at, theirs.at), messages }
