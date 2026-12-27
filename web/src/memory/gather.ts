@@ -122,9 +122,11 @@ const depths: Record<JobId, Depth> = {
 const PATIENCE = 1_500
 /** A piece has to be at least this relevant, or it is only noise. */
 const WORTH = 0.3
+/** Words up to which a piece is only a line, like a fact or a tie. */
+const LINE = 40
 const HERE = '[…the passage goes here…]'
 
-const places = { by_words: 'It uses the same words', by_meaning: 'It is about the same thing', by_people: 'The same people are in it', by_links: 'It is tied to someone here' } as const
+const reasons = { by_words: 'It uses the same words', by_meaning: 'It is about the same thing', by_people: 'The same people are in it', by_links: 'It is tied to someone here' } as const
 
 /** A book of the same series, as seen from one chapter. */
 type Related = Relation<Way>
@@ -206,8 +208,8 @@ function rank(project: Project, need: Need, depth: Depth, people: string[], aim:
     return depth.future === 'open' || !(isAhead(c, chapter) || isHidden(c, chapter) || c.status === 'proposed' || c.status === 'rejected')
   })
   const allowed = new Set(open.map(c => c.id))
-  const scores = new Map<string, { score: number; why: keyof typeof places; best: number }>()
-  const vote = (id: string, place: number | null, weight: number, why: keyof typeof places) => {
+  const scores = new Map<string, { score: number; why: keyof typeof reasons; best: number }>()
+  const vote = (id: string, place: number | null, weight: number, why: keyof typeof reasons) => {
     if (place === null || !allowed.has(id)) return
     const points = weight / (50 + place)
     const now = scores.get(id) ?? { score: 0, why, best: 0 }
@@ -242,17 +244,22 @@ function rank(project: Project, need: Need, depth: Depth, people: string[], aim:
       if (both && chunk.who.filter(w => people.includes(w)).length > 1) worth *= 1.4
       if (chunk.chapter) worth *= 1 + 0.15 / (1 + Math.abs(chunk.chapter - chapter) / 5)
       if (chunk.status === 'proposed' || chunk.kind === 'talk') worth *= 0.7
-      return { chunk, score: worth, why: aim.chapters.includes(chunk.chapter ?? 0) ? 'You mentioned its chapter' : places[why] }
+      return { chunk, score: worth, why: aim.chapters.includes(chunk.chapter ?? 0) ? 'You mentioned its chapter' : reasons[why] }
     })
     .sort((a, b) => b.score - a.score || (a.chunk.id < b.chunk.id ? -1 : 1))
 
   const top = ranked[0]?.score || 1
   const kept: Ranked[] = []
+  // Lines have places of their own. They are many and nearly free, and would leave none for the pages.
+  const places = { line: depth.found, page: depth.found }
   for (const r of ranked) {
-    if (kept.length >= depth.found) break
+    if (!places.line && !places.page) break
     const score = Math.min(1, r.score / top)
     if (score < WORTH) break
+    const size = countWords(r.chunk.body) <= LINE ? 'line' : 'page'
+    if (!places[size]) continue
     if (kept.some(k => k.chunk.kind === r.chunk.kind && overlap(k.chunk, r.chunk) > 0.8)) continue
+    places[size]--
     kept.push({ ...r, score })
   }
   return kept
@@ -421,7 +428,10 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   }
 
   /* The people and the place. Those in the passage in full, the others in a line. */
-  const cast = project.entities.filter(e => present.includes(e.id))
+  const cast = project.entities.filter(e => present.includes(e.id) && !(talking && e.kind === 'lore'))
+  /* In a conversation, what depends on the question goes next to it. Everything before stays the same from one question
+     to the next, so that the AI has it ready and doesn't have to read it again. */
+  const beside = talking ? 'found' : 'scene'
   if (depth.cast === 'names') {
     add({ id: 'names', name: 'Names, spelled right', tier: 'scene', score: 0.9, text: cast.filter(e => near.has(e.id)).map(e => e.name).join(', ') })
   } else {
@@ -433,17 +443,25 @@ async function collect(project: Project, need: Need, search: Search | undefined,
       const brief = profile(e, true, past)
       const detailed = close && (depth.cast === 'full' || !editing)
       add({
-        id, name: `${e.name} [${e.id}]`, tier: near.size && !close ? 'found' : 'scene',
+        id, name: `${e.name} [${e.id}]`, tier: near.size && !close ? 'found' : beside,
         text: detailed ? full : brief || full, ...(detailed && brief !== full && { brief }),
         score: close ? 0.96 : id === 'place' ? 0.8 : 0.45,
       }, close ? 'They are in it' : 'They are in this scene')
     }
     // The rules of a world hold everywhere.
-    project.entities.filter(e => e.kind === 'lore' && !present.includes(e.id)).forEach(e =>
-      add({ id: `lore-${e.id}`, name: `${e.name} [${e.id}]`, tier: 'story', score: 0.55, text: profile(e, false, past), brief: profile(e, true, past) }))
+    project.entities.filter(e => e.kind === 'lore' && (talking || !present.includes(e.id))).forEach(e => {
+      const id = `lore-${e.id}`
+      const close = near.has(e.id)
+      add({ id, name: `${e.name} [${e.id}]`, tier: 'story', score: close ? 0.96 : 0.55, text: profile(e, false, past), brief: profile(e, true, past) })
+      if (talking && present.includes(e.id) && !off.includes(id))
+        add({
+          id: `more-${e.id}`, name: `More about ${e.name} [${e.id}]`, tier: 'found', score: close ? 0.96 : 0.45,
+          text: list(project.facts.filter(f => f.entity === e.id && f.status === 'canon' && !isLater(locate(project, f.scene)?.chapterNo)).map(f => f.text)),
+        }, close ? 'You asked about it' : 'It is in this scene')
+    })
     // How two people stand to each other matters more than either of them alone.
     const bonds = memory.chunks.filter(c => c.kind === 'bond' && c.who.every(w => present.includes(w)) && !off.some(o => c.who.some(w => o === `who-${w}`)))
-    add({ id: 'bonds', name: 'How they stand to each other', tier: 'scene', score: 0.94, text: list(bonds.map(b => b.body)) }, 'Both of them are here')
+    add({ id: 'bonds', name: 'How they stand to each other', tier: beside, score: 0.94, text: list(bonds.map(b => b.body)) }, 'Both of them are here')
   }
 
   /* All there is to change, so a request can point at it, even when it is nowhere near this scene. */
@@ -475,18 +493,12 @@ async function collect(project: Project, need: Need, search: Search | undefined,
   } else if (need.job === 'plan' || about.ending || about.book) {
     // Planning starts from the plan itself, all of it, shortened when the story is long.
     const line = (c: Chunk) => `[${c.source}] ${warning(project, c, chapter, [])}`
-    add({ id: 'plan', name: 'Your plan', tier: 'story', score: 0.97, text: off.includes('plan') ? '' : list([...later].sort((a, b) => ordered(a) - ordered(b)).map(line)) })
+    add({ id: 'plan', name: 'Your plan', tier: need.job === 'plan' ? 'story' : 'found', score: 0.97, text: off.includes('plan') ? '' : list([...later].sort((a, b) => ordered(a) - ordered(b)).map(line)) })
   }
   if (talking) {
     const no = [...(project.plans ?? []).filter(p => p.status === 'rejected').map(p => p.text), ...project.decisions.filter(d => d.status === 'rejected').map(decided)]
     add({ id: 'ruled-out', name: 'Ruled out by the author', tier: 'story', score: 0.9, text: list(no.slice(-30)) })
   }
-
-  if (talking && need.talk?.older.length)
-    add({
-      id: 'conversation', name: 'What the author asked earlier in this conversation', tier: 'story', score: 0.88,
-      text: list(need.talk.older), brief: list(need.talk.older.slice(-15)).slice(0, 4_000),
-    }, 'You talked about it before')
 
   /* What readers are left wondering, and what is meant to stay that way. */
   if (depth.cast !== 'names') {
@@ -494,7 +506,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     add({ id: 'unclear', name: 'Meant to be unclear', tier: 'story', score: 0.93, text: list(unclear.map(t => `[${t.id}] ${t.name}: ${t.question}`)) }, 'You left it open on purpose')
     if (about.ending || about.book) {
       const open = project.threads.filter(t => !t.unclear && t.status !== 'resolved')
-      add({ id: 'questions', name: 'Open questions, not answered yet', tier: 'story', score: 0.92, text: list(open.map(t => `[${t.id}] ${t.name}: ${t.question}${t.payoff ? ` (planned for chapter ${t.payoff})` : ''}`)) }, 'They matter for the whole book')
+      add({ id: 'questions', name: 'Open questions, not answered yet', tier: 'found', score: 0.92, text: list(open.map(t => `[${t.id}] ${t.name}: ${t.question}${t.payoff ? ` (planned for chapter ${t.payoff})` : ''}`)) }, 'They matter for the whole book')
     }
   }
 
@@ -506,7 +518,8 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     const when = (n: number) => !goesBothWays(project.follows) || Boolean(chapters[n - 1]?.past) === past ? '' : past ? ' (set later, nobody here knows it yet)' : ' (set in the past)'
     const text = (all: Chunk[]) => list(all.map(c => `Chapter ${c.chapter}${when(c.chapter!)}: ${c.body}`))
     const closest = [...sums].sort((a, b) => Math.abs(a.chapter! - chapter) - Math.abs(b.chapter! - chapter)).slice(0, 6).sort((a, b) => a.chapter! - b.chapter!)
-    const tier = need.job === 'plan' ? 'story' : 'scene'
+    // The last of what holds for the whole story, because it grows with every chapter.
+    const tier = talking ? 'story' : 'scene'
     if (!(about.book || about.flow || about.ending)) {
       add({ id: 'summaries', name: 'What happens in each chapter', tier, score: 0.85, text: text(some), ...(some.length > 6 && { brief: text(closest).slice(0, 4_000) }) })
       if (talking || need.job === 'check') some.forEach(c => pages.push({ piece: 'summaries', chapter: c.chapter!, how: 'sum', ...(closest.includes(c) && { brief: 'sum' as const }) }))
@@ -520,11 +533,17 @@ async function collect(project: Project, need: Need, search: Search | undefined,
         return `Chapter ${n}, “${c.title}”${when(n)}, ${words ? `${words} words` : 'not written yet'}: ${what}`
       }
       const room = Math.floor(3_900 / Math.max(1, told.length)) - 3
+      // The summaries stay word for word what any other question gets. What only this one needs comes after them.
       add({
-        id: 'summaries', name: 'Every chapter, in short', tier, score: 0.98, text: list(told.map(line)),
-        brief: list(told.map(t => line(t).slice(0, Math.max(40, room)))).slice(0, 4_000),
+        id: 'summaries', name: 'What happens in each chapter', tier, score: 0.98, text: text(some),
+        brief: list(told.filter(t => t.c.summary).map(t => line(t).slice(0, Math.max(40, room)))).slice(0, 4_000),
       }, 'You asked about more than one page')
-      told.filter(t => t.c.summary || bare).forEach(t => pages.push({ piece: 'summaries', chapter: t.n, how: t.c.summary ? 'sum' : 'ends', brief: t.c.summary ? 'sum' : 'ends' }))
+      add({
+        id: 'outline', name: 'Every chapter there is', tier: 'found', score: 0.98,
+        text: list(told.map(t => (t.c.summary ? line(t).slice(0, -t.c.summary.length - 2) : line(t)))),
+        brief: list(told.map(t => (t.c.summary ? `Chapter ${t.n}, “${t.c.title}”` : line(t)).slice(0, Math.max(40, room)))).slice(0, 4_000),
+      }, 'You asked about more than one page')
+      told.filter(t => t.c.summary || bare).forEach(t => pages.push({ piece: t.c.summary ? 'summaries' : 'outline', chapter: t.n, how: t.c.summary ? 'sum' : 'ends', brief: t.c.summary ? 'sum' : 'ends' }))
     }
   }
   if (editing && depth.cast !== 'names') from('threads', { tier: 'scene', score: 0.5 })
@@ -585,6 +604,13 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     if (at && about.flow) [chapter - 1, chapter + 1].forEach(n => chapterIn(n, 0.78, false, 'It is next to the chapter you asked about'))
   }
 
+  // After the open scene, because it changes whenever the conversation moves on.
+  if (talking && need.talk?.older.length)
+    add({
+      id: 'conversation', name: 'What the author asked earlier in this conversation', tier: 'scene', score: 0.88,
+      text: list(need.talk.older), brief: list(need.talk.older.slice(-15)).slice(0, 4_000),
+    }, 'You talked about it before')
+
   /* What has to be looked up. */
   if (depth.found && !off.includes(PASSAGES)) {
     const short = !editing && remember(project).chunks.reduce((n, c) => n + (c.kind === 'prose' ? countWords(c.body) : 0), 0) <= 3_000
@@ -598,7 +624,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     // Should a long scene not fit, the passages in it that answer the question still might.
     if (talking && !short)
       findWords(memory.chunks.filter(c => c.kind === 'prose' && read.has(c.source)), need.text, 5).forEach(({ chunk }, i) =>
-        ranked.push({ chunk, score: 0.7 - i * 0.02, why: places.by_words }))
+        ranked.push({ chunk, score: 0.7 - i * 0.02, why: reasons.by_words }))
     if (short) {
       // A story this small is quicker to read than to search. What the question is about still comes first, for an AI
       // that can't hold even this much.

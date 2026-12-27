@@ -1,6 +1,6 @@
 import { sumUp } from '@/memory/summaries'
 import { keepUp } from '@/memory/keep-up'
-import { stampOf } from '@/memory/chunks'
+import { isSame, wordsStamp } from '@/memory/chunks'
 import { library } from '@/store/librarySlice'
 import { reads } from '@/store/readsSlice'
 import store from '@/store/store'
@@ -68,7 +68,7 @@ export async function readStory(id: string, signal: AbortSignal, due: (scene: st
         done++
         continue
       }
-      const stamp = stampOf(found.html)
+      const stamp = wordsStamp(found)
       const parts: Answer['read'][] = []
       let ai: SceneRead['ai']
       for (const ask of asksFor(story, readsOf(id), found, isOwn() ? SIZES.own : SIZES.online)) {
@@ -88,7 +88,7 @@ export async function readStory(id: string, signal: AbortSignal, due: (scene: st
       if (now?.summaries === 'auto')
         for (const { id: chapter, change } of sumUp(now, s => {
           const r = readsOf(id)[s.id]
-          return r?.stamp === stampOf(s.html) ? r.summary : undefined
+          return r && isSame(r.stamp, s) ? r.summary : undefined
         })) dispatch(library.chapterEdited({ project: id, chapter, change }))
     }
     say({ busy: false })

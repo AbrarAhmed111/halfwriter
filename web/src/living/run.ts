@@ -1,7 +1,8 @@
 import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { isOwn, readsOf } from '@/ledger/run'
-import { readThrough, stampOf } from '@/memory/chunks'
+import { readThrough, wordsStamp } from '@/memory/chunks'
 import { makeEdits } from '@/memory/edits'
+import { startOf } from '@/memory/window'
 import { library } from '@/store/librarySlice'
 import { living, type Said } from '@/store/livingSlice'
 import store from '@/store/store'
@@ -74,7 +75,7 @@ export async function noticeStory(id: string) {
 /** Counts every page as read, for a writer whose notes are up to date already. */
 export function startFromHere(id: string) {
   const story = storyOf(id)
-  if (story) dispatch(library.updatesFound({ project: id, updates: [], stamps: Object.fromEntries(scenesOf(story).map(s => [s.id, stampOf(s.html)])) }))
+  if (story) dispatch(library.updatesFound({ project: id, updates: [], stamps: Object.fromEntries(scenesOf(story).map(s => [s.id, wordsStamp(s)])) }))
 }
 
 /** Puts a suggestion into the notes. Returns how to take it back, or null when it no longer fits them. */
@@ -118,12 +119,17 @@ export function leaveMeet() {
   dispatch(living.meetSet(undefined))
 }
 
-const historyOf = (lines: Said[]): Turn[] =>
-  lines.flatMap((line, i) => {
+/** Exchanges of a talk that are sent along, at least. */
+const RECENT = 20
+
+const historyOf = (lines: Said[]): Turn[] => {
+  const turns = lines.flatMap((line, i) => {
     const reply = lines[i + 1]
     if (line.from !== 'you' || reply?.from !== 'them' || reply.failed || !reply.text) return []
     return [{ role: 'user' as const, content: line.text }, { role: 'assistant' as const, content: reply.text.slice(0, 20_000) }]
-  }).slice(-40)
+  })
+  return turns.slice(startOf(turns.length / 2, RECENT) * 2)
+}
 
 /** Asks a character something. They get only what they can know at that moment, worked out before any AI is asked. */
 export async function askThem(id: string, meeting: Meeting, text: string) {
@@ -149,7 +155,8 @@ export async function askThem(id: string, meeting: Meeting, text: string) {
       { project: id, signal: stop.signal, onText: (said, ai) => show({ text: (soFar = said), ...(ai && { ai }) }) },
     )
     if (!made) return show(soFar ? { cut: true } : { failed: true, text: 'You stopped this.' })
-    const slip = letsSlip(story, mind, context, [text, ...history.map(t => t.content)].join('\n'), made.text)
+    const given = [context, read.pieces.find(p => p.id === 'voice')?.text].join('\n')
+    const slip = letsSlip(story, mind, given, [text, ...history.map(t => t.content)].join('\n'), made.text)
     const basis = basisOf(story, person.id, mind, text, made.text)
     show({ text: made.text, ...(made.cut && { cut: true }), ...(slip && { slip }), ...(basis.length && { basis }), ...(made.ai && { ai: made.ai }) })
   } catch (error) {

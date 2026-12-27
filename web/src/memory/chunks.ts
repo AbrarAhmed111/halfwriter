@@ -65,6 +65,18 @@ export function stampOf(text: string) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
 }
 
+const stamps = new WeakMap<Pick<Scene, 'html'>, string>()
+/** Changes with the words of a scene. How they look doesn't count: an AI never sees that, so it has no reason to read again. */
+export function wordsStamp(scene: Pick<Scene, 'html'>) {
+  let stamp = stamps.get(scene)
+  if (!stamp) stamps.set(scene, (stamp = stampOf(toParagraphs(scene.html).join('\n'))))
+  return stamp
+}
+
+/** Whether a scene still reads as it did. Older stamps were made of the page with its looks, and still count. */
+export const isSame = (stamp: string | undefined, scene: Pick<Scene, 'html'>) =>
+  Boolean(stamp) && (stamp === wordsStamp(scene) || stamp === stampOf(scene.html))
+
 const wordsIn = (text: string) => text.split(/\s+/).length
 const spoken = (text: string) => /^[“"‘—–-]/.test(text)
 const BREAK = /^\W*(?:[*#~•·—–-]\s*){1,5}$/

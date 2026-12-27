@@ -13,7 +13,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from src.app.core.config import get_settings
 
@@ -101,11 +101,19 @@ class Price:
     written: Optional[float] = None
 
 
-# From Anthropic's model pages, December 2026.
+# From Anthropic's and Google's price pages, December 2026.
 _PRICES: Dict[str, Price] = {
+    # For prompts of up to 100,000 tokens. See LONG.
+    "claude-haiku-5-5": Price(0.10, 0.50, 0.01, 0.125),
+    "gemini-3.5-flash-lite": Price(0.30, 2.50, 0.03),
+    "gemini-2.5-flash-lite": Price(0.10, 0.40, 0.01),
     "claude-opus-5-6": Price(4, 20, 0.20, 5),
     "claude-sonnet-5-6": Price(2, 10, 0.10, 2.50),
 }
+
+
+# Models that cost more for a long prompt: from how many tokens, and how many times as much.
+LONG: Dict[str, Tuple[int, float]] = {"claude-haiku-5-5": (100_000, 5)}
 
 
 @lru_cache()
@@ -130,4 +138,7 @@ def cost_of(model: str, usage: Dict[str, int]) -> Optional[float]:
     total = (plain * price.input + usage.get("completion_tokens", 0) * price.output
              + cached * (price.input if price.cached is None else price.cached)
              + written * (price.input if price.written is None else price.written))
+    limit, times = _named(model, LONG) or (0, 1)
+    if usage.get("prompt_tokens", 0) > limit:
+        total *= times
     return round(total / 1_000_000, 6)

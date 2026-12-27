@@ -48,6 +48,43 @@ describe('reading the answer', () => {
   })
 })
 
+describe('what an answer took', () => {
+  const real = global.fetch
+  const usage = { input: 900, output: 20, cached: 500, written: 60, context: 0, saved: 0, cost: null }
+  const using = (key: string) => ({ type: 'using', provider: 'gemini', key, model: 'm', input: 800 })
+  const runs = () => store.getState().memory.runs.spent ?? []
+  const go = (signal: AbortSignal, onText = () => {}) => compose({ task: 'summary', text: 'Words' }, { project: 'spent', onText, signal })
+  beforeEach(() => {
+    store.dispatch(ais.restored({}))
+    store.dispatch(ais.keyAdded('gemini', 'sk-1'))
+  })
+  afterEach(() => {
+    global.fetch = real
+  })
+
+  it('is noted for the attempt that broke off as well as for the one that finished', async () => {
+    global.fetch = (async () => new Response(bytes(...lines(
+      using('a'), { type: 'text', text: 'Half an ans' }, { type: 'restart' },
+      { type: 'failed', provider: 'gemini', key: 'a', model: 'm', reason: 'network', state: null, rest: 0 },
+      using('b'), { type: 'text', text: 'All of it.' }, { type: 'done', cut: false, usage },
+    )))) as typeof fetch
+    await go(new AbortController().signal)
+    expect(runs().slice(0, 2)).toMatchObject([
+      { outcome: 'done', input: 900, written: 60, tries: 2 },
+      { outcome: 'broken', input: 800, output: 3, cost: null, tries: 1 },
+    ])
+  })
+
+  it('is noted when the author stops it', async () => {
+    const before = runs().length
+    const control = new AbortController()
+    global.fetch = (async () => new Response(bytes(...lines(using('a'), { type: 'text', text: 'Some' }, { type: 'text', text: 'more' })))) as typeof fetch
+    expect(await go(control.signal, () => control.abort())).toBeNull()
+    expect(runs()).toHaveLength(before + 1)
+    expect(runs()[0]).toMatchObject({ outcome: 'stopped', input: 800 })
+  })
+})
+
 describe('asking the co-writer', () => {
   const fetched = jest.fn<typeof fetch>()
   const real = global.fetch
@@ -313,5 +350,18 @@ describe('where an answer came from', () => {
     const said = 'A nod to the show [lore-bible-0o1hwzx-qylb4shdyq], but time isn’t straight [c9s1, lore-bible-0o1hwzx-2exwv6xcwwg] (c99s9).'
     expect(takeCites(said, story)).toEqual({ text: 'A nod to the show, but time isn’t straight.', cites: ['c9s1'] })
     expect(unlabelled(said)).toBe('A nod to the show, but time isn’t straight.')
+  })
+
+  it('knows a label whose start was left out, because the one before it has the same', () => {
+    const said = 'It would kill her [lore-bbwcchm, ze91t8w].'
+    const note = (id: string) => ({ ...story.entities[0], id, name: id, kind: 'lore' as const })
+    const noted = { ...story, entities: [...story.entities, note('lore-bbwcchm'), note('lore-ze91t8w')] }
+    expect(takeCites(said, noted)).toEqual({ text: 'It would kill her.', cites: [], refs: ['lore-bbwcchm', 'lore-ze91t8w'] })
+    expect(takeCites(said, story)).toEqual({ text: 'It would kill her.', cites: [] })
+    expect(unlabelled(said)).toBe('It would kill her.')
+    expect(takeCites('It would kill her [lore-bbwcchm, ze9', noted).text).toBe('It would kill her')
+    const own = 'Some of it (lore-based, 1990s) is [plan-related, maybe].'
+    expect(takeCites(own, story).text).toBe(own)
+    expect(unlabelled(own)).toBe(own)
   })
 })

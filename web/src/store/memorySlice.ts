@@ -16,6 +16,15 @@ export interface Run {
   saved: number
   /** In dollars. Null when the price of the model isn't known. */
   cost: number | null
+  /** Part of the input that was kept ready for the next request, at a little more than the price. */
+  written: number
+  /** Stopped by the author or broken off, an answer is paid for all the same. No AI says how much, so it is an estimate. */
+  outcome: 'done' | 'cut' | 'stopped' | 'broken'
+  /** Keys and models that were tried, this one included. */
+  tries: number
+  /** Until the first word, and in all. */
+  firstMs: number | null
+  totalMs: number
   relevance: number | null
   budget: number
   window: number

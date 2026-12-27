@@ -241,9 +241,38 @@ const hasNote = (project: Project, id: string) => remember(project).chunks.some(
 const LABEL = /^(?:(?:[\w-]+-)?c\d+s\d+|(?:character|location|item|faction|lore|scene|chapter|plan|fact|event|thread|intent|decision|rule|issue|talk)-(?=[\w-]*\d)[\w-]{5,})$/
 const LABELS = /\s*(?:\[([\w-]+(?:[,;]\s*[\w-]+)*)\]|\(([\w-]+(?:[,;]\s*[\w-]+)*)\))/g
 
+/** What a label starts with. The rest may happen to have no number in it, and then it could be a word. */
+const START = /^(?:character|location|item|faction|lore|scene|chapter|plan|fact|event|thread|intent|decision|rule|issue|talk)-/
+/** The end of a label on its own. */
+const END = /^(?=[a-z\d]*\d)[a-z\d]{7,}$/
+
+/**
+ * The labels in one pair of brackets, or nothing when it holds something else. An AI may write the start that labels
+ * share only once, like [lore-bbwcchm, ze91t8w].
+ */
+function labelsIn(inside: string, real: (id: string) => boolean = () => false) {
+  let before = ''
+  const ids = inside.split(/[,;]\s*/).map(id => {
+    if (!real(id) && !LABEL.test(id) && before) {
+      // The longest start that leads to a note. A note's id can have more than one part.
+      const parts = before.split('-').slice(0, -1)
+      const starts = parts.map((_, i) => `${parts.slice(0, parts.length - i).join('-')}-`)
+      const whole = starts.map(start => start + id).find(real)
+      if (whole) return whole
+      if (END.test(id)) return before.match(START)![0] + id
+    }
+    if (START.test(id)) before = id
+    return id
+  })
+  const sure = (id: string) => real(id) || LABEL.test(id)
+  // Next to one that can't be anything but a label, one without a number is a label too.
+  const loose = ids.some(id => LABEL.test(id))
+  return ids.every(id => sure(id) || (loose && START.test(id))) ? ids : undefined
+}
+
 /** Words without labels, for answers that were saved with some. */
 export const unlabelled = (text: string) =>
-  text.replace(LABELS, (whole, a?: string, b?: string) => ((a ?? b)!.split(/[,;]\s*/).every(id => LABEL.test(id)) ? '' : whole))
+  text.replace(LABELS, (whole, a?: string, b?: string) => (labelsIn((a ?? b)!) ? '' : whole))
 
 /** Takes the labels out of an answer: scenes to open, and notes it rests on. */
 export function takeCites(answer: string, project: Project) {
@@ -251,16 +280,15 @@ export function takeCites(answer: string, project: Project) {
   const refs = new Set<string>()
   const text = answer
     .replace(LABELS, (whole, square?: string, round?: string) => {
-      const ids = (square ?? round)!.split(/[,;]\s*/)
+      const scene = (id: string) => Boolean(locate(project, id))
       // Round brackets are the author's own, unless what is in them can't be anything but a label.
-      if (round && !ids.every(id => LABEL.test(id))) return whole
-      const scenes = ids.map(id => Boolean(locate(project, id)))
-      const notes = ids.map(id => hasNote(project, id))
-      if (!ids.every((id, i) => scenes[i] || notes[i] || LABEL.test(id))) return whole
-      ids.forEach((id, i) => (scenes[i] ? cites.add(id) : notes[i] && refs.add(id)))
+      if (round && !labelsIn(round)) return whole
+      const ids = labelsIn((square ?? round)!, id => scene(id) || hasNote(project, id))
+      if (!ids) return whole
+      ids.forEach(id => (scene(id) ? cites.add(id) : hasNote(project, id) && refs.add(id)))
       return ''
     })
     // A label still on its way in.
-    .replace(/\s*\[[\w-]*$/, '')
+    .replace(/\s*\[[\w-]*(?:[,;]\s*[\w-]*)*$/, '')
   return { text, cites: [...cites], ...(refs.size && { refs: [...refs] }) }
 }

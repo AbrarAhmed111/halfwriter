@@ -638,7 +638,8 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
     if request.task in _IMPORT:
         job, effort = _IMPORT[request.task]
         answer = max(LEAST_ANSWER, min(READ_TOKENS, _room(request, count, window)))
-        return Prompt([job], [{"role": "user", "content": request.context.strip()}], answer, effort)
+        # These come many in a row, one for each part of a story.
+        return Prompt([job, ""], [{"role": "user", "content": request.context.strip()}], answer, effort)
 
     if request.task == "meet":
         answer, mind, ask = min(MIN_TOKENS, max(256, window // 4)), request.context.strip(), request.text.strip()
@@ -657,7 +658,7 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
         known = "\n\n".join(filter(None, fitted.sections.values()))
         if known:
             ask = f"<known>\n{known}\n</known>\n\nThe author says to you:\n{ask}"
-        return Prompt([f"{_MEET}\n\n{mind}"], [*history, {"role": "user", "content": ask}], answer, None, fitted)
+        return Prompt([f"{_MEET}\n\n{mind}", ""], [*history, {"role": "user", "content": ask}], answer, None, fitted)
 
     if request.task == "summary":
         answer, text = min(MIN_TOKENS, max(256, window // 3)), request.text.strip()
@@ -726,7 +727,11 @@ def prompt_for(request: WriterRequest, count: Callable[[str], int] = _by_letters
     here = f"<here>\n{scene}\n</here>" if scene else ""
     if not (story or scene or found):
         here = "(Nothing is written yet.)"
-    system += [f"{job}\n\n{here}".strip(), ""] if request.task in _AGAIN else [f"{job}\n\n{here}".strip()]
+    if request.task == "edit" and here:
+        # The parts of a chapter share their instructions, and each has its own surroundings.
+        system += [job, here]
+    else:
+        system += [f"{job}\n\n{here}".strip(), *([""] if request.task in _AGAIN else [])]
     # What was looked up for this one question goes next to it, so that everything before it can be reused.
     if found:
         # A message as short as "?" would drown behind all that.

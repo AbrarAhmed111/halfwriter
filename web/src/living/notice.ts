@@ -1,5 +1,5 @@
 import { excerptOf } from '@/check/conflicts'
-import { profile, stampOf } from '@/memory/chunks'
+import { isSame, profile, wordsStamp } from '@/memory/chunks'
 import { plan } from '@/memory/edits'
 import { chaptersOf, scenesOf, toParagraphs, uid } from '@/utils/text'
 import type { Entity, NoteUpdate, Project } from '@/utils/types'
@@ -13,7 +13,7 @@ const textOf = (html: string) => toParagraphs(html).join('\n')
 
 /** Scenes whose words changed since the notes were last held against them. */
 export const freshScenes = (project: Project) =>
-  scenesOf(project).filter(s => textOf(s.html).trim() && project.noticed?.[s.id] !== stampOf(s.html))
+  scenesOf(project).filter(s => textOf(s.html).trim() && !isSame(project.noticed?.[s.id], s))
 
 export interface Batch {
   text: string
@@ -67,7 +67,7 @@ export function batchesOf(project: Project, size: Size): Batch[] {
     return {
       text: `<notes>\n${notes.join('\n\n')}\n</notes>\n\n<pages>\n${pages.join('\n\n')}\n</pages>`,
       scenes, entries,
-      stamps: Object.fromEntries(group.filter(g => g.last).map(g => [g.scene.id, stampOf(g.scene.html)])),
+      stamps: Object.fromEntries(group.filter(g => g.last).map(g => [g.scene.id, wordsStamp(g.scene)])),
     }
   })
 }

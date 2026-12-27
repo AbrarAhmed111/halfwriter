@@ -25,7 +25,7 @@ jest.mock('@/store/store', () => {
 jest.mock('@/components/ui/toast', () => ({ notify: jest.fn() }))
 jest.mock('../cloud', () => ({
   memoryCloud: () => ({
-    known: async () => new Map(), put: async () => new Map(), drop: async () => {}, tie: async () => {}, mean: mockMean,
+    known: async () => new Map(), put: async () => new Map(), drop: async () => {}, tie: async () => {}, mean: mockMean, log: async () => {},
   }),
 }))
 

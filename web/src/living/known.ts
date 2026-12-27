@@ -249,18 +249,20 @@ export function prepare(project: Project, reads: Reads | undefined, person: Enti
   const here = mind.lived[mind.lived.length - 1]
   const chapter = chapterAt(ledger, mind.at)
 
-  // How someone has talked so far says more than any note. Lines from scenes with whoever is asked about come first.
-  const spoken = [...mind.lived].reverse()
-    .map(p => ({ p, near: p.here.some(h => h.who !== person.id && named.has(h.who)) }))
-    .sort((a, b) => Number(b.near) - Number(a.near))
-    .flatMap(({ p }) => linesIn(people, p.scene).filter(l => l.who === person.id && l.said.length > 11 && l.said.length < 260).map(l => l.said))
+  // How someone has talked so far says more than any note. The latest lines are part of who they are, the same for
+  // every question, so that an AI can reuse them. Lines from scenes with whoever is asked about come with the question.
+  const saidIn = (places: Place[]) => [...new Set(places.flatMap(p => linesIn(people, p.scene).filter(l => l.who === person.id && l.said.length > 11 && l.said.length < 260).map(l => l.said)))]
+  const some = room < 10_000 ? 3 : 8
+  const lately = [...mind.lived].reverse()
+  const spoken = saidIn(lately).slice(0, some)
+  const near = saidIn(lately.filter(p => p.here.some(h => h.who !== person.id && named.has(h.who)))).slice(0, some).filter(l => !spoken.includes(l))
   const towards = mind.towards.map(m => `Towards ${nameOf(m.to!)}: ${m.text}${m.because ? `, because ${m.because}` : ''}`)
   const list = (title: string, lines: string[]) => (lines.length ? `${title}\n${lines.map(l => `- ${l}`).join('\n')}` : '')
   const context = [
     '<you>',
     ...about,
     list('What you feel for others now:', towards),
-    list('Things you have said, to show how you talk:', [...new Set(spoken)].slice(0, room < 10_000 ? 3 : 8)),
+    list('Things you have said, to show how you talk:', spoken),
     mind.mood ? `How you feel right now: ${mind.mood.text}${mind.mood.because ? `, because ${mind.mood.because}` : ''}` : '',
     meeting.told?.trim() ? `For this talk you also know: ${meeting.told.trim()}` : '',
     '</you>',
@@ -273,7 +275,12 @@ export function prepare(project: Project, reads: Reads | undefined, person: Enti
   const pieces: Piece[] = []
   const why: Record<string, string> = {}
   const pages: Gathered['pages'] = []
-  let left = room - context.length
+  const voice = near.map(l => `- ${l}`).join('\n')
+  if (voice) {
+    pieces.push({ id: 'voice', name: 'Things you have said around whoever this is about', text: voice, tier: 'found', score: 0.95 })
+    why.voice = 'It is how they talk'
+  }
+  let left = room - context.length - voice.length
   // Half of what is left is for what they know, so that long pages can't push it out.
   let forKnown = Math.floor(left / 2)
   // A handful to a piece, so that the server can leave out the least useful ones when a model holds little.

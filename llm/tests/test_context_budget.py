@@ -154,6 +154,9 @@ def test_cost_counts_cached_words_at_their_own_price():
     usage = {"prompt_tokens": 10_000, "cached_tokens": 8_000, "cache_write_tokens": 1_000, "completion_tokens": 100}
     assert cost_of("claude-opus-5-6", usage) == pytest.approx((1000 * 4 + 8000 * 0.2 + 1000 * 5 + 100 * 20) / 1e6)
     assert cost_of("nobody-knows", usage) is None
+    # Some models ask more for all of a long prompt.
+    assert cost_of("claude-haiku-5-5", {"prompt_tokens": 100_000}) == pytest.approx(0.01)
+    assert cost_of("claude-haiku-5-5", {"prompt_tokens": 200_000}) == pytest.approx(0.1)
 
 
 def edit(words, pieces=(), **more):
@@ -226,13 +229,13 @@ def test_an_edit_is_refused_when_it_can_not_be_done_whole():
 
 def test_the_second_reading_gets_only_the_two_versions():
     prompt = prompt_for(WriterRequest(task="verify", ais=[AI], context="1\nbefore: a\nafter: b"))
-    assert len(prompt.system) == 1 and prompt.messages[0]["content"] == "1\nbefore: a\nafter: b"
+    assert len(list(filter(None, prompt.system))) == 1 and prompt.messages[0]["content"] == "1\nbefore: a\nafter: b"
 
 
 def test_a_character_gets_only_what_they_can_know():
     turns = [Turn(role="user", content="Hello"), Turn(role="assistant", content="Aye.")]
     prompt = prompt_for(WriterRequest(task="meet", ais=[AI], context="<you>\nYour name: Mara\n</you>", text="Who are you?", history=turns))
-    assert len(prompt.system) == 1 and "Your name: Mara" in prompt.system[0]
+    assert len(list(filter(None, prompt.system))) == 1 and "Your name: Mara" in prompt.system[0]
     assert [m["content"] for m in prompt.messages] == ["Hello", "Aye.", "Who are you?"]
 
 

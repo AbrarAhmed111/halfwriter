@@ -16,6 +16,10 @@ const jobs: Record<string, string> = {
   conflicts: 'Checked your story',
   review: 'Read your book as an editor',
   summary: 'Summed up a chapter',
+  scene: 'Read a scene',
+  notice: 'Looked for changes to your notes',
+  verify: 'Checked an edit',
+  meet: 'Spoke as a character',
   read: 'Read your story',
   bible: 'Read a story bible',
   match: 'Matched names',
@@ -44,6 +48,8 @@ export function LastRead({ run, start }: { run: Run; start?: boolean }) {
           <span className="tnum block text-sm text-ink-3">
             {[
               ago(run.at),
+              run.outcome === 'stopped' && 'stopped, so this is an estimate',
+              run.outcome === 'broken' && 'broke off, so this is an estimate',
               `${num(run.input)} tokens read`,
               run.cached > 0 && `${num(run.cached)} of them reused`,
               `${num(run.output)} written`,

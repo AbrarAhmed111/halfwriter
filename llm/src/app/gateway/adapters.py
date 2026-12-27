@@ -41,6 +41,8 @@ def load_anthropic():
 # Instructions, or sections of them. Sections go from what changes least to what changes most, so that a provider
 # can reuse the start of one request in the next.
 System = Union[str, List[str]]
+# Tells Claude to keep everything up to here ready for a few minutes. It takes at most four of these.
+AGAIN: Dict[str, Any] = {"cache_control": {"type": "ephemeral"}}
 
 
 @dataclass
@@ -67,12 +69,21 @@ def _text_of(system: System) -> str:
 
 
 def _claude_system(system: System) -> Union[str, List[Dict[str, Any]]]:
-    """Marks the end of every section but the last, which is new each time. Short ones simply aren't cached."""
+    """
+    Marks the end of every section but the last, which is new each time. An empty last one says that all the others
+    will be sent again. Short ones simply aren't cached.
+    """
     if isinstance(system, str):
         return system
-    sections = [s for s in system if s]
-    return [{"type": "text", "text": s, **({"cache_control": {"type": "ephemeral"}} if i < len(sections) - 1 else {})}
-            for i, s in enumerate(sections)]
+    return [{"type": "text", "text": s, **(AGAIN if i < len(system) - 1 else {})} for i, s in enumerate(system) if s]
+
+
+def _claude_messages(messages: List[Dict[str, str]]) -> List[Dict[str, Any]]:
+    """Marks the end of what was said before. The next question comes after the same words, so they are read once."""
+    if len(messages) < 2:
+        return messages
+    *earlier, last, now = messages
+    return [*earlier, {**last, "content": [{"type": "text", "text": last["content"], **AGAIN}]}, now]
 
 
 async def stream_completion(
@@ -152,7 +163,7 @@ async def _stream_anthropic(
             model=deployment.default_model,
             max_tokens=max(max_tokens or 0, ANTHROPIC_MAX_TOKENS),
             system=_claude_system(system),
-            messages=messages,
+            messages=_claude_messages(messages),
             **extra,
         ) as stream:
             async for text in stream.text_stream:

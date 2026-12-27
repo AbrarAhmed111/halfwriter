@@ -27,7 +27,7 @@ export interface Turn {
 
 type WriterEvent =
   | ({ type: 'failed' } & Failure)
-  | ({ type: 'using' } & Used)
+  | ({ type: 'using'; /** About how much it was sent. */ input?: number } & Used)
   | { type: 'text'; text: string }
   | { type: 'restart' }
   | {
@@ -37,7 +37,7 @@ type WriterEvent =
       budget: number
       window: number
     }
-  | { type: 'done'; cut: boolean; usage?: Pick<Run, 'input' | 'output' | 'cached' | 'context' | 'saved' | 'cost'> }
+  | { type: 'done'; cut: boolean; usage?: Pick<Run, 'input' | 'output' | 'cached' | 'context' | 'saved' | 'cost'> & Partial<Pick<Run, 'written'>> }
   | { type: 'error' }
 
 /** Something the writer can act on, in words to show them. */
@@ -114,24 +114,29 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
+/** Sent next to a question without being looked up for it. */
+const GIVEN = /^(?:who-|more-|(?:place|bonds|plan|questions|outline|record|voice)$)/
+/** A story that is being brought in has no name yet. */
+const UNNAMED = 'import'
+
 /** Notes what an answer took and what it was given, here and in the account of a writer who has one. */
 function note(
   project: string,
   job: Job,
   ai: Made,
-  usage: NonNullable<Extract<WriterEvent, { type: 'done' }>['usage']>,
+  usage: NonNullable<Extract<WriterEvent, { type: 'done' }>['usage']> & Pick<Run, 'outcome' | 'tries' | 'firstMs' | 'totalMs'>,
   given?: Extract<WriterEvent, { type: 'read' }>,
 ) {
-  if (!project) return
   const pieces = 'read' in job ? job.read.pieces : []
   const why = 'read' in job ? job.read.why : {}
   const of = (id: string) => pieces.find(p => p.id === id)
   const name = (id: string) => (of(id)?.name ?? id).replace(/\s*\[[\w-]+\]\s*/g, ' ').trim()
-  const looked = (given?.sent ?? []).flatMap(s => (of(s.id)?.tier === 'found' ? [of(s.id)!.score] : []))
+  const looked = (given?.sent ?? []).flatMap(s => (of(s.id)?.tier === 'found' && !GIVEN.test(s.id) ? [of(s.id)!.score] : []))
   const run: Run = {
     at: Date.now(),
     job: job.task === 'rewrite' ? job.action : job.task === 'edit' ? job.mode : job.task,
     ...ai,
+    written: 0,
     ...usage,
     relevance: looked.length ? looked.reduce((sum, s) => sum + s, 0) / looked.length : null,
     budget: given?.budget ?? 0,
@@ -139,11 +144,11 @@ function note(
     sent: (given?.sent ?? []).map(s => ({ ...s, short: Boolean(s.short), name: name(s.id), why: why[s.id] ?? '' })),
     left: (given?.left ?? []).map(l => ({ ...l, name: name(l.id) })),
   }
-  store.dispatch(memory.ran({ project, run }))
+  if (project) store.dispatch(memory.ran({ project, run }))
   const { owner } = store.getState().memory
   if (owner)
     import('@/memory/cloud')
-      .then(cloud => cloud.memoryCloud(owner).log(project, run))
+      .then(cloud => cloud.memoryCloud(owner).log(project || UNNAMED, run))
       .catch(error => console.error('Usage was not saved:', error))
 }
 
@@ -218,11 +223,23 @@ export async function compose(
   let ai: Made | undefined
   let given: Extract<WriterEvent, { type: 'read' }> | undefined
   const failures: Failure[] = []
+  let began = Date.now()
+  let first: number | null = null
+  let sentAbout = 0
+  let open = false
+  const times = () => ({ tries: failures.length + 1, firstMs: first, totalMs: Date.now() - began })
+  /** An answer nobody will finish. What came of it was paid for. */
+  const lost = (outcome: 'stopped' | 'broken') => {
+    if (open && ai && sentAbout)
+      note(project, job, ai, { input: sentAbout, output: Math.ceil(text.length / 4), cached: 0, context: 0, saved: 0, cost: null, outcome, ...times() }, given)
+    open = false
+  }
   try {
     const saved = route.some(stop => stop.keys.some(key => 'sealed' in key))
     // Only saved keys need it, so browser keys never wait on the account.
     const token = saved ? await signInToken(signal) : null
     onStage?.(route[0])
+    began = Date.now()
     const { read, ...rest } = { read: undefined, ...job }
     const response = await reach(`${server}/api/writer/stream`, {
       method: 'POST',
@@ -247,6 +264,9 @@ export async function compose(
           const switched = switchNote(failures, event, store.getState().ais)
           store.dispatch(ais.keyWorked(event))
           ai = { provider: event.provider, model: event.model }
+          sentAbout = event.input ?? 0
+          open = true
+          first = Date.now() - began
           if (switched) notify(switched)
           break
         }
@@ -255,6 +275,7 @@ export async function compose(
           onText(text, ai)
           break
         case 'restart':
+          lost('broken')
           text = ''
           onText(text)
           break
@@ -263,7 +284,8 @@ export async function compose(
           onRead?.(event)
           break
         case 'done':
-          if (event.usage && ai) note(project, job, ai, event.usage, given)
+          open = false
+          if (event.usage && ai) note(project, job, ai, { ...event.usage, outcome: event.cut ? 'cut' : 'done', ...times() }, given)
           return { text: text.trimEnd(), cut: event.cut, ai }
         case 'error':
           throw new WriterError(failureMessage(failures))
@@ -273,6 +295,8 @@ export async function compose(
     if (signal.aborted) return null
     if (error instanceof WriterError) throw error
     throw unreachable()
+  } finally {
+    lost(signal.aborted ? 'stopped' : 'broken')
   }
   if (signal.aborted) return null
   throw unreachable()

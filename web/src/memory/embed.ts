@@ -22,6 +22,18 @@ export class EmbedError extends Error {
   }
 }
 
+/** What finding by meaning took. It serves all stories at once, so it belongs to none. */
+function noteEmbedding(provider: AiId, model: string, input: number, tries: number, totalMs: number) {
+  const { owner } = store.getState().memory
+  if (!owner) return
+  import('./cloud')
+    .then(({ memoryCloud }) => memoryCloud(owner).log('meaning', {
+      job: 'meaning', provider, model: model.slice(provider.length + 1), input, output: 0, cached: 0, written: 0, context: 0, saved: 0, cost: null,
+      relevance: null, outcome: 'done', tries, firstMs: null, totalMs, sent: [],
+    }))
+    .catch(error => console.error('Usage was not saved:', error))
+}
+
 /** Vectors as the database takes them, one for each text. */
 export async function embed(texts: string[], purpose: 'query' | 'passage', signal: AbortSignal, by?: AiId) {
   const { ais: mine, desk } = store.getState()
@@ -30,6 +42,7 @@ export async function embed(texts: string[], purpose: 'query' | 'passage', signa
   const ai = routeFor(mine, id, desk.prefs.localOnly).find(stop => stop.provider === id)
   if (!ai) throw new EmbedError(embedProblem(id, []), true)
   const token = ai.keys.some(key => 'sealed' in key) ? await signInToken(signal) : null
+  const began = Date.now()
   const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/writer/embed`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
@@ -40,6 +53,7 @@ export async function embed(texts: string[], purpose: 'query' | 'passage', signa
   const reply: { model: string | null; vectors: number[][]; tokens: number; failures: Failure[] } = await response.json()
   reply.failures.forEach(f => store.dispatch(ais.keyFailed({ ...f, now: Date.now() })))
   if (!reply.model) throw new EmbedError(embedProblem(id, reply.failures), isStuck(reply.failures))
+  noteEmbedding(id, reply.model, reply.tokens, reply.failures.length + 1, Date.now() - began)
   return { model: reply.model, vectors: reply.vectors.map(v => `[${v.join()}]`), tokens: reply.tokens }
 }
 

@@ -3,6 +3,7 @@ import type { EditSession } from '@/edit/types'
 import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
 import { noteLine } from '@/memory/notes'
+import { startOf } from '@/memory/window'
 import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
 
@@ -54,7 +55,7 @@ export const askedOf = (q: string, about?: string) => (about ? `About “${about
 /** “@Mara Voss” picks a name from a list while typing. What is meant is only the name. */
 export const unmarked = (q: string) => q.replace(/(^|[\s(“"'‘])@(?=[\p{L}\d])/gu, '$1')
 
-/** Questions with their answers that are sent along whole. What was said before those can be looked up. */
+/** Questions with their answers that are sent along whole, at least. What was said before those can be looked up. */
 export const RECENT = 10
 
 /** Without what the author took out. */
@@ -63,16 +64,17 @@ export const present = (chat: Message[]) => chat.filter(m => !m.gone)
 /** The questions whose exchanges are sent along whole, and those before them in a line each. */
 export function apart(chat: Message[]) {
   const questions = present(chat).filter(m => m.from === 'you')
-  const older = questions.slice(0, -RECENT || undefined)
+  const start = startOf(questions.length, RECENT)
+  const older = questions.slice(0, start)
   return {
-    recent: questions.slice(-RECENT).map(m => m.id),
+    recent: questions.slice(start).map(m => m.id),
     older: older.slice(-60).map(m => clip(askedOf(m.text.join(' '), m.about && clip(m.about, 60)), 160)),
   }
 }
 
 /** What was asked and answered so far, for a follow-up question to build on. */
-export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] =>
-  present(chat)
+export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] => {
+  const turns = present(chat)
     .flatMap((question, i, all) => {
       const reply = all[i + 1]
       if (question.from !== 'you' || reply?.from !== 'ai') return []
@@ -84,7 +86,8 @@ export const historyOf = (chat: Message[], edits: Edits = {}): Turn[] =>
         { role: 'assistant' as const, content: said || UNANSWERED },
       ]
     })
-    .slice(-RECENT * 2)
+  return turns.slice(startOf(turns.length / 2, RECENT) * 2)
+}
 
 /** One chip a chapter, however many of its scenes the answer drew on. */
 export const chapters = (project: Project, scenes: string[]) => {

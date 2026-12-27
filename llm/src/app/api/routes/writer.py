@@ -107,10 +107,14 @@ def _who(deployment: ProviderDeployment) -> Dict[str, str]:
     return {"provider": deployment.provider, "key": deployment.key_id, "model": deployment.default_model}
 
 
+def _size(prompt: Prompt, count) -> int:
+    return sum(count(s) for s in prompt.system) + sum(count(m["content"]) for m in prompt.messages)
+
+
 def usage_of(request: WriterRequest, event: Finished, prompt: Prompt, count) -> Dict[str, Any]:
     """What the answer took. Also teaches the counter, which would drift from the provider's own count otherwise."""
     model, used = event.deployment, event.usage
-    estimated = sum(count(s) for s in prompt.system) + sum(count(m["content"]) for m in prompt.messages)
+    estimated = _size(prompt, count)
     if used.get("prompt_tokens"):
         counter.learn(model.provider, model.default_model, estimated, used["prompt_tokens"])
     story = prompt.fitted.tokens if prompt.fitted else 0
@@ -121,6 +125,7 @@ def usage_of(request: WriterRequest, event: Finished, prompt: Prompt, count) -> 
         "input": used.get("prompt_tokens") or estimated,
         "output": used.get("completion_tokens", 0),
         "cached": used.get("cached_tokens", 0),
+        "written": used.get("cache_write_tokens", 0),
         "context": story,
         "saved": max(0, whole - story) if prompt.fitted else 0,
         "cost": cost_of(model.default_model, used) if used else None,
@@ -164,7 +169,8 @@ async def events(request: WriterRequest, writer: Optional[str]) -> AsyncIterator
                 if isinstance(event, TextDelta):
                     yield {"type": "text", "text": event.text}
                 elif isinstance(event, Using):
-                    yield {"type": "using", **_who(event.deployment)}
+                    # An answer that breaks off or is stopped is billed too, and no provider says how much it took.
+                    yield {"type": "using", **_who(event.deployment), "input": _size(asked["prompt"], asked["count"])}
                     fitted = asked["prompt"].fitted
                     if fitted and (fitted.sent or fitted.left):
                         model = event.deployment

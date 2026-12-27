@@ -1,5 +1,5 @@
 import { spotOf } from '@/check/quotes'
-import { namedIn, stampOf } from '@/memory/chunks'
+import { isSame, namedIn, stampOf } from '@/memory/chunks'
 import { termsOf } from '@/memory/search'
 import { chaptersOf, toParagraphs } from '@/utils/text'
 import type { Project, Ruling, Scene } from '@/utils/types'
@@ -108,7 +108,7 @@ export function ledgerOf(project: Project, reads: Reads = NONE): Ledger {
   chaptersOf(project).forEach((chapter, c) => chapter.scenes.forEach(scene => {
     const span = clock.scenes.get(scene.id)!
     const read = reads[scene.id]
-    const fresh = Boolean(read && read.stamp === stampOf(scene.html))
+    const fresh = isSame(read?.stamp, scene)
     places.push({
       scene, chapter: c + 1, span, read: fresh,
       ...(read?.pov && live.has(read.pov) && { pov: read.pov }),

@@ -84,8 +84,9 @@ export function StoryShell({ children }: { children: ReactNode }) {
         <div
           id="page"
           tabIndex={-1}
+          // Clipped, not hidden: a hidden box can still be scrolled, and following a chat to its end pushed the whole page up.
           className={cn(
-            'relative h-full overflow-hidden bg-paper outline-none',
+            'relative h-full overflow-clip bg-paper outline-none',
             !focus && 'lg:rounded-xl lg:shadow-sheet',
           )}
         >

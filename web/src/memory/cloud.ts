@@ -88,11 +88,12 @@ export function memoryCloud(user_id: string) {
       if (error) throw error
       return data
     },
-    async log(story_id: string, run: Run) {
+    async log(story_id: string, run: Omit<Run, 'at' | 'budget' | 'window' | 'left'>) {
       const { error } = await supabase.from('ai_usage').insert({
         user_id, story_id, job: run.job, provider: run.provider, model: run.model,
         input_tokens: run.input, output_tokens: run.output, cached_tokens: run.cached,
         context_tokens: run.context, saved_tokens: run.saved, relevance: run.relevance, cost_usd: run.cost,
+        written_tokens: run.written, outcome: run.outcome, tries: run.tries, first_ms: run.firstMs, total_ms: run.totalMs,
         picked: run.sent.map(({ id, tokens, short }) => ({ id, tokens, short })),
       })
       if (error) throw error

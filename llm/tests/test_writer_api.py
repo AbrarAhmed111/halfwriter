@@ -7,6 +7,8 @@ import dataclasses
 import json
 import logging
 
+from unittest.mock import ANY
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
@@ -93,11 +95,11 @@ async def test_the_next_key_takes_over_and_the_browser_is_told(provider):
     assert await ask(ai("gemini", "a", "b")) == [
         {"type": "failed", "provider": "gemini", "key": "id-a", "model": "main", "reason": "out_of_balance",
          "state": "empty", "rest": 3600},
-        {"type": "using", "provider": "gemini", "key": "id-b", "model": "main"},
+        {"type": "using", "provider": "gemini", "key": "id-b", "model": "main", "input": ANY},
         {"type": "text", "text": "A map"},
         {"type": "text", "text": "maker."},
         {"type": "done", "cut": False, "usage": {
-            "input": 7, "output": 3, "cached": 0, "context": 0, "saved": 0, "cost": None}},
+            "input": 7, "output": 3, "cached": 0, "written": 0, "context": 0, "saved": 0, "cost": None}},
     ]
 
 
@@ -499,6 +501,46 @@ async def test_claude_is_told_what_to_keep_ready(provider):
     assert "No adverbs." in body["system"][0]["text"] and body["system"][0]["cache_control"]["type"] == "ephemeral"
     assert "cache_control" not in body["system"][-1]
     assert body["output_config"] == {"effort": "low"}
+
+
+def marked(blocks):
+    return [b["text"] for b in blocks if "cache_control" in b]
+
+
+async def test_claude_keeps_a_conversation_ready_for_the_next_question(provider):
+    provider.answers = {"a": ["Well."]}
+    claude = {**ai("anthropic", "a"), "model": "claude-opus-5-6"}
+    pieces = [{"id": "rules", "name": "Rules", "text": "No adverbs.", "tier": "story", "must": True},
+              {"id": "now", "name": "The scene that is open", "text": "Mara ran.", "tier": "scene"},
+              {"id": "c1", "name": "Chapter 1", "text": "It rained.", "tier": "found"}]
+    first = [{"role": "user", "content": "Who is Mara?"}, {"role": "assistant", "content": "A sailor."}]
+    then = [*first, {"role": "user", "content": "And Tom?"}, {"role": "assistant", "content": "Her brother."}]
+    await ask(claude, task="chat", text="And Tom?", history=first, pieces=pieces)
+    await ask(claude, task="chat", text="Why?", history=then, pieces=[*pieces[:2], {**pieces[2], "text": "It snowed."}])
+    one, two = (call["body"] for call in provider.calls)
+    # The rules, and the instructions with the open scene. Neither changed, so both are found again.
+    assert len(marked(one["system"])) == 2 and "Mara ran." in marked(one["system"])[1]
+    assert one["system"] == two["system"]
+    # What was said before ends in a mark too, and what was looked up comes after it.
+    assert marked(one["messages"][1]["content"]) == ["A sailor."] and "It rained." in one["messages"][2]["content"]
+    assert two["messages"][1] == {"role": "assistant", "content": "A sailor."}
+    assert marked(two["messages"][3]["content"]) == ["Her brother."]
+    assert sum(json.dumps(two).count(m) for m in ('"cache_control"',)) <= 4
+
+
+async def test_claude_keeps_a_character_and_the_rules_of_a_long_job_ready(provider):
+    provider.answers = {"a": ["Aye."]}
+    claude = {**ai("anthropic", "a"), "model": "claude-opus-5-6"}
+    known = [{"id": "known:1", "name": "What you know", "text": "You are from Araivel.", "tier": "found"}]
+    await ask(claude, task="meet", context="<you>\nYour name: Mara\n</you>", text="Who are you?", pieces=known)
+    await ask(claude, task="scene", context="One scene.")
+    await ask(claude, task="edit", mode="line", text="She ran.", pieces=[
+        {"id": "who", "name": "Mara", "text": "A sailor.", "tier": "scene"}])
+    meet, scene, edit = (call["body"]["system"] for call in provider.calls)
+    assert "Your name: Mara" in marked(meet)[0] and "Araivel" not in json.dumps(meet)
+    assert len(marked(scene)) == len(scene) == 1
+    # Each part of a chapter has its own surroundings. The instructions before them are the same.
+    assert len(marked(edit)) == 2 and "A sailor." in edit[-1]["text"] and "cache_control" not in edit[-1]
 
 
 async def embed(ai, texts=("One", "Two"), token=None, **more):

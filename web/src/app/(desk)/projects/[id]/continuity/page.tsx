@@ -10,7 +10,7 @@ import {
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { checkStory, proseStamp, stopCheck } from '@/check/run'
+import { checkStory, isSameProse, stopCheck } from '@/check/run'
 import { CheckTabs, viewOf } from '@/components/review/tabs'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -74,8 +74,7 @@ function Contradictions() {
   const check = useStore(s => s.desk.checks[project.id])
   const connected = useStore(s => anyConnected(s.ais))
   const { checked } = project
-  const stamp = useMemo(() => proseStamp(project), [project])
-  const changed = checked && checked.stamp !== stamp
+  const changed = useMemo(() => Boolean(checked && !isSameProse(checked.stamp, project)), [checked, project])
   const written = projectWords(project) > 0
 
   const open = project.issues.filter(i => i.status === 'open')

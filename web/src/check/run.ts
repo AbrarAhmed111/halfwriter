@@ -1,5 +1,5 @@
 import { notify, notifyDone } from '@/components/ui/toast'
-import { stampOf } from '@/memory/chunks'
+import { stampOf, wordsStamp } from '@/memory/chunks'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { usableOf, type Made } from '@/utils/ais'
@@ -15,9 +15,13 @@ const storyOf = (id: string): Project | undefined => getState().library.projects
 const checks = readings()
 export const stopCheck = checks.stop
 
-/** Changes whenever any of the prose does. */
+/** Changes whenever any of the words do. */
 export const proseStamp = (project: Project) =>
-  stampOf(scenesOf(project).map(s => `${s.id}\n${s.html}`).join('\n'))
+  stampOf(scenesOf(project).map(s => `${s.id}\n${wordsStamp(s)}`).join('\n'))
+
+/** Whether the story still reads as it did. Older stamps were made of the pages with their looks, and still count. */
+export const isSameProse = (stamp: string, project: Project) =>
+  stamp === proseStamp(project) || stamp === stampOf(scenesOf(project).map(s => `${s.id}\n${s.html}`).join('\n'))
 
 /**
  * Has the writer's AI read the whole story for things that can't both be true. Each one is

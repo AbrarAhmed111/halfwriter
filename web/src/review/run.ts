@@ -1,12 +1,12 @@
 import { stands as bothStand, turnsOf } from '@/check/conflicts'
 import { askPart, readings } from '@/check/reading'
 import { notify, notifyDone } from '@/components/ui/toast'
-import { readThrough, stampOf } from '@/memory/chunks'
+import { isSame, readThrough, wordsStamp } from '@/memory/chunks'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
 import { usableOf, type Made } from '@/utils/ais'
 import { scenesOf, toParagraphs } from '@/utils/text'
-import type { Project, Scene } from '@/utils/types'
+import type { Project } from '@/utils/types'
 import { WriterError } from '@/utils/writer'
 import { isMeant, readAnswer, sameFinding } from './answer'
 import { contextOf, linesOf, SIZES } from './gather'
@@ -21,16 +21,9 @@ export const stopReview = reviews.stop
 /** Where the desk keeps how far a reading is. */
 export const progressKey = reviews.key
 
-const stamps = new WeakMap<Scene, string>()
-const stampFor = (scene: Scene) => {
-  const stamp = stamps.get(scene) ?? stampOf(scene.html)
-  stamps.set(scene, stamp)
-  return stamp
-}
-
 /** Scenes that are new or different since they were last read. */
 export const unreadIn = (project: Project) =>
-  scenesOf(project).filter(s => stampFor(s) !== project.review?.read[s.id] && toParagraphs(s.html).length > 0)
+  scenesOf(project).filter(s => !isSame(project.review?.read[s.id], s) && toParagraphs(s.html).length > 0)
 
 /** Whether the words a finding is about are still there. */
 export const stands = (project: Project, { at, against }: Finding) =>
@@ -70,7 +63,7 @@ export async function reviewBook(id: string, { everything = false } = {}) {
     if (!turns.length) return
     reviews.say(id, 0, turns.length)
     const unread = new Set(turns.flatMap(t => [...t.scenes.values()]))
-    const stamped = new Map(unreadIn(storyOf(id)!).map(s => [s.id, stampFor(s)]))
+    const stamped = new Map(unreadIn(storyOf(id)!).map(s => [s.id, wordsStamp(s)]))
     await readThrough(story)
     const lines = await linesOf(story)
     if (signal.aborted) return

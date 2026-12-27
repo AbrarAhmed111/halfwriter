@@ -126,4 +126,4 @@ class WriterRequest(BaseModel):
     asked: bool = Field(False, description="The author wants an `edit` to change the story itself, the way `idea` says")
     pages: bool = Field(False, description="The browser can show changes to the pages that a `chat` asks for")
     avoid: List[str] = Field(default_factory=list, max_length=10, description="Suggestions already turned down")
-    history: List[Turn] = Field(default_factory=list, max_length=40)
+    history: List[Turn] = Field(default_factory=list, max_length=60)

@@ -165,10 +165,11 @@ describe('the chat beside the page', () => {
 
   it('still knows what was said long ago', async () => {
     await talkTo('Should Mara keep a parrot called Biscuit?', 'Only if Biscuit repeats the ledger numbers.')
-    for (let i = 0; i < 11; i++) await talkTo(`Question ${i}`, `Answer ${i}.`)
+    for (let i = 0; i < 14; i++) await talkTo(`Question ${i}`, `Answer ${i}.`)
     await talkTo('What did we say about Biscuit?', 'That.')
     const { read, history } = sent[sent.length - 1] as Talking
     expect(history).toHaveLength(20)
+    expect((sent[sent.length - 2] as Talking).history).toHaveLength(28)
     expect(JSON.stringify(history)).not.toContain('Biscuit')
     expect(read.pieces.find(p => p.id === 'conversation')!.text).toContain('parrot called Biscuit')
     expect(read.pieces.find(p => p.id.startsWith('talk:chat:'))!.text).toContain('repeats the ledger numbers')

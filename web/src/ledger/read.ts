@@ -1,6 +1,6 @@
 import { fold } from '@/check/quotes'
 import { excerptOf, line, objectsIn } from '@/check/conflicts'
-import { namedIn, stampOf } from '@/memory/chunks'
+import { isSame, namedIn, stampOf } from '@/memory/chunks'
 import { chaptersOf, toParagraphs } from '@/utils/text'
 import type { Project, Scene } from '@/utils/types'
 import { ledgerOf } from './ledger'
@@ -14,7 +14,7 @@ const textOf = (scene: Scene) => toParagraphs(scene.html).join('\n').trim()
 
 /** Scenes nobody has read as they are now, in book order. */
 export const unreadScenes = (project: Project, reads: Reads) =>
-  chaptersOf(project).flatMap(c => c.scenes).filter(s => textOf(s) && reads[s.id]?.stamp !== stampOf(s.html))
+  chaptersOf(project).flatMap(c => c.scenes).filter(s => textOf(s) && !isSame(reads[s.id]?.stamp, s))
 
 export interface Ask {
   text: string
