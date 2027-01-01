@@ -483,3 +483,42 @@ describe('before and after it is saved', () => {
     expect(await asks('t2')).toContain('moved to her daughter')
   })
 })
+
+describe('a request to save in the author’s own words', () => {
+  const TALE = `updates the story bible\n\n${LEDGER}`
+
+  it('saves what follows it, though the co-writer forgot its line', async () => {
+    await tell(TALE, 'That happens before the storm.')
+    expect(found()).toMatchObject({ state: 'saved' })
+    expect(mara().past).toContain('burned')
+  })
+
+  it('is never said to be done when it isn’t: a yes saves what was told before', async () => {
+    store.dispatch(memory.talkPut({ project: 'novel', talk: { id: CHAT, title: 'Chat', at: 1, messages: [
+      { id: 'q', from: 'you', text: [TALE], cites: [] },
+      { id: 'a', from: 'ai', text: ['That happens before the storm.'], cites: [] },
+    ] } }))
+    ask(at, 'yes')
+    await until(() => last().found?.state === 'saved')
+    expect(sent.map(s => s.task)).toEqual(['told', 'compare'])
+    expect(mara().past).toContain('burned')
+    ask(at, 'where')
+    expect(last().text[0]).toMatch(/Story Bible.*Mara Voss/)
+  })
+
+  it('doesn’t let the co-writer claim that it saved something', async () => {
+    await tell(LEDGER, 'That is saved.')
+    expect(last().text.join(' ')).not.toMatch(/is saved/)
+    expect(found()).toMatchObject({ state: 'open' })
+    expect(mara().past ?? '').not.toContain('burned')
+    await tell('thanks', 'I have saved it to your notes.')
+    expect(last().text.join(' ')).toMatch(/Nothing was saved/)
+  })
+
+  it('takes a yes for the card that is waiting', async () => {
+    await hears()
+    const { id } = last()
+    ask(at, 'yes')
+    await until(() => found(id).state === 'saved')
+  })
+})

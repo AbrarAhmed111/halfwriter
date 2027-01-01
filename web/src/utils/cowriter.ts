@@ -91,7 +91,8 @@ export function suggestions(project: Project, place: Place, seed: number, asked:
           'How could this scene end stronger?',
         ]
       : ['How could this scene open?', 'What does this scene need to do?'],
-    cast.flatMap(({ name }) => [
+    // “The boy” in the notes is “the boy” in a sentence.
+    cast.map(e => e.name.replace(/^The (?=\p{Ll})/u, 'the ')).flatMap(name => [
       `What does ${name} want right now?`,
       `What is ${name} hiding?`,
       `Does ${name} act in character here?`,

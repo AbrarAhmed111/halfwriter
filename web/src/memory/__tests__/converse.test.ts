@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { ais } from '@/store/aisSlice'
 import { library } from '@/store/librarySlice'
 import { memory } from '@/store/memorySlice'
 import store from '@/store/store'
@@ -365,5 +366,44 @@ describe('going on', () => {
     expect(trimmed(['One.', 'Two is'])).toEqual(['One.'])
     expect(trimmed(['All of it.'])).toEqual(['All of it.'])
     expect(trimmed(['no end in sight'])).toEqual(['no end in sight'])
+  })
+})
+
+describe('a rewrite of the page', () => {
+  const edits = () => store.getState().edits.docs
+  beforeEach(() => void store.dispatch(ais.restored({ gemini: { keys: [{ id: 'k', secret: 'test', rests: {} }] } } as never)))
+  const SIMPLER = 'can you make the english little bit not use complex english words in this entire chaper'
+
+  it('begins at once when it is plainly asked for, with all of the chapter', async () => {
+    says('{"done":true}')
+    const before = story()
+    ask(at, SIMPLER, { scene: 'c5s1' })
+    await until(() => last().pages)
+    await until(() => sent.length)
+    expect(sent.map(j => j.task)).toEqual(['edit'])
+    const doc = edits()[last().pages![0].edit]!
+    expect(doc.wish).toContain(SIMPLER)
+    expect(new Set(doc.paras.map(p => p.scene))).toEqual(new Set(before.parts[0].chapters[4].scenes.map(s => s.id)))
+    expect(last().text[0]).toContain('chapter 5')
+    expect(story().parts).toBe(before.parts)
+  })
+
+  it('is made when the co-writer only promises it', async () => {
+    says('I will rewrite chapter 5 with colder words.')
+    says('{"done":true}')
+    ask(at, 'it all feels too warm to me, colder please', { scene: 'c5s1' })
+    await over()
+    expect(last().pages).toHaveLength(1)
+    await until(() => sent[1]?.task === 'edit')
+  })
+
+  it('waits for a yes when it is only offered, and then follows the first request', async () => {
+    await talkTo('it all feels too warm to me', 'Do you want me to rewrite chapter 5 with colder words?')
+    expect(last().pages).toBeUndefined()
+    says('{"done":true}')
+    ask(at, 'yes', { scene: 'c5s1' })
+    await until(() => last().pages)
+    expect(edits()[last().pages![0].edit]!.wish).toContain('too warm')
+    await until(() => sent[1]?.task === 'edit')
   })
 })

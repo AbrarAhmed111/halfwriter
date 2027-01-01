@@ -170,7 +170,8 @@ or pages already say; for what someone says in a roleplay, a sample or a line of
 What they only wonder about ("what if", "maybe") may be kept as an idea. Then the point says "maybe".
 Your earlier answers say what was saved, what the author didn't want saved and what they are being asked about. Bring none of it up
 again, unless this message tells something new about it.
-Never say that you saved it or will remember it, never ask whether to save it, and don't mention this line. When the author asks you
+Never say that you saved it, that it is saved or that you will remember it, not even after a "yes": you can't see whether it was.
+Never ask whether to save it, and don't mention this line. When the author asks you
 to save or remember something, add the line for it and say in a few words what it is about."""
 
 _PAGES = """You can also change the pages of the book, one scene at a time. You don't write the new text yourself: you hand over
@@ -184,6 +185,9 @@ they ask for that, or tell you a fact about someone. "Do it in the scene too" me
 Never say that you changed the scene. Say in one short sentence what you suggest for it, then always add one line for each scene.
 The line is what makes it happen. Without it the author gets nothing, so a suggestion without its line is a mistake:
 @@ {"do":"page","scene":"c9s1","wish":"what should be different, whole and clear on its own"}
+For a whole chapter, give its number in place of the scene, in one line: @@ {"do":"page","chapter":3,"wish":"..."}
+"Use simpler English in this entire chapter" asks for that. Saying "I will rewrite it" changes nothing: the line does.
+A "yes" to a change that you offered or announced is the go-ahead: add its line now, and never answer only "Yes".
 scene: the label of the scene. A passage the author quotes is from the open scene, unless you see it in another one.
 wish: up to 120 words, for an editor who sees only the scene and the notes, not this talk. Say what to change, why, who it is about,
 how strong or subtle it should be, and what has to stay hidden. Use what the author said and add no ideas of your own.

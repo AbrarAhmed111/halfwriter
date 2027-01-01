@@ -4,6 +4,7 @@ import { clip } from '@/utils/cowriter'
 import { locate } from '@/utils/text'
 import { startOf } from '@/memory/window'
 import { refusesToWrite } from './asks'
+import { claimsSaved } from './follow'
 import { unlabelled } from './context'
 import type { Done, Message, Note, Project } from '@/utils/types'
 import type { Turn } from '@/utils/writer'
@@ -37,9 +38,12 @@ const suggested = ({ kind, status, text, chapter, settled }: Note) => {
 }
 
 /** What became of what the author told, so that it isn't brought up again. */
-const heard = ({ found }: Message) => {
-  if (!found?.points.length || found.state === 'nothing') return []
-  const what = found.points.join('; ')
+const heard = ({ found, done, text }: Message) => {
+  // An AI that reads that it saved something believes it.
+  if (!found && !done?.length && claimsSaved(text.join('\n'))) return ['(That was wrong: nothing was saved by this.)']
+  if (!found || found.state === 'nothing') return []
+  const what = found.points.join('; ') || short([...new Set(found.saved?.map(s => `${s.title}, ${s.label}: ${s.now}`))].join('; '))
+  if (!what) return []
   return [found.state === 'saved' ? `(The author saved this to the notes: ${what})` : found.state === 'ignored' ? `(The author didn’t want this saved, so don’t offer it again: ${what})` : `(The author is being asked whether to save this. It isn’t in the notes yet: ${what})`]
 }
 

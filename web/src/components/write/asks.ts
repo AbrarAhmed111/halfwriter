@@ -56,7 +56,7 @@ export function goesOnAbout(q: string, before: Message[]): string | undefined {
   return goesOnAbout(question, before.slice(0, -2))
 }
 
-const MANNERS = String.raw`(?:(?:please|pls|now|also|and|so|then|ok|okay|yes|yeah|hey|just|well|can you|can u|could you|would you|will you|i want you to|i want u to|i['’]?d like you to|i need you to|you can|let['’]?s|go ahead and)[,\s]+)*`
+export const MANNERS = String.raw`(?:(?:please|pls|now|also|and|so|then|ok|okay|yes|yeah|hey|just|well|can you|can u|could you|would you|will you|i want you to|i want u to|i['’]?d like you to|i need you to|you can|let['’]?s|go ahead and)[,\s]+)*`
 const CHANGES = String.raw`(?:add|create|delete|remove|rename|merge|combine|replace|update|correct|fix|edit|mark|drop|turn|give|get rid of|change(?! of\b)|set(?! in\b)|call(?! me\b| it\b)|make(?! no\b| sense\b| sure\b)|note down|write down)\b`
 const REQUEST = new RegExp(`^${MANNERS}${CHANGES}`, 'i')
 /** “Mara is 34 now, so update her age.” Without such a word it may be the story that is being told. */
@@ -81,24 +81,40 @@ export function asksToChange(q: string, names: string[]) {
 
 const THIS = '(?:all (?:of )?)?(?:this|that|it|these|those|them|the above|everything)(?: (?:information|info|details?|facts?|points?|explanation|part))?(?: (?:i (?:just )?(?:said|told you|explained|wrote)|above))?'
 const BIBLE = '(?:my|the|her|his|their|our) (?:story(?: |-)?(?:bible|notes|memory)|bible|notes?|memory|(?:character )?(?:profile|details|entry|notes))'
+/** The notes themselves, said without “my” too: “update story bible”. */
+const NOTES = `(?:${BIBLE}|story(?: |-)?bible)`
+const UPDATE = `(?:(?:updates?|updating) (?:${THIS} (?:in|on|to) )?(?:in |on |to )?|(?:save|add|put|note|write|record|store) (?:${THIS} )?(?:to|in|into) )${NOTES}`
 const ENDING = '(?:[,\\s]+(?:please|pls|too|as well|now|for (?:me|later)))*$'
 const SAVES = [
   `(?:save|remember|store|record|note(?: down)?|write down)\\s+${THIS}(?: (?:to|in|into|for|under) ${BIBLE})?`,
   `(?:add|put|keep|write)\\s+${THIS} (?:to|in|into|on|under) ${BIBLE}`,
   `(?:update|change|improve|complete|fill in|extend)\\s+(?:[^,;:]{1,60}['’]s?|${BIBLE.replace('|bible|', '|')}|my|the|her|his|their)?(?: ?(?:story bible|bible|character|details?|profile|entry|notes?|record|backstory|page))* (?:with|to include|using|from) ${THIS}`,
+  // “Updates the story bible”, above all that is to go in, or after it.
+  UPDATE,
 ].map(s => new RegExp(`^${MANNERS}${s}${ENDING}`, 'i'))
+
+/** The same with what is to be saved in one sentence: “Mara is 34, so update the notes”, “update the notes: Mara is 34”. */
+const SAVES_WITH = [
+  new RegExp(`^${MANNERS}${UPDATE}(?:\\s*[:–—]\\s*| that )(?=\\S)`, 'i'),
+  new RegExp(`[,;]\\s+(?:and |so |now |then )*(?:please )?${UPDATE}${ENDING}`, 'i'),
+]
 
 /** “Save this to my story bible.” That is a yes to saving what was said, so nobody has to be asked again. */
 const isSaving = (sentence: string) => SAVES.some(r => r.test(sentence))
-export const asksToSave = (q: string) => sentencesOf(q).some(isSaving)
+const savesWith = (sentence: string) => !isSaving(sentence) && SAVES_WITH.some(r => r.test(sentence)) && !/^(?:don['’]?t|do not|never)\b/i.test(sentence)
+export const asksToSave = (q: string) => sentencesOf(q).some(s => isSaving(s) || savesWith(s))
 /** Whether the message with that request also tells something itself. Otherwise it is about what was said before. */
-export const tellsMore = (q: string) => sentencesOf(q).filter(s => !isSaving(s)).join(' ').split(' ').length > 4
+export const tellsMore = (q: string) => {
+  const all = sentencesOf(q)
+  // However short it is, “Mara is 34” is what they want saved.
+  return all.some(savesWith) || all.filter(s => !isSaving(s)).join(' ').split(' ').length > 4
+}
 
 /** Said before what is wanted, most of all after a misunderstanding. */
 const AGAIN = String.raw`(?:(?:no|i (?:meant|mean|said|asked(?: you)?|want(?: you)?|need(?: you)?|told you)|(?:at ?least|atleast)|to|that you|you (?:should|must|have to|need to)|try to|help me(?: to)?|start(?: to)?|just)[,\s]+)*`
 const PART = String.raw`(?:chapters?|scenes?|story|book|lines?|paragraphs?|prose|passage|draft|text)`
 /** About the story, not a part of it. */
-const NOT_PROSE = /\b(?:summar\w*|synops[ie]s|outlines?|lists?|ideas?|bullet\w*|points|descriptions?|details|names?|titles?|feedback|opinion|review|critique|notes?|bible|memory|explanation|analysis|blurb|timeline|questions?|suggestions?|advice|tips|info(?:rmation)?|recap|table|report|email|query|profile|backstory)\b/i
+export const NOT_PROSE = /\b(?:summar\w*|synops[ie]s|outlines?|lists?|ideas?|bullet\w*|points|descriptions?|details|names?|titles?|feedback|opinion|review|critique|notes?|bible|memory|explanation|analysis|blurb|timeline|questions?|suggestions?|advice|tips|info(?:rmation)?|recap|table|report|email|query|profile|backstory)\b/i
 const WRITES = [
   `(?:write|draft|compose|generate|create)\\b(?! (?:down|to my|about how)).{0,80}\\b${PART}\\b`,
   // “Can you write it?”, about what was just told.
@@ -178,6 +194,8 @@ function sceneOf(project: Project, quote: string, open: string) {
 
 export interface Wish {
   scene: string
+  /** All scenes of the chapter, when it is for the whole of it. */
+  scenes?: string[]
   wish: string
   ask: string
 }
@@ -189,12 +207,15 @@ export function wishesOf(project: Project, asks: Ask[], { q, chat, quote, open }
   for (const ask of asks) {
     if (ask.do !== 'page' || wishes.length >= MOST) continue
     const label = typeof ask.scene === 'string' ? ask.scene.replace(/^\s*\[|\]\s*$/g, '').trim() : ''
-    const scene = locate(project, label) ? label : (sceneOf(project, about, open) ?? open)
+    const number = Number(ask.chapter)
+    const whole = !locate(project, label) && Number.isInteger(number) ? chaptersOf(project)[number - 1]?.scenes.map(s => s.id) : undefined
+    const first = whole?.find(id => toPlain(locate(project, id)!.scene.html)) ?? whole?.[0]
+    const scene = first ?? (locate(project, label) ? label : (sceneOf(project, about, open) ?? open))
     const said = typeof ask.wish === 'string' ? flat(ask.wish).slice(0, 1_200) : ''
     const wish = [said, `In the author’s own words: “${flat(q).slice(0, 700)}”`].filter(Boolean).join(' ')
     const twice = wishes.find(w => w.scene === scene)
     if (twice) twice.wish = `${said} ${twice.wish}`
-    else wishes.push({ scene, wish, ask: JSON.stringify({ do: 'page', scene, wish: said }) })
+    else wishes.push({ scene, wish, ...(first && { scenes: whole }), ask: JSON.stringify({ do: 'page', ...(first ? { chapter: number } : { scene }), wish: said }) })
   }
   return wishes
 }

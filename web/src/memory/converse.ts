@@ -1,8 +1,10 @@
 import { tellProblem } from '@/components/settings/problem'
 import { notifyDone } from '@/components/ui/toast'
 import { asksToChange, asksToSave, asksToWrite, asksWhatChanged, draftFor, goesOnAbout, lastChanged, onlyAsks, refusesToWrite, tellsMore, wantsWritten, wishesOf } from '@/components/write/asks'
+import { agreedTo, agrees, asksToRework, asksWhere, claimsSaved, placeOf, promisesPage, rootOf, unclaimed } from '@/components/write/follow'
 import { takeCites } from '@/components/write/context'
 import { apart, askedOf, historyOf, present } from '@/components/write/history'
+import { anyConnected } from '@/store/aisSlice'
 import { CHAT, liveKey, memory } from '@/store/memorySlice'
 import store from '@/store/store'
 import { clip } from '@/utils/cowriter'
@@ -228,12 +230,15 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
       }
     }
     // A plain question wants an answer. Some models change something anyway, most of all right after they did.
-    const changes = at.talk === CHAT && /^\s*@@/m.test(raw) && !told && !onlyAsks(question)
+    const chats = at.talk === CHAT && !told && !onlyAsks(question)
+    // Some models say that they will rewrite the page and forget the line that makes it happen.
+    const promised = chats && !/^\s*@@/m.test(raw) && promisesPage(raw) ? placeOf(storyOf(at.project)!, scene, question, raw) : undefined
+    const changes = chats && (Boolean(promised) || /^\s*@@/m.test(raw))
     const edits = changes ? await import('./edits') : undefined
     const all = edits?.splitEdits(raw).asks ?? []
     const saves = !told && asksToSave(question)
     const find = !told && !onlyAsks(question) && /^\s*@@.*"told"/m.test(raw) ? await import('@/told/find') : undefined
-    const forPages = all.filter(a => a.do === 'page')
+    const forPages = promised && !edits!.isWondering(question) ? [{ do: 'page', ...promised, ...(promised.chapter && { scene: '' }), wish: readable(raw) }] : all.filter(a => a.do === 'page')
     const run = forPages.length ? await import('@/edit/run') : undefined
     end(() => {
       const chat = present(talkOf(at)!.messages)
@@ -242,6 +247,14 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
       const message: Message = {
         ...partly(got.cut ? 'length' : undefined)(),
         ...(news && { found: { ...news, state: 'open' as const, ...(saves && { saving: true }) } }),
+      }
+      // It can't save anything itself, so it mustn't say that it did.
+      if (!news && !saves && !message.done?.length && claimsSaved(message.text.join('\n'))) {
+        const root = mine < 0 ? undefined : agrees(question) ? rootOf(chat.slice(0, mine))?.asked : chat[mine]
+        const tells = root && !root.about && !onlyAsks(root.text.join('\n')) && tellsMore(root.text.join('\n'))
+        const text = unclaimed(message.text)
+        if (tells && !message.found) return { ...message, text: text.length ? text : ['Look over what I’d save from that.'], found: { points: [], of: [root.id], state: 'open' } }
+        if (!message.found) return { ...message, text: [...text, 'Nothing was saved. Tell me what to save, and it goes into your Story Bible.'] }
       }
       if (!edits) return message
       const done = [...(message.done ?? [])]
@@ -262,7 +275,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
         const before = chat.slice(0, Math.max(0, mine))
         for (const wish of wishesOf(storyOf(at.project)!, forPages, { q: question, chat: before, quote: about, open: scene })) {
           try {
-            const edit = run.startEdit(at.project, { mode: 'deep', scenes: [wish.scene], wish: wish.wish, asked: true, second: false })
+            const edit = run.startEdit(at.project, { mode: 'deep', scenes: wish.scenes ?? [wish.scene], wish: wish.wish, asked: true, second: false })
             if (edit) pages.push({ edit, scene: wish.scene, ask: wish.ask })
             else done.push({ ask: wish.ask, text: 'That scene is still empty, so there’s nothing to change', failed: true })
           } catch (error) {
@@ -302,7 +315,7 @@ async function takeUp(at: Where, id: string, saves: boolean) {
     const waiting = chat.slice(Math.max(0, mine - 8), Math.max(0, mine)).reverse().find(m => m.found?.state === 'open')
     if (waiting) await run.save(at, waiting.id)
     else if (!answered.found && mine >= 0 && !answered.done?.some(d => !d.failed)) {
-      const before = tellsMore(chat[mine].text.join('\n')) ? undefined : chat.slice(0, mine).reverse().find(m => m.from === 'you')
+      const before = tellsMore(chat[mine].text.join('\n')) ? undefined : (rootOf(chat.slice(0, mine))?.asked ?? chat.slice(0, mine).reverse().find(m => m.from === 'you'))
       putMessage(at, { ...answered, found: { points: [], of: [...(before ? [before.id] : []), chat[mine].id], state: 'open', saving: true } })
     }
   }
@@ -386,6 +399,68 @@ export async function keepDraft(at: Where, id: string) {
   })
 }
 
+/**
+ * Does what the author's words settle by themselves: a yes to what was offered, a plain request to reword a chapter,
+ * or where something was saved. Gives back whether it did. Everything else is for the co-writer.
+ */
+function settle(at: Where, base: Message, typed: string, before: Message[], open: string): boolean {
+  const last = before[before.length - 1]
+  const say = (text: string, more: Partial<Message> = {}) => {
+    putMessage(at, { ...base, text: [text], ...more })
+    return true
+  }
+  if (asksWhere(typed) && last?.from === 'ai') {
+    const { found } = last
+    if (found?.saved?.length) return say(`It’s in your Story Bible, under ${[...new Set(found.saved.map(s => s.title))].join(', ')}.`)
+    if (found?.state === 'open') return say('It isn’t saved yet. It waits for your answer above.')
+    if (!found && !last.done?.length && claimsSaved(last.text.join('\n'))) return say('Nowhere yet. I said it was saved, and that was wrong. Say “yes” and I’ll save it to your Story Bible.')
+    return false
+  }
+  const agreed = agrees(typed) ? agreedTo(before) : undefined
+  if (agreed?.do === 'card') {
+    void import('@/told/run').then(run => run.save(at, agreed.id)).catch(error => console.error('It could not be saved:', error))
+    return say('I’m on it. What goes into your Story Bible shows above.')
+  }
+  if (agreed?.do === 'save') {
+    say('I’m going through what you told me. What goes into your Story Bible shows below.', { found: { points: [], of: [agreed.asked.id], state: 'open', saving: true } })
+    void takeUp(at, base.id, false).catch(error => console.error('What the author told was not taken up:', error))
+    return true
+  }
+  // A draft that isn't in the book yet is what “this chapter” means then, and only the co-writer can tell.
+  if (at.talk !== CHAT || last?.draft?.state === 'open' || !(agreed || asksToRework(typed))) return false
+  // Without an AI, the usual way says so and helps to connect one.
+  if (!anyConnected(store.getState().ais)) return false
+  const question = askedOf(agreed ? agreed.asked.text.join('\n') : typed)
+  const project = storyOf(at.project)!
+  const place = placeOf(project, open, question, agreed?.answer)
+  if (!place) return false
+  const where = place.chapter ? `chapter ${place.chapter}` : 'the open scene'
+  say(`I’m working on ${where}. Each change shows below, and nothing in your story moves until you use it.`)
+  void rework(at, base.id, place, question, agreed?.answer ?? '', open)
+  return true
+}
+
+/** Has a scene or a whole chapter worked over, without asking the co-writer first whether it should be. */
+async function rework(at: Where, id: string, { chapter, scene }: { chapter?: number; scene: string }, question: string, answer: string, open: string) {
+  const set = (more: Partial<Message>) => {
+    const message = messageOf(at, id)
+    if (message && !message.gone) putMessage(at, { ...message, ...more })
+  }
+  const { owner } = store.getState().memory
+  try {
+    const run = await import('@/edit/run')
+    // Cleared, asked again or signed out while that was loading.
+    if (store.getState().memory.owner !== owner || !storyOf(at.project) || !messageOf(at, id) || messageOf(at, id)?.gone) return
+    onPage.save()
+    const [wish] = wishesOf(storyOf(at.project)!, [{ do: 'page', ...(chapter ? { chapter } : { scene }), wish: answer }], { q: question, chat: [], open })
+    const edit = run.startEdit(at.project, { mode: 'deep', scenes: wish.scenes ?? [wish.scene], wish: wish.wish, asked: true, second: false })
+    set(edit ? { pages: [{ edit, scene: wish.scene, ask: wish.ask }] } : { text: [`${chapter ? `Chapter ${chapter}` : 'That scene'} is still empty, so there’s nothing to change.`] })
+  } catch (error) {
+    console.error('The page could not be changed:', error)
+    set({ text: ['Something went wrong with that change. Try again.'], failed: true, passing: true })
+  }
+}
+
 /** Asks the co-writer something. With `again`, the question takes the place of an earlier one and all that followed. */
 export function ask(at: Where, asked: string, { about, scene, again }: { about?: string; scene?: string; again?: string } = {}) {
   const typed = asked.trim()
@@ -408,6 +483,7 @@ export function ask(at: Where, asked: string, { about, scene, again }: { about?:
     })
   }
   const base: Message = { id: uid('msg'), from: 'ai', text: [''], cites: [] }
+  if (!quote && settle(at, base, typed, before, open)) return
   putMessage(at, base)
   // Names picked with @ are only names to everyone else.
   const question = askedOf(typed)
