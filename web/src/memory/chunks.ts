@@ -1,8 +1,9 @@
 import { sideOf } from '@/store/series'
+import { NATURE } from '@/utils/nature'
 import { dateOf } from '@/utils/events'
 import { nameTest } from '@/utils/names'
 import { chaptersOf, firstName, locate, toParagraphs, writtenChapters } from '@/utils/text'
-import type { Entity, EntityKind, Knower, Layer, Project, Scene, Talk } from '@/utils/types'
+import type { Entity, EntityKind, Knower, Layer, Project, Scene, Talk, StoryEvent } from '@/utils/types'
 
 export type ChunkKind =
   | 'prose' | 'summary' | 'person' | 'place' | 'thing' | 'group' | 'rule' | 'fact' | 'bond'
@@ -253,6 +254,7 @@ export function profile(e: Entity, short = false, past = false, written = Infini
     e.wants && `Wants: ${e.wants}`,
     e.traits.length > 0 && `${person ? 'Traits' : 'Details'}: ${e.traits.join(', ')}`,
     e.speech && `Talks like this: ${e.speech}`,
+    ...NATURE.map(n => e[n.id] && `${n.label}: ${e[n.id]}`),
     e.mood && `Mood now: ${e.mood}`,
     ...(e.knows ?? []).map(k => `Knows: ${k}`),
     ...(e.unaware ?? []).map(k => `Doesn’t know: ${k}`),
@@ -366,14 +368,30 @@ export function remember(project: Project): Memory {
     })
   }
 
+  // What took the place of something else. Only the author knows whether it changed in the story or never was so.
+  for (const [record, list] of Object.entries(project.origins ?? {}))
+    list.forEach((o, i) => {
+      if (!o.was || !o.why || o.why === 'corrected') return
+      const of = entities.find(e => e.id === record)
+      const old = Object.values(o.was).flat().join('. ')
+      add('fact', `was:${record}:${i}`, record, of?.name ?? '',
+        o.why === 'changed' ? `Earlier in the story this was so, and it has changed since: ${old}` : `Said in the story, and a lie or a mistake of someone in it: ${old}`,
+        { ...(of && { who: [of.id] }) })
+    })
+
+  const causeOf = (e: StoryEvent) => {
+    const cause = e.because && project.events.find(o => o.id === e.because)
+    return cause && `Because of: ${cause.title}`
+  }
   for (const e of project.events) {
-    add('event', `event:${e.id}`, e.id, e.title, join([e.detail, [dateOf(e), e.place].filter(Boolean).join(', ')]), {
+    add('event', `event:${e.id}`, e.id, e.title, join([e.detail, [dateOf(e), e.place].filter(Boolean).join(', '), causeOf(e), ...project.events.filter(o => o.because === e.id).map(o => `It leads to: ${o.title}`)]), {
       chapter: e.chapter,
       who: [...e.who, ...namedIn(entities, `${e.title} ${e.detail} ${e.place}`)],
       status: e.chapter <= written ? 'written' : 'canon',
       ...(e.chapter > written && { reveal: e.chapter }),
     })
     e.who.forEach(id => tie(id, e.id, 'event', e.title))
+    if (e.because) tie(e.because, e.id, 'event', `“${e.title}” happens because of it`)
   }
 
   for (const t of project.threads) {

@@ -13,6 +13,7 @@ import { useParams, usePathname } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Keys, mac } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
+import { onShelf } from '@/store/bin'
 import { useApp, useStore } from '@/store/hooks'
 import { clip, findScenes } from '@/utils/cowriter'
 import { chaptersOf, cn, locate, toParagraphs, wordAt } from '@/utils/text'
@@ -84,7 +85,7 @@ export function Palette() {
     <Finder
       key={id}
       project={project}
-      projects={Object.values(projects)}
+      projects={onShelf(projects)}
       go={path => router.push(path)}
       close={() => app(desk.paletteSet(false))}
     />
@@ -186,7 +187,7 @@ function Finder({
         ['Edit', 'edit'],
         ['People', 'bible'],
         ['Plan', 'plan'],
-        ['Talk', 'talk'],
+        ['Brainstorm', 'talk'],
         ['Talk to a character', 'meet'],
         ['Timeline', 'timeline'],
         ['Plot', 'threads'],

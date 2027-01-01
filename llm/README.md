@@ -1,12 +1,11 @@
-# LLM/RAG API
+# HalfWriter server
 
-The Python backend for the Next.js + LLM/RAG monorepo starter. It provides a FastAPI chat API, rule-based intent detection, document retrieval, and a provider gateway with failover.
+The Python backend of HalfWriter. It writes the prompts, fits the story to each model and passes them to the writer's own AIs, with failover between them.
 
 ## Requirements
 
 - Python 3.10 or newer
 - [uv](https://docs.astral.sh/uv/)
-- For `/api/chat` only: an API key for at least one LLM provider
 
 ## Setup
 
@@ -17,7 +16,7 @@ uv sync
 cp .env.example .env
 ```
 
-On PowerShell, use `Copy-Item .env.example .env`. The keys in `.env` serve `/api/chat`: Google Gemini, Groq, OpenAI, Anthropic, Mistral, Cerebras, Cohere and OpenRouter. Add more keys for one provider by numbering them, as in `GOOGLE_API_KEY1`, `GOOGLE_API_KEY2`. The co-writer never uses them; it works with the keys writers send. Keep unused keys blank and never commit `.env`.
+On PowerShell, use `Copy-Item .env.example .env`. The server needs no AI keys of its own: it works with the keys writers send. Never commit `.env`.
 
 A key that hits a limit rests for as long as the provider says, then rejoins by itself. When the provider doesn't say, daily limits last until midnight Pacific for Gemini and midnight UTC for OpenRouter, and an hour elsewhere. Other limits last a minute. If a provider can't be reached, all its keys rest for a minute.
 
@@ -27,7 +26,7 @@ Start the API:
 uv run python run.py
 ```
 
-By default, the API listens on [http://localhost:8000](http://localhost:8000). Interactive documentation is at `/docs`, ReDoc is at `/redoc`, and the health endpoint is `/health`.
+By default, the API listens on [http://localhost:8000](http://localhost:8000). The health endpoint is `/health`. While `ENVIRONMENT=development`, interactive documentation is at `/docs`.
 
 ## API
 
@@ -129,28 +128,16 @@ To turn it on, create a secret key for this server alone in Supabase, under Sett
 
 A new table with a `user_id` needs `on delete cascade`, and a new storage bucket belongs in `BUCKETS` in `src/app/core/deletion.py`. A test reads the migrations and fails when either is missing. Copies in Supabase's own backups last until those expire.
 
-### Chat
+### Backups
 
-`POST /api/chat`
+Supabase's free plan makes no backups and pauses a project that nobody uses for a week. `backup.py` keeps copies of your own: one locked file a day with every story, its older versions, talks, edits, readings and sealed keys.
 
-```json
-{
-  "messages": [
-    { "role": "user", "content": "What does the guide say about getting started?" }
-  ],
-  "temperature": 0.7
-}
-```
+1. Create a secret key for this alone in Supabase, under Settings, API Keys, and set it as `SUPABASE_SECRET_KEY` in `llm/.env`.
+2. Run `uv run python backup.py new-key`, put the result in `llm/.env` as `BACKUP_KEY`, and keep it in your password manager too.
+3. Run `uv run python backup.py save D:/Backups/halfwriter`. Pick a folder that is synced or on another disk.
+4. Let it run each night, for example with Windows Task Scheduler. Reading the database also keeps the project awake.
 
-Example with curl:
-
-```bash
-curl -X POST http://localhost:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"messages":[{"role":"user","content":"What does the guide say about getting started?"}]}'
-```
-
-The response includes the assistant reply, provider and model, token usage, detected intent, retrieved sources, and provider status events.
+`backup.py check FILE` opens a copy and counts what is in it. `backup.py restore FILE` adds what is missing and never changes what is there. Accounts themselves and profile pictures aren't in it: in a new project, writers sign up first, and `--from` and `--to` put the stories of their old account into the new one. Never run it from a public repository's actions, where anyone can download what a run leaves behind.
 
 ### Limits
 
@@ -160,7 +147,6 @@ A request over a limit gets 429 with `Retry-After` in seconds, and one that is t
 | --- | --- | --- | --- |
 | `/api/writer/stream`, `/api/writer/embed` | 300 | 300 | 4.5 MB |
 | `/api/writer/seal` | 200 | 60 | 16 KB |
-| `/api/chat` | 20 | 20 | 256 KB |
 | `/api/errors` | 20 | 10 | 4 KB |
 | `/api/account/delete` | 10 | 2 | 1 KB |
 
@@ -168,7 +154,7 @@ A request with a valid sign-in token counts for that writer, any other for the a
 
 **Behind a proxy, set `CLIENT_ADDRESS_HEADER`** to the header your host always writes itself. On Vercel that is `x-vercel-forwarded-for`. Without it no header is believed, because anyone can send one: elsewhere the proxy's own address is counted, so everyone shares one limit. On Vercel, where that would lock everyone out together, signed-out requests aren't limited at all until it is set, and the server warns about it when it starts.
 
-**What this does and doesn't cover.** The counts are in the memory of one running copy of the server. Vercel runs as many copies as it needs, each counts for itself, and a new one starts from zero. So the real limit is the one above times the number of copies. It stops a script gone wrong or one eager visitor. It doesn't stop a flood from many addresses, and it isn't a spending cap for `/api/chat`. For that, add a rate limit rule in Vercel's Firewall, which counts before a request reaches any copy. To share the counts between copies, write a class with the one method of `RateStore` over a database such as Redis, and pass it in `main.py`: `app.add_middleware(Limits, store=...)`. If a store fails, requests are let through and the failure is logged.
+**What this does and doesn't cover.** The counts are in the memory of one running copy of the server. Vercel runs as many copies as it needs, each counts for itself, and a new one starts from zero. So the real limit is the one above times the number of copies. It stops a script gone wrong or one eager visitor. It doesn't stop a flood from many addresses. For that, add a rate limit rule in Vercel's Firewall, which counts before a request reaches any copy. To share the counts between copies, write a class with the one method of `RateStore` over a database such as Redis, and pass it in `main.py`: `app.add_middleware(Limits, store=...)`. If a store fails, requests are let through and the failure is logged.
 
 ### Errors and logs
 
@@ -190,16 +176,11 @@ The log never holds story text, prompts, keys, tokens or emails. Errors are logg
 
 ### Other endpoints
 
-- `GET /api/chat/fast-prompts` returns suggested prompts.
-- `GET /health` returns service health, and for each key and model its `status` (`available`, `rate_limited`, `quota_exhausted`, `invalid` or `temporarily_unavailable`), the `reason`, and when it is `available_again`. It never shows a key. This is kept in memory, so a restart clears it.
+- `GET /health` says that the server is up.
 
-`/api/chat` does not stream.
+## Configuration
 
-## Knowledge Base and Configuration
-
-Place Markdown documents in `knowledge/documents/`. The RAG pipeline loads and indexes them during application startup. The folder starts empty, so add your own documents.
-
-Configuration is documented in `.env.example`. Common settings include `KNOWLEDGE_BASE_PATH`, `RAG_TOP_K`, `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`, `ALLOWED_ORIGINS`, and provider-specific API keys and model names. By default, CORS allows the local frontend at `http://localhost:3000`.
+Every setting is explained in `.env.example`. By default, CORS allows the local frontend at `http://localhost:3000`.
 
 ## Tests
 
@@ -214,10 +195,7 @@ src/app/
 ├── api/          # FastAPI routes
 ├── core/         # Settings, logging, limits, sign-in tokens, key encryption, and account deletion
 ├── gateway/      # Providers, key switching, failover, and status
-├── intent/       # Rule-based intent detection
-├── rag/          # Ingestion, chunking, retrieval, and context building
 ├── schemas/      # API request and response models
-└── services/     # Chat orchestration, co-writer prompts, and fitting the story to a model
-knowledge/        # Documents indexed by the RAG pipeline
+└── services/     # Co-writer prompts, and fitting the story to a model
 tests/            # Backend tests
 ```

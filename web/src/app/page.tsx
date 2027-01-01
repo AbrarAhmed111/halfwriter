@@ -57,8 +57,8 @@ export default function Home() {
                 <p className="mt-6 max-w-[44ch] text-lg text-white/90">
                   HalfWriter is a free writing app with a{' '}
                   <span className="whitespace-nowrap">co-writer</span> built in.
-                  It knows your characters, suggests the next line and spots
-                  mistakes. You decide what stays.
+                  It knows your characters, suggests the next line and checks
+                  your story when you ask. You decide what stays.
                 </p>
                 <div className="mt-9 flex flex-wrap gap-2">
                   <LinkButton
@@ -123,12 +123,18 @@ export default function Home() {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-9 sm:px-8">
         <Logo />
-        <nav aria-label="More" className="flex gap-6 font-medium text-ink-2">
+        <nav aria-label="More" className="flex flex-wrap gap-x-6 gap-y-2 font-medium text-ink-2">
           <Link href="/projects" className="hover:text-ink">
             Your stories
           </Link>
           <Link href="/import" className="hover:text-ink">
             Bring in your writing
+          </Link>
+          <Link href="/privacy" className="hover:text-ink">
+            Privacy
+          </Link>
+          <Link href="/terms" className="hover:text-ink">
+            Terms
           </Link>
         </nav>
       </footer>

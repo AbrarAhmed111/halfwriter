@@ -190,10 +190,10 @@ def test_everything_that_can_be_posted_has_a_limit():
 
 async def test_a_browser_can_read_the_refusal(monkeypatch):
     """Without these headers it would only see a lost connection."""
-    monkeypatch.setitem(LIMITS, "/api/chat", Limit(burst=0, per_minute=60, max_bytes=9))
+    monkeypatch.setitem(LIMITS, "/api/errors", Limit(burst=0, per_minute=60, max_bytes=9))
     transport = ASGITransport(app=real_app, client=("5.5.5.5", 5))  # An address no other test uses.
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/chat", headers={"Origin": "http://localhost:3000"}, json={})
+        response = await client.post("/api/errors", headers={"Origin": "http://localhost:3000"}, json={})
     assert response.status_code == 429
     assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
     assert "retry-after" in response.headers["Access-Control-Expose-Headers"].lower()

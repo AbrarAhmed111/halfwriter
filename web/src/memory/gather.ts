@@ -7,7 +7,7 @@ import type { Chapter, Project, Scene, Way } from '@/utils/types'
 import { aimOf, subjectOf } from './ask'
 import { namedIn, profile, remember, type Chunk, type ChunkKind } from './chunks'
 import { isAhead, isHidden, warning } from './guard'
-import { findWords, overlap, ready } from './search'
+import { findTerms, findWords, overlap, ready, tellingOf } from './search'
 
 export type JobId =
   | 'polish' | 'rewrite' | 'expand' | 'shorten' | 'describe' | 'tension' | 'emotion' | 'show' | 'dialogue'
@@ -265,6 +265,29 @@ function rank(project: Project, need: Need, depth: Depth, people: string[], aim:
     places[size]--
     kept.push({ ...r, score })
   }
+  return kept
+}
+
+/** Scenes a second look may add. Each comes from a scene of its own, because clues are scattered. */
+const TRAIL = 8
+
+/** Scenes that share telling words with the best of what was found, or hold the question's own words in yet another chapter. */
+function trail(chunks: Chunk[], need: Need, found: Ranked[], open: (c: Chunk) => boolean): Ranked[] {
+  const prose = chunks.filter(c => c.kind === 'prose' && open(c))
+  const seen = new Set(found.filter(f => f.chunk.kind === 'prose').map(f => f.chunk.source))
+  const kept: Ranked[] = []
+  const take = (list: { chunk: Chunk; score: number }[], most: number, why: string) => {
+    for (const { chunk } of list) {
+      if (!most) return
+      if (seen.has(chunk.source)) continue
+      seen.add(chunk.source)
+      most--
+      kept.push({ chunk, score: 0.55 - kept.length * 0.02, why })
+    }
+  }
+  take(findWords(prose, need.text), TRAIL / 2, reasons.by_words)
+  const best = [...found].sort((a, b) => b.score - a.score).filter(f => f.chunk.kind !== 'talk' && f.chunk.kind !== 'summary').slice(0, 8)
+  take(findTerms(prose, tellingOf(chunks, best)), TRAIL - kept.length, 'It belongs to the same thing')
   return kept
 }
 
@@ -656,6 +679,7 @@ async function collect(project: Project, need: Need, search: Search | undefined,
     // Of its own conversation, only what is too far back to be sent along.
     const said = talks.filter(c => (c.source === need.talk?.id ? !need.talk.recent.some(id => c.id.endsWith(`:${id}`)) : need.job === 'plan'))
     const ranked = rank(project, looked, depth, people, aim, hits, said, chapter, unknown, read)
+    if (talking && !short) ranked.push(...trail(memory.chunks, need, ranked, c => !read.has(c.source) && !unknown(c)))
     // Should a long scene not fit, the passages in it that answer the question still might.
     if (talking && !short)
       findWords(memory.chunks.filter(c => c.kind === 'prose' && read.has(c.source)), need.text, 5).forEach(({ chunk }, i) =>

@@ -11,7 +11,7 @@ import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stands } from '@/check/conflicts'
-import { checkStory, isSameProse, stopCheck } from '@/check/run'
+import { canReadLess, checkStory, isSameProse, stopCheck, touched } from '@/check/run'
 import { CheckTabs, viewOf } from '@/components/review/tabs'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -77,6 +77,8 @@ function Contradictions() {
   const connected = useStore(s => anyConnected(s.ais))
   const { checked } = project
   const changed = useMemo(() => Boolean(checked && !isSameProse(checked.stamp, project)), [checked, project])
+  const less = useMemo(() => changed && canReadLess(project), [changed, project])
+  const scenes = useMemo(() => (less ? touched(project).length : 0), [less, project])
   const written = projectWords(project) > 0
 
   const open = project.issues.filter(i => i.status === 'open')
@@ -144,8 +146,8 @@ function Contradictions() {
           </Button>
         ) : (
           connected && written && (issue || checked) && (
-            <Button onClick={() => checkStory(project.id)}>
-              <RefreshCw className="h-4 w-4" /> Check again
+            <Button onClick={() => checkStory(project.id, { changed: less })}>
+              <RefreshCw className="h-4 w-4" /> {less ? 'Check what changed' : 'Check again'}
             </Button>
           )
         )
@@ -219,13 +221,16 @@ function Contradictions() {
         <Empty
           title={checked ? 'Your story has changed' : 'Look for things that don’t match'}
           action={
-            <Button look="cowriter" onClick={() => checkStory(project.id)}>
-              Check my story
-            </Button>
+            <>
+              <Button look="cowriter" onClick={() => checkStory(project.id, { changed: less })}>
+                {less ? 'Check what changed' : 'Check my story'}
+              </Button>
+              {less && <Button look="quiet" onClick={() => checkStory(project.id)}>Read all of it again</Button>}
+            </>
           }
         >
           {checked
-            ? `Nothing is waiting from the check ${ago(checked.at)}, but the text is different now.`
+            ? `Nothing is waiting from the check ${ago(checked.at)}, but the text is different now.${less ? ` ${scenes === 1 ? 'One scene is' : `${scenes} scenes are`} new or changed. Those are held against the pages and notes they may touch, which costs far less than reading everything.` : ''}`
             : 'Your co-writer reads every chapter and shows you what can’t both be true. All of your story is sent to the AI you connected.'}
         </Empty>
       ) : (

@@ -23,6 +23,7 @@ import type {
   Part,
   Plan,
   Project,
+  Recalled,
   Relationship,
   Rule,
   Ruling,
@@ -222,6 +223,12 @@ const entity = record<Entity>({
   past: text,
   wants: text,
   speech: text,
+  values: text,
+  fears: text,
+  triggers: text,
+  pressure: text,
+  hides: text,
+  humour: text,
   traits: names,
   appears: list(number),
   now: text,
@@ -336,6 +343,7 @@ const event = record<StoryEvent>({
   chapter: or(count, 1),
   who: names,
   place: words,
+  because: text,
   ai: made,
 })
 const snapshot = record<Snapshot>({
@@ -369,6 +377,14 @@ const origin = record<Origin>({
   at: count,
   as: one('canon', 'explanation', 'correction', 'idea', 'hypothesis', 'belief', 'rumour', 'mystery', 'decision'),
   was: map<string | string[] | number>(v => text(v) ?? number(v) ?? maybeList(text)(v)),
+  why: one('changed', 'lied', 'corrected'),
+})
+const recalled = record<Recalled>({
+  id: id('talk'),
+  who: words,
+  at: or(count, 0),
+  scene: words,
+  lines: list(record<Recalled['lines'][number]>({ from: or(one('you', 'them'), 'you'), text: words })),
 })
 const follows = record<Follows>({
   book: words,
@@ -385,6 +401,7 @@ const blank = emptyProject('', '', '', 0)
 const project = record<Project>({
   id: words,
   title: or(text, 'Untitled story'),
+  binned: count,
   genre: words,
   author: text,
   art: v => (typeof v === 'string' && ART.test(v) ? v : undefined),
@@ -399,7 +416,7 @@ const project = record<Project>({
   entities: records(entity, 'entry'),
   facts: records(fact, 'fact'),
   issues: records(issue, 'issue'),
-  checked: record<Checked>({ at: or(count, 0), stamp: words, lost: count, ai: made }),
+  checked: record<Checked>({ at: or(count, 0), stamp: words, read: map(text), known: maybeList(record<NonNullable<Checked['known']>[number]>({ text: words, scene: words, quote: words })), lost: count, ai: made }),
   threads: records(thread, 'thread'),
   events: records(event, 'event'),
   snapshots: records(snapshot, 'snap'),
@@ -435,6 +452,7 @@ const project = record<Project>({
     return link?.book ? link : undefined
   },
   origins: map(list(origin)),
+  recalled: maybeList(recalled),
   leave: maybeList(record<{ scene: string; text: string }>({ scene: words, text: words })),
   noticed: map(text),
   updates: maybeRecords(noteUpdate, 'update'),
@@ -500,6 +518,8 @@ export function asNew(copy: Project, stories: Record<string, Project>): Project 
   // `in` also sees the names every object has, which can't be used either.
   const id = freeId(wanted, taken => taken in stories)
   const story = { ...copy, id }
+  // Someone who brings a story in doesn't want it in the bin.
+  delete story.binned
   // A story can't come after itself.
   if (story.follows?.book === id) delete story.follows
   return story

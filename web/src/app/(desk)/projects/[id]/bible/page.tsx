@@ -1,6 +1,7 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { MessageCircle, Plus } from 'lucide-react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
@@ -15,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
 import { useApp, useProject } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
-import { uid } from '@/utils/text'
+import { firstName, uid, writtenChapters } from '@/utils/text'
 import type { Entity, EntityKind } from '@/utils/types'
 
 const world: { kind: EntityKind; many: string; one: string }[] = [
@@ -133,7 +134,7 @@ export default function PeopleAndWorldPage() {
         </p>
       )}
       <Connect project={connecting ? project : null} onClose={() => setConnecting(false)} />
-      <List list={people} onOpen={open} />
+      <List list={people} onOpen={open} talk={writtenChapters(project) > 0 ? id => `/projects/${project.id}/meet?who=${id}` : undefined} />
       {!people.length && (
         <Empty title="Nobody here yet">
           Just write. When someone new turns up in your story, they’ll show up
@@ -147,17 +148,20 @@ export default function PeopleAndWorldPage() {
 const List = ({
   list,
   onOpen,
+  talk,
 }: {
   list: Entity[]
+  /** Where to talk to them, for people. */
+  talk?: (id: string) => string
   onOpen: (id: string) => void
 }) => (
   <ul className="-mx-3 grid sm:grid-cols-2">
     {list.map(e => (
-      <li key={e.id}>
+      <li key={e.id} className="group flex items-center rounded-lg transition-colors hover:bg-desk-soft">
         <button
           type="button"
           onClick={() => onOpen(e.id)}
-          className="flex w-full items-center gap-4 rounded-lg p-3 text-left transition-colors hover:bg-desk-soft"
+          className="flex min-w-0 flex-1 items-center gap-4 rounded-lg p-3 text-left"
         >
           <Avatar entity={e} />
           <span className="min-w-0">
@@ -169,6 +173,16 @@ const List = ({
             </span>
           </span>
         </button>
+        {talk && (
+          <Link
+            href={talk(e.id)}
+            aria-label={`Talk to ${firstName(e.name)}`}
+            title={`Talk to ${firstName(e.name)}`}
+            className="mr-3 grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+          >
+            <MessageCircle aria-hidden className="h-[18px] w-[18px]" />
+          </Link>
+        )}
       </li>
     ))}
   </ul>

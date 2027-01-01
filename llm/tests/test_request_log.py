@@ -87,17 +87,11 @@ async def test_nothing_that_was_sent_is_logged(logged, roomy):
         "/api/writer/stream": {"task": STORY, "text": STORY, "ais": [ai], EMAIL: TOKEN},
         "/api/writer/embed": {"texts": [STORY], "ai": ai},
         "/api/writer/seal": {"id": EMAIL, "provider": "gemini", "secret": KEY},
-        "/api/chat": {"messages": [{"role": "user", "content": "Hello!"}, {"role": STORY, "content": STORY}]},
         "/api/errors": report(name=STORY),
     }.items():
         await call(real_app, "POST", path, json=body, headers=headers)
         await call(real_app, "POST", path, content=json.dumps(body)[:-9], headers=headers)
-    assert len(logged("Requests")) == 10
-
-
-async def test_chat_questions_are_not_logged(logged):
-    await call(real_app, "POST", "/api/chat", json={"messages": [{"role": "user", "content": STORY}]})
-    assert logged("ChatService")
+    assert len(logged("Requests")) == 8
 
 
 # What goes wrong

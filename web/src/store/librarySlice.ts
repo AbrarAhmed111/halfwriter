@@ -22,6 +22,8 @@ import type {
   NoteUpdate,
   Plan,
   Project,
+  Recalled,
+  Replaced,
   Ruling,
   Scene,
   Snapshot,
@@ -117,6 +119,13 @@ const librarySlice = createSlice({
     ) {
       const { id, title, genre, target, follows } = action.payload
       state.projects[id] = { ...emptyProject(id, title, genre), target, ...(follows && { follows }) }
+    },
+    /** Puts a story in the bin, or takes it out. It stays there for a while. See store/bin.ts. */
+    projectBinned(state, { payload }: PayloadAction<{ id: string; at?: number }>) {
+      const project = state.projects[payload.id]
+      if (!project) return
+      if (payload.at) project.binned = payload.at
+      else delete project.binned
     },
     projectPut(state, action: PayloadAction<Project>) {
       state.projects[action.payload.id] = action.payload
@@ -348,6 +357,23 @@ const librarySlice = createSlice({
       const project = state.projects[payload.project]
       if (project) project.checked = payload.checked
     },
+    /** What led to an event, or nothing. Nothing can lead to itself, however long the way round. */
+    eventBecause(state, { payload }: In<{ id: string; because?: string }>) {
+      const events = state.projects[payload.project]?.events ?? []
+      const event = events.find(e => e.id === payload.id)
+      if (!event) return
+      for (let at = payload.because, n = 0; at && n <= events.length; n++) {
+        if (at === payload.id) return
+        at = events.find(e => e.id === at)?.because
+      }
+      if (payload.because) event.because = payload.because
+      else delete event.because
+    },
+    /** Why something took the place of what was noted before. */
+    replacedWhy(state, { payload }: In<{ record: string; index: number; why?: Replaced }>) {
+      const origin = state.projects[payload.project]?.origins?.[payload.record]?.[payload.index]
+      if (origin?.was) origin.why = payload.why
+    },
     /** What an AI found after reading some scenes, and that they were read. */
     updatesFound(state, { payload }: In<{ updates: NoteUpdate[]; stamps?: Record<string, string> }>) {
       const project = state.projects[payload.project]
@@ -456,6 +482,19 @@ const librarySlice = createSlice({
       const index = decisions.findIndex(d => d.id === payload.decision.id)
       if (index >= 0) decisions[index] = payload.decision
       else decisions.unshift(payload.decision)
+    },
+    /** A talk that someone from the story will remember. The oldest are forgotten first. */
+    recalled(state, { payload }: In<{ talk: Recalled }>) {
+      const project = state.projects[payload.project]
+      const all = [...(project.recalled ?? []).filter(t => t.id !== payload.talk.id), payload.talk]
+      const theirs = all.filter(t => t.who === payload.talk.who).slice(-6)
+      project.recalled = all.filter(t => t.who !== payload.talk.who || theirs.includes(t))
+    },
+    recallDropped(state, { payload }: In<{ ids: string[] }>) {
+      const project = state.projects[payload.project]
+      const left = project.recalled?.filter(t => !payload.ids.includes(t.id))
+      if (left?.length) project.recalled = left
+      else delete project.recalled
     },
     decisionRemoved(state, { payload }: In<{ id: string }>) {
       const project = state.projects[payload.project]

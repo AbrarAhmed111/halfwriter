@@ -106,6 +106,8 @@ const WRITES = [
   `(?:continue|finish|complete|carry on with|go on with|extend)\\s+(?:(?:writing|with)\\s+)?(?:the |this |my |our |rest of |that )*(?:next |current |whole |open )*(?:${PART})(?:\\s+(?:\\d+|three|two|one|four|five|six|seven|eight|nine|ten))?\\b`,
   `(?:give|provide|show|send|make|tell|get)\\s+(?:me\\s+|us\\s+)?(?:with\\s+)?(?:the |a |my )*(?:rest|next|remaining|full|whole|entire|complete|continuation|prose)\\b.{0,30}\\b(?:chapters?|scenes?|lines?|paragraphs?|prose)\\b`,
 ].map(s => new RegExp(`^${MANNERS}${AGAIN}${MANNERS}${s}`, 'i'))
+/** The same in the languages asked for most. What can't be told for sure goes to the co-writer, who may still write. */
+const WRITES_ELSEWHERE = /^\W*(?:(?:por favor|s['’]il (?:te|vous) pla[iî]t|bitte|per favore|puedes|peux-tu|pouvez-vous|kannst du|puoi|você pode|pode)[,\s]+)*(?:escr[ií]b(?:e|ir|eme|a)|redacta|écri(?:s|re|vez)|rédige|schreibe?n?|escrev(?:a|er)|scriv(?:i|ere)|continúa|continue[rz]?|continua)(?!\p{L})(?=.{0,60}(?<!\p{L})(?:cap[ií]tulo|escena|chapitre|scène|kapitel|szene|cena|capitolo|scena)(?!\p{L}))(?!.*(?<!\p{L})(?:resum\p{L}*|résum\p{L}*|zusammenfassung|riassunto|lista|liste|ideas?|idées?|ideen|títulos?|titres?|titel)(?!\p{L}))/iu
 /** After a draft, these few words want the next part of it. */
 const GOES_ON = new RegExp(`^${MANNERS}(?:continue|go on|keep (?:going|writing)|carry on|(?:write |some )?more|next|the rest|and then|what(?:['’]s| is| happens| comes) next)(?:[,\\s]+(?:please|pls|now|it|writing))*[\\s.?!]*$`, 'i')
 
@@ -118,7 +120,7 @@ export function asksToWrite(q: string, before: Message[] = []) {
   if (last?.from === 'ai' && last.draft && GOES_ON.test(flat(q))) return true
   if (onlyAsks(q) || asksToSave(q)) return false
   // What is to happen in it often follows, and may be about anything.
-  return sentencesOf(q.split(':')[0]).some(s => !NOT_PROSE.test(s) && WRITES.some(r => r.test(s)))
+  return sentencesOf(q.split(':')[0]).some(s => WRITES_ELSEWHERE.test(s) || (!NOT_PROSE.test(s) && WRITES.some(r => r.test(s))))
 }
 
 /** An answer that turns the author down, though anything they ask for can be written. */

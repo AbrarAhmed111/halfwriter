@@ -26,11 +26,13 @@ export interface Subject {
 }
 
 const NUMBERS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
+/** “Chapter” in the languages asked about most. */
+const CHAPTER = '(?:chapters?|cap[ií]tulos?|chapitres?|kapiteln?|capitol[oi])'
 const numberOf = (text: string) => Number(text) || NUMBERS.indexOf(text.toLowerCase()) + 1
 
 /** The first chapter a text calls by its number, whether the book has that many or not. */
 export function numberIn(text: string) {
-  const found = text.match(new RegExp(`\\bchapters?\\s+(\\d{1,3}|${[...NUMBERS].reverse().join('|')})\\b`, 'i'))
+  const found = text.match(new RegExp(`\\b${CHAPTER}\\s+(\\d{1,3}|${[...NUMBERS].reverse().join('|')})\\b`, 'i'))
   return found ? numberOf(found[1]) : undefined
 }
 
@@ -43,7 +45,9 @@ const SORTS: [RegExp, ChunkKind[]][] = [
   [/\b(where|place|city|town|house|room)\b/i, ['place', 'prose']],
   [/\b(magic|rules?|law|world|works?|allowed)\b/i, ['rule', 'fact', 'group']],
   [/\b(knows?|aware|secret|secrets|find out|finds out|learns?)\b/i, ['secret', 'person', 'fact']],
-  [/\b(happen(?:s|ed)?|summary|summari[sz]e|recap|so far)\b/i, ['summary', 'event']],
+  [/\b(happen(?:s|ed)?|summary|summari[sz]e|sum(?:s|med)? up|recap|so far)\b/i, ['summary', 'event']],
+  [/(?<!\p{L})(?:por qué|pourquoi|warum|wieso|perché|porquê|为什么|なぜ)(?!\p{L})/iu, ['person', 'bond', 'plan', 'secret']],
+  [/(?<!\p{L})(?:resum\p{L}*|résum\p{L}*|zusammenfass\p{L}*|fass\p{L}*|riassum\p{L}*|总结|要約)/iu, ['summary', 'event']],
   [/\b(sound|voice|style|tone|dialogue)\b/i, ['style', 'person']],
 ]
 
@@ -73,10 +77,12 @@ export function aimOf(project: Project, text: string, chapter: number): Aim {
   const last = chaptersOf(project).length
   const chapters = new Set<number>()
   const word = `(\\d{1,3}|${NUMBERS.join('|')})`
-  for (const [, from, to] of text.matchAll(new RegExp(`\\bchapters?\\s+${word}(?:\\s*(?:-|–|to|through|and)\\s*${word})?\\b`, 'gi'))) {
+  for (const [, from, to] of text.matchAll(new RegExp(`\\b${CHAPTER}\\s+${word}(?:\\s*(?:-|–|to|through|and|a|al|y|et|à|bis|und|e)\\s*${word})?\\b`, 'gi'))) {
     const [a, b] = [numberOf(from), to ? numberOf(to) : numberOf(from)]
     for (let n = Math.min(a, b); n <= Math.max(a, b) && chapters.size < 12; n++) if (n <= last) chapters.add(n)
   }
+  // “第27章” and “27장”.
+  for (const [, n] of text.matchAll(/(?:第\s*)?(\d{1,3})\s*[章장]/gu)) if (Number(n) <= last) chapters.add(Number(n))
   if (/\bthis (?:chapter|scene)\b/i.test(text)) chapters.add(chapter)
   if (/\b(?:last|previous) chapter\b/i.test(text) && chapter > 1) chapters.add(chapter - 1)
   if (/\bnext chapter\b/i.test(text) && chapter < last) chapters.add(chapter + 1)
@@ -115,7 +121,7 @@ export function subjectOf(question: string, aim: Pick<Aim, 'chapters' | 'who'>):
 }
 
 /** Words that point back at something said before. */
-const BACK = /\b(?:he|she|it|they|him|her|his|hers|its|them|their|theirs|again|else|more)\b|^\W*(?:and|but|so|or|then|also|what about|how about)\b/i
+const BACK = /\b(?:he|she|it|they|him|her|his|hers|its|them|their|theirs|again|else|more)\b|\bthat\W*$|^\W*(?:and|but|so|or|then|also|what about|how about)\b/i
 
 /** Whether a question says by itself what it is about. “?”, “why?” and “what does he want?” don't. */
 function standsAlone(project: Project, question: string) {

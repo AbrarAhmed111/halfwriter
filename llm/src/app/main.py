@@ -20,7 +20,6 @@ from src.app.core.sealing import get_sealer
 from src.app.api.router import api_router
 from src.app.api.routes.health import router as health_router
 from src.app.gateway import load_anthropic
-from src.app.services import rag_pipeline
 
 settings = get_settings()
 setup_logging(settings.LOG_LEVEL, as_json=settings.ENVIRONMENT != "development")
@@ -31,7 +30,7 @@ logger = logging.getLogger("Server")
 async def lifespan(app: FastAPI):
     """
     Application lifecycle management.
-    Initializes knowledge base indexing upon server startup.
+    Checks the settings upon server startup.
     """
     # A mistyped SEAL_KEYS stops the server here, not on a writer's first request.
     if get_settings().SEAL_KEYS.get_secret_value():
@@ -39,15 +38,20 @@ async def lifespan(app: FastAPI):
     if address_unknown():
         logger.warning("Only signed-in writers are limited. Set CLIENT_ADDRESS_HEADER=x-vercel-forwarded-for.")
     threading.Thread(target=load_anthropic, daemon=True).start()
-    rag_pipeline.initialize()
     yield
 
+
+DEVELOPING = settings.ENVIRONMENT == "development"
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
-    description="Production-ready LLM and RAG starter template with multi-provider failover and intent routing.",
+    description="The co-writer behind HalfWriter: prompts, the writer's own AIs, and failover between them.",
     lifespan=lifespan,
+    # A map of the server is for its developers.
+    docs_url="/docs" if DEVELOPING else None,
+    redoc_url="/redoc" if DEVELOPING else None,
+    openapi_url="/openapi.json" if DEVELOPING else None,
 )
 
 # The last one added runs first. CORS has to, or a browser can't read an answer that never got further.
@@ -88,14 +92,4 @@ app.include_router(api_router)
 
 @app.get("/", summary="Root index")
 async def root():
-    """Returns basic service status and documentation link."""
-    return {
-        "service": settings.APP_NAME,
-        "status": "running",
-        "docs": "/docs",
-        "endpoints": {
-            "chat": "/api/chat",
-            "fast_prompts": "/api/chat/fast-prompts",
-            "health": "/health",
-        },
-    }
+    return {"service": settings.APP_NAME, "status": "running"}

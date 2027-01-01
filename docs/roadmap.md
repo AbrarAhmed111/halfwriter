@@ -4,7 +4,7 @@ Written 27 December 2026, from the code at `cabbdfa`. The assessment describes t
 
 **Built since:** all phases. Old versions are in `story_versions`, and each is sent once. From Phase 0, the version before each AI change, formatting that survives, and clear refusals
 when a text or the author's rules don't fit; one saved, honest chat (Phase 1); Phases 2 to 4. All of Phase 6: suggested updates to the notes, what each person learns by chapter, and talking to a character.
-A talk with a character isn't saved, on purpose. With the author's consent an AI reads each scene once and notes who was there and who learned what, so
+A talk with a character isn't saved unless the author presses "Let them remember it" for that talk. With the author's consent an AI reads each scene once and notes who was there and who learned what, so
 being there and being spoken of are kept apart. Without that reading they can't be. See `docs/story-memory.md`.
 There is no separate pass over the joins between
 parts: each part of a line or deep edit is given the end of the part before it, as edited. No live AI has been tried
@@ -14,6 +14,12 @@ on any of it yet.
 repetition and pacing. Repetition and pacing are counted without an AI. The opinion reads only the scenes that changed,
 and leaves out anything whose quote isn't in the story. A thread can say where a clue is planted, comes up again and is
 paid off. The opinion has only been tried with made-up answers, never with a live AI.
+
+**Built on 1 January 2027,** after an audit of the whole product: deleted stories wait 30 days, locked backups
+(`llm/README.md`), a search that understands related words and looks a second time, why a fact was replaced, what an event
+came from, fears, values and limits for people, a second look at whether a character gave away what they can't know,
+checking only what changed, what rests on a scene, security headers, and tests in a real browser. None of it has been
+measured with a live AI.
 
 **The aim:** authors write their own stories. The AI helps them think, critiques honestly and edits carefully. It never
 takes over, and never changes the story without the author seeing it.

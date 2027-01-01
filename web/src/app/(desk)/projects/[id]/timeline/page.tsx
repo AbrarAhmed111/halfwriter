@@ -11,10 +11,12 @@ import { Empty, Segmented } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
 import { eventsIn } from '@/ledger/brief'
 import { useReads } from '@/ledger/useReads'
-import { useProject } from '@/store/hooks'
+import { anyConnected } from '@/store/aisSlice'
+import { useApp, useProject, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import { dateOf, inStoryOrder, toldLate } from '@/utils/events'
-import { chaptersOf, cn } from '@/utils/text'
-import type { StoryEvent } from '@/utils/types'
+import { chaptersOf, cn, writtenChapters } from '@/utils/text'
+import type { Project, StoryEvent } from '@/utils/types'
 
 const W = 1080
 const H = 236
@@ -25,6 +27,7 @@ const BOTTOM = 190
 export default function TimelinePage() {
   const project = useProject()!
   const reads = useReads(project.id)
+  const connected = useStore(s => anyConnected(s.ais))
   const pages = useMemo(() => eventsIn(project, reads), [project, reads])
   const notes = useMemo(() => inStoryOrder(project.events), [project.events])
   const [picked, setPicked] = useState<'notes' | 'pages' | null>(null)
@@ -54,18 +57,30 @@ export default function TimelinePage() {
   if (!notes.length && !pages.length)
     return (
       <StoryPage project={project} tab="timeline">
-        <Empty
-          title="Nothing has happened yet"
-          action={
-            <LinkButton look="primary" href={`/projects/${project.id}/write`}>
-              Start writing
-            </LinkButton>
-          }
-        >
-          As you write, the big moments of your story line up here in the order
-          they happen.
-        </Empty>
-        <AskReading project={project} />
+        {writtenChapters(project) > 0 ? (
+          <>
+            <Empty
+              title="Your pages haven’t been read for this yet"
+              action={!connected && <LinkButton look="primary" href="/settings">Connect an AI</LinkButton>}
+            >
+              {connected
+                ? 'Your AI can read each scene once and line up what happens, in the order it happens. Or tell it the big moments in Brainstorm.'
+                : 'Connect an AI, and it can read each scene once and line up what happens, in the order it happens.'}
+            </Empty>
+            <AskReading project={project} again />
+          </>
+        ) : (
+          <Empty
+            title="Nothing has happened yet"
+            action={
+              <LinkButton look="primary" href={`/projects/${project.id}/write`}>
+                Start writing
+              </LinkButton>
+            }
+          >
+            Once there are pages, your AI can read them and line up what happens here.
+          </Empty>
+        )}
       </StoryPage>
     )
 
@@ -274,6 +289,7 @@ export default function TimelinePage() {
                       <AiMark made={e.ai} className="ml-2 align-[-0.15em]" />
                     </p>
                     {e.detail && <p className="text-ink-2">{e.detail}</p>}
+                    {view === 'notes' && notes.length > 1 && <Cause project={project} event={e} events={notes} />}
                     {late.has(e.id) && <p className="text-sm text-ink-3">Readers find out later than it happens</p>}
                   </div>
                   <span className="flex -space-x-2">
@@ -309,5 +325,24 @@ export default function TimelinePage() {
         ))}
       </div>
     </StoryPage>
+  )
+}
+
+/** What led to an event. Said by the author, so the co-writer can follow causes and not only dates. */
+function Cause({ project, event, events }: { project: Project; event: StoryEvent; events: StoryEvent[] }) {
+  const app = useApp()
+  return (
+    <label className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-3">
+      Because of
+      <select
+        aria-label={`What led to “${event.title}”`}
+        className="max-w-[16rem] cursor-pointer truncate rounded border border-transparent bg-transparent py-0.5 font-medium text-ink-2 hover:border-line"
+        value={event.because ?? ''}
+        onChange={e => app(library.eventBecause({ project: project.id, id: event.id, because: e.target.value || undefined }))}
+      >
+        <option value="">nothing noted</option>
+        {events.filter(o => o.id !== event.id).map(o => <option key={o.id} value={o.id}>{o.title}</option>)}
+      </select>
+    </label>
   )
 }

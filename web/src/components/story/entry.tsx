@@ -12,6 +12,7 @@ import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { NATURE } from '@/utils/nature'
 import { cn, firstName, writtenChapters } from '@/utils/text'
 import type { Entity, Learned, Project, Relationship } from '@/utils/types'
 import { ChapterStrip } from './chapter-strip'
@@ -222,6 +223,7 @@ export function Entry({
                       />
                     </div>
                   ))}
+                  <Nature entity={entity} onSave={set} />
                 </div>
               </Block>
             )}
@@ -380,6 +382,21 @@ export function Entry({
   )
 }
 
+/** The rest of what makes someone act like themself. Folded away until there is something in it. */
+function Nature({ entity, onSave }: { entity: Entity; onSave: (change: Partial<Entity>) => void }) {
+  const [open, setOpen] = useState(NATURE.some(n => entity[n.id]))
+  if (!open)
+    return (
+      <Button size="sm" onClick={() => setOpen(true)}>Add fears, values and more</Button>
+    )
+  return NATURE.map(n => (
+    <div key={n.id}>
+      <p className="text-sm font-semibold text-ink-2">{n.label}</p>
+      <Editable label={n.label} placeholder={n.hint} value={entity[n.id] ?? ''} onSave={text => onSave({ [n.id]: text })} className="text-md" />
+    </div>
+  ))
+}
+
 const Block = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="mt-9">
     <h2 className="mb-3 text-lg font-bold tracking-tight">{title}</h2>
@@ -409,6 +426,7 @@ function AddBond({
 }) {
   const [verb, setVerb] = useState('')
   const [to, setTo] = useState('')
+  const [since, setSince] = useState('')
   if (!others.length) return <p className="mt-6 text-ink-2">Add someone else first.</p>
   const other = to || others[0].id
   return (
@@ -417,8 +435,9 @@ function AddBond({
       onSubmit={e => {
         e.preventDefault()
         if (!verb.trim()) return
-        onAdd({ to: other, verb: verb.trim(), since: '' })
+        onAdd({ to: other, verb: verb.trim(), since: Number(since) > 0 ? `Chapter ${Math.round(Number(since))}` : '' })
         setVerb('')
+        setSince('')
       }}
     >
       <span className="font-semibold">{first}</span>
@@ -436,6 +455,10 @@ function AddBond({
           </option>
         ))}
       </select>
+      <label className="tnum flex items-center gap-2 text-sm text-ink-2">
+        since chapter
+        <input type="number" min={1} max={999} className="field w-20 px-3" value={since} onChange={e => setSince(e.target.value)} placeholder="–" />
+      </label>
       <Button type="submit" disabled={!verb.trim()} className="h-11">
         Add
       </Button>

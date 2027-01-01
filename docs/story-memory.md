@@ -60,7 +60,8 @@ Embedding waits until writing has paused for 20 seconds.
 `gather.ts` first takes what the work always needs, such as style, rules, who is present and the text around the passage.
 Then it looks things up in up to four ways and merges the rankings:
 
-- **By words:** BM25 in the browser. With an account, Postgres full-text search too.
+- **By words:** BM25 in the browser, which also tries related words in several languages (`kin.ts`), so "who extinguished
+  the lighthouse" finds "put the lamp out". With an account, Postgres full-text search too.
 - **By meaning:** pgvector, if the author turned it on and has an AI that can do it.
 - **By people:** pieces about the same people, more so when several of them share a scene.
 - **By ties:** relationships and other links, one step away.
@@ -68,6 +69,10 @@ Then it looks things up in up to four ways and merges the rankings:
 The merged list is reranked by chapters named in the question ("chapter eight", "chapters two to four"), by the kind of
 thing asked about, and by closeness in the story. Weak matches and near repeats are dropped. While editing, prose
 from later chapters is never used. Searching by meaning gets 1.5 seconds; after that the answer goes on without it.
+
+For a question about the story there is a second look (`trail` in `gather.ts`): what the first one found names people and
+things, and up to eight more scenes that tell about those are added. `web/src/evals/__tests__/recall.test.ts` measures how much
+of what the questions on a test book need is really handed over, and fails when that gets worse.
 
 There is no index on embeddings, on purpose. Row level security limits every search to one author and one story, which
 is a few thousand rows at most. An exact scan of those is fast and misses nothing.
@@ -87,6 +92,10 @@ account. They can be thrown away and made again, and they never change the story
 - **Where it is used**: talking to characters, “What they know” and feelings on a person's page, the chat (`brief.ts`,
   only for questions, never for lines of the book), the timeline, suggestions for the notes, and Check, “Who knows what”
   (`checks.ts`), which counts and asks no AI.
+
+- **A second look at an answer:** after a talk, the AI is asked whether the answer gave away something the person can't know in
+  other words. It costs one short extra request, and is skipped when nothing unknown is near.
+- **Remembering a talk** happens only when the author asks for it, for that talk, and can be taken back.
 
 ## Secrets and what is still to come
 

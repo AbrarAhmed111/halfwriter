@@ -3,15 +3,18 @@
 import { FileText, MessageCircle } from 'lucide-react'
 import Link from 'next/link'
 import { labelOf, shown } from '@/components/bible/labels'
+import { useApp } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import { CHAT } from '@/store/memorySlice'
 import { cn } from '@/utils/text'
-import type { Origin, Project } from '@/utils/types'
+import type { Origin, Project, Replaced } from '@/utils/types'
 
 const dayOf = (at?: number) => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
 const nameOf = (o: Origin) => (o.talk ? `your conversation${o.at ? ` on ${dayOf(o.at)}` : ''}` : `“${o.doc}”`)
 
 /** What told this: a part of a story bible, or something the author said in a conversation. */
 export function Origins({ project, id, className }: { project: Project; id: string; className?: string }) {
+  const app = useApp()
   const list = project.origins?.[id]
   if (!list?.length) return null
   const [last] = list.slice(-1)
@@ -34,6 +37,20 @@ export function Origins({ project, id, className }: { project: Project; id: stri
             {o.was && Object.entries(o.was).map(([field, was]) => (
               <span key={field} className="block">Before that{field !== 'text' && `, ${labelOf(field, 'entry').toLowerCase()}`}: <del>{shown(field, was)}</del></span>
             ))}
+            {o.was && (
+              <label className="mt-1 flex flex-wrap items-center gap-2">
+                Why it’s different now
+                <select
+                  className="field h-9 w-auto py-0 text-sm" value={o.why ?? ''}
+                  onChange={e => app(library.replacedWhy({ project: project.id, record: id, index: i, why: (e.target.value || undefined) as Replaced | undefined }))}
+                >
+                  <option value="">Not said</option>
+                  <option value="changed">It changed in the story</option>
+                  <option value="lied">Someone lied or was wrong</option>
+                  <option value="corrected">I corrected my notes</option>
+                </select>
+              </label>
+            )}
           </li>
         ))}
       </ul>

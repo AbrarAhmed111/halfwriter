@@ -60,6 +60,13 @@ jobs:
       - name: Type check
         if: ${{ !cancelled() }}
         run: npx --no-install tsc --noEmit
+      # Writing, bringing in, approving and restoring, in a real browser. An AI is played by the test.
+      - name: Browser
+        if: ${{ !cancelled() }}
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npx --no-install playwright test
+        timeout-minutes: 8
 
   llm:
     name: LLM

@@ -40,7 +40,7 @@ export const seriesOf = (book: Project, books: Books) => [...relatedBooks(book, 
 /** Books a story can be connected to: the last of each series, and none that would go round in a circle. */
 export function connectable(books: Books, project?: Project) {
   const open = Object.values(books).filter(
-    b => b.id !== project?.id && !(project && relatedBooks(b, books).some(r => r.book.id === project.id)),
+    b => b.id !== project?.id && (!b.binned || b.id === project?.follows?.book) && !(project && relatedBooks(b, books).some(r => r.book.id === project.id)),
   )
   const inner = new Set(open.flatMap(b => relatedBooks(b, books).map(r => r.book.id)))
   return open

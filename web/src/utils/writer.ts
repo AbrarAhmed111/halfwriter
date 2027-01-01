@@ -7,7 +7,6 @@ import store from '@/store/store'
 import { aiList, failureMessage, isConnected, routeFor, switchNote, type Failure, type Made, type Used } from './ais'
 import { wait, type ActionId } from './cowriter'
 
-// Not taken from axios.ts, which would add all of axios to the writing page.
 const server = process.env.NEXT_PUBLIC_BASE_URL
 
 export type Job =
@@ -15,7 +14,7 @@ export type Job =
   | { task: 'draft'; text: string; idea?: string; /** What it has written so far. */ context: string; read: Gathered; history: Turn[] }
   | { task: 'check'; text: string; read: Gathered }
   | { task: 'lines'; read: Gathered; idea?: string; avoid: string[] }
-  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'told' | 'conflicts' | 'verify' | 'notice' | 'review' | 'scene'; context: string }
+  | { task: 'read' | 'bible' | 'match' | 'veil' | 'sift' | 'compare' | 'told' | 'conflicts' | 'verify' | 'notice' | 'review' | 'scene' | 'leak'; context: string }
   | { task: 'meet'; context: string; text: string; history: Turn[]; read: Gathered }
   | { task: 'summary'; text: string }
   | { task: 'edit'; mode: Mode; text: string; context: string; idea: string; read: Gathered; avoid: string[]; asked?: boolean }

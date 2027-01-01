@@ -1,4 +1,5 @@
 import { knownLines, noteLines, notesFor, unclearIn, type Turn } from '@/check/conflicts'
+import { NATURE } from '@/utils/nature'
 import { lineIn } from '@/living/voice'
 import { gently, remember } from '@/memory/chunks'
 import { chaptersOf, locate, writtenChapters } from '@/utils/text'
@@ -62,6 +63,7 @@ function peopleIn(project: Project, turn: Turn, lines: Map<string, Line[]>, size
       e.traits.length && `Traits: ${e.traits.join(', ')}`,
       e.wants && `Wants: ${e.wants}`,
       e.speech && `Talks like this: ${e.speech}`,
+      ...NATURE.map(n => e[n.id] && `${n.label}: ${e[n.id]}`),
     ].filter(Boolean).join('\n')
     const text = [about, ...picked.map((l, i) => `V${refs.size + i + 1}. Chapter ${l.chapter}: "${l.text}"`)].join('\n')
     if ((left -= text.length) < 0) break

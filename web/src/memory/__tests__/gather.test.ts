@@ -131,9 +131,12 @@ describe('asking and planning', () => {
     const project = longer()
     const id = remember(project).chunks.find(c => c.source === 'c8s1')!.id
     const search: Search = async () => [{ id, by_words: null, by_meaning: 1, by_people: null, by_links: null, closeness: 0.7 }]
-    const text = 'Who looks after the beacon?'
-    expect((await read(project, need('chat', { text }))).ids).not.toContain(id)
-    expect((await read(project, need('chat', { text }), search)).ids).toContain(id)
+    const text = 'Whose duty is the tall tower?'
+    // A second look may come across it, but doesn't know that it is what was asked for.
+    const scoreOf = (found: { pieces: { id: string; score: number }[] }) => found.pieces.find(p => p.id === id)?.score ?? 0
+    const [without, by] = [await read(project, need('chat', { text })), await read(project, need('chat', { text }), search)]
+    expect(scoreOf(by)).toBeGreaterThan(scoreOf(without))
+    expect(by.why[id]).toBe('It is about the same thing')
   })
 
   it('goes on without a search that fails or hangs', async () => {

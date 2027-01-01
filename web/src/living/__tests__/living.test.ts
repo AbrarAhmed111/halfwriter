@@ -11,7 +11,7 @@ import { batchesOf, changesOf, freshScenes, readUpdates, SIZES } from '../notice
 const mockCompose = jest.fn<(job: { task: string; context: string; history?: unknown[] }, o: { onText: (t: string, ai?: object) => void }) => Promise<unknown>>()
 jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: class WriterError extends Error {} }))
 jest.mock('@/components/ui/toast', () => ({ notify: () => {}, notifyDone: () => {}, notifyOops: () => {} }))
-const { acceptUpdate, askThem, leaveMeet, meetKey, noticeStory, refuseUpdate, startFromHere } = jest.requireActual<typeof import('../run')>('../run')
+const { acceptUpdate, askThem, leaveMeet, meetKey, noticeStory, recallMeet, refuseUpdate, startFromHere } = jest.requireActual<typeof import('../run')>('../run')
 
 const edited = (change: Partial<Entity>, story = novel()): Project => ({ ...story, entities: story.entities.map(e => (e.name.startsWith('Mara') ? { ...e, ...change } : e)) })
 const mara = (story: Project) => story.entities.find(e => e.name.startsWith('Mara'))!
@@ -95,6 +95,23 @@ describe('what a character can know', () => {
     expect(entry.body).toContain('Finds out in chapter 2, and doesn’t know it before: The bell tower is empty')
     expect(entry.body).not.toContain('mayor')
     expect(chunks.find(c => c.body === 'The mayor lied')).toMatchObject({ kind: 'plan', reveal: 90, knows: [{ from: 90 }] })
+  })
+})
+
+describe('what a character is never without', () => {
+  it.each([[4_200, 6_000], [22_000, 36_000], [60_000, 36_000]])('a past of %i letters leaves the moment, the mood and the author’s set-up in %i', (past, room) => {
+    const story = edited({ mood: 'furious with everyone', past: 'She sold ropes on the quay and learnt to count money. '.repeat(past / 54) })
+    const { context } = prepare(story, undefined, mara(story), { ...standing(story, 5), told: 'You meet on the ferry at dawn.' }, 'Why?', room)
+    for (const part of ['furious with everyone', 'You meet on the ferry at dawn.', 'It is chapter 5', '</you>']) expect(context).toContain(part)
+    expect(context).toContain('She sold ropes')
+    expect(context.length).toBeLessThan(room)
+  })
+
+  it('tells what they are like, and what only the author knows about them stays with the author', () => {
+    const story = edited({ fears: 'Deep water', hides: 'Jokes when she is hurt' })
+    const { context } = prepare(story, undefined, mara(story), standing(story, 5), '', 60_000)
+    expect(context).toContain('Deep water')
+    expect(context).toContain('Jokes when she is hurt')
   })
 })
 
@@ -195,6 +212,9 @@ describe('keeping the notes in step', () => {
     expect(freshScenes(now())).toEqual([])
   })
 
+  /** The talk itself. After an answer, a second look checks it for what they can't know. */
+  const talked = (n: number) => mockCompose.mock.calls.map(c => c[0]).filter(c => c.task === 'meet')[n]
+
   it('never saves a talk, puts it nowhere in the story, and forgets it when the author leaves', async () => {
     const [story, talks] = [now(), store.getState().memory.talks]
     mockCompose.mockResolvedValue({ text: 'I burned the harbour down.', cut: false })
@@ -204,7 +224,38 @@ describe('keeping the notes in step', () => {
     leaveMeet()
     expect(store.getState().living.meet).toBeUndefined()
     await askThem('novel', standing(story, 2), 'And now?')
-    expect(mockCompose.mock.calls[1][0].history).toEqual([])
+    expect(talked(1).history).toEqual([])
+    leaveMeet()
+  })
+
+  it('remembers a talk only when the author asks for it, and only from that moment on', async () => {
+    mockCompose.mockResolvedValue({ text: 'The tide took my ring.', cut: false })
+    const five = standing(now(), 5)
+    await askThem('novel', five, 'What did you lose?')
+    expect(now().recalled ?? []).toEqual([])
+    const scene = (five.at as { scene: string }).scene
+    const kept = recallMeet('novel', five, scene)!
+    const later = (chapter: number) => prepare(now(), undefined, mara(now()), standing(now(), chapter), '', 60_000).context
+    expect(later(6)).toContain('You: The tide took my ring.')
+    expect(later(2)).not.toContain('tide took my ring')
+    // Nobody else was there, and it is no part of the story.
+    const john = now().entities.find(e => e.name.startsWith('John'))!
+    expect(prepare(now(), undefined, john, { ...standing(now(), 6), who: john.id }, '', 60_000).context).not.toContain('tide took my ring')
+    expect(remember(now()).chunks.some(c => c.body.includes('tide took my ring'))).toBe(false)
+    // Keeping it again after going on takes the place of the first time.
+    recallMeet('novel', five, scene, kept.id)
+    expect(now().recalled).toHaveLength(1)
+    kept.undo()
+    expect(now().recalled ?? []).toEqual([])
+    leaveMeet()
+  })
+
+  it('has an answer looked at once more for what they can’t know, said in other words', async () => {
+    store.dispatch(library.entityPut({ project: 'novel', entity: { ...mara(now()), unaware: ['Her father keeps the lighthouse'] } }))
+    mockCompose.mockImplementation(async job => (job.task === 'leak' ? { text: '{"leak":1}', cut: false } : { text: 'Papa tends the big light on the rocks, doesn’t he?', cut: false }))
+    await askThem('novel', standing(now(), 2), 'Who is your family?')
+    expect(mockCompose.mock.calls.map(c => c[0].task)).toEqual(['meet', 'leak'])
+    expect(store.getState().living.meet!.lines[1].slip).toContain('lighthouse')
     leaveMeet()
   })
 
@@ -216,12 +267,12 @@ describe('keeping the notes in step', () => {
     const [two, three] = [standing(now(), 2), standing(now(), 3)]
     await askThem('novel', two, 'Are you well?')
     await askThem('novel', two, 'Truly?')
-    expect(mockCompose.mock.calls[1][0].history).toEqual([{ role: 'user', content: 'Are you well?' }, { role: 'assistant', content: 'Aye.' }])
-    expect(mockCompose.mock.calls[1][0].context).toContain('It is chapter 2')
+    expect(talked(1).history).toEqual([{ role: 'user', content: 'Are you well?' }, { role: 'assistant', content: 'Aye.' }])
+    expect(talked(1).context).toContain('It is chapter 2')
     expect(store.getState().living.meet).toMatchObject({ key: meetKey('novel', two), lines: { length: 4 } })
     // Another moment is another talk, and nobody remembers the one before.
     await askThem('novel', three, 'Do you remember me?')
-    expect(mockCompose.mock.calls[2][0].history).toEqual([])
+    expect(talked(2).history).toEqual([])
     expect(store.getState().living.meet!.lines).toHaveLength(2)
   })
 })

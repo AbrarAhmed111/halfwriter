@@ -113,6 +113,13 @@ export interface Entity {
   wants?: string
   /** How they talk. */
   speech?: string
+  /** What they are like inside. See utils/nature.ts. */
+  values?: string
+  fears?: string
+  triggers?: string
+  pressure?: string
+  hides?: string
+  humour?: string
   traits: string[]
   /** Chapter numbers this entity appears in. */
   appears: number[]
@@ -140,6 +147,16 @@ export interface Learned {
   belief?: boolean
   /** The chapter from which they know better, or have forgotten it. */
   until?: number
+}
+
+/** A talk someone from the story remembers. */
+export interface Recalled {
+  id: string
+  who: string
+  at: number
+  /** The scene at whose end they stood, so that nobody earlier in the story remembers it. */
+  scene: string
+  lines: { from: 'you' | 'them'; text: string }[]
 }
 
 /** What kind of statement of the author's something rests on. */
@@ -223,6 +240,10 @@ export interface Checked {
   at: number
   /** Stands for the prose as it was read, to tell whether it has changed since. */
   stamp: string
+  /** The scenes that were read and a stamp of their words, so that only what changed has to be read again. */
+  read?: Record<string, string>
+  /** What was noted for later parts, kept for the next check. */
+  known?: { text: string; scene: string; quote: string }[]
   /** Conflicts that couldn't be shown, because their words weren't quoted as written. */
   lost?: number
   ai?: Made
@@ -266,6 +287,8 @@ export interface StoryEvent {
   chapter: number
   who: string[]
   place: string
+  /** The event that led to this one. */
+  because?: string
   /** The AI that noticed it, when one did. */
   ai?: Made
 }
@@ -360,6 +383,8 @@ export interface Project {
   unwanted?: string[]
   id: string
   title: string
+  /** When the author deleted it. It waits in the bin for a while. */
+  binned?: number
   genre: string
   /** Who wrote it, when that is known. */
   author?: string
@@ -399,11 +424,19 @@ export interface Project {
   /** Whether an AI may read each scene once, to keep a record of what happens and who knows it. */
   reading?: 'auto' | 'off'
   rulings?: Ruling[]
+  /** Talks with characters that the author asked them to remember. They are no part of the story, and nothing else reads them. */
+  recalled?: Recalled[]
   /** Whether an AI may keep the chapter summaries up to date. Missing until the author was asked. */
   summaries?: 'auto' | 'off'
 }
 
 /** The place in a document that something in the story came from. */
+/**
+ * Why something took the place of what was noted before. changed: both were true, one after the other. lied: people in
+ * the story say the old one, and it isn't so. corrected: the old one was never part of the story.
+ */
+export type Replaced = 'changed' | 'lied' | 'corrected'
+
 export interface Origin {
   /** The import, and the change the author approved. */
   import: string
@@ -420,6 +453,7 @@ export interface Origin {
   as?: Telling
   /** What the record said before, where this took its place. It is history, and never sent as true. */
   was?: Record<string, string | string[] | number>
+  why?: Replaced
 }
 
 export interface Answer {

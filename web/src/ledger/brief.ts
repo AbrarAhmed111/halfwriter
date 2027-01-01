@@ -62,6 +62,9 @@ export function eventsIn(project: Project, reads: Reads): (StoryEvent & { scene:
 const MOST = 14
 const KNOWS = /\b(?:know|knows|knew|known|aware|find(?:s)? out|found out|learn(?:s|ed)?|told|tell|secret|suspect|believe)/i
 
+/** Asks what led up to something. A clue never says what it is a clue to, so no search for words finds it. */
+const CLUES = /\b(?:clues?|hints?|foreshadow\w*|signs?|giveaways?|gives? (?:it )?away|plant(?:s|ed)|set up|careful reader|pistas?|indices?|hinweise?)\b/i
+
 /** What the record says about a question of the author's: when it happened, when readers learn it, and who knows it since when. */
 export function recordFor(project: Project, reads: Reads, ask: string): string {
   const ledger = ledgerOf(project, reads)
@@ -81,6 +84,12 @@ export function recordFor(project: Project, reads: Reads, ask: string): string {
     return `- [${item.told[0]}] ${item.text}${truth}. ${item.kind === 'event' ? 'Happens' : 'So since'}: ${at(item.span)}. Readers learn it: chapter ${toldIn(ledger, item)}. Known to: ${item.common ? 'everyone' : knowers.join('; ') || 'nobody the pages name'}.`
   })
   const parts = lines.length ? [lines.join('\n')] : []
+  if (CLUES.test(ask) && named.size) {
+    const before = Number(/\bbefore chapter\s+(\d+)/i.exec(ask)?.[1] ?? Infinity)
+    const small = ledger.items.filter(i => i.about.some(a => named.has(a)) && toldIn(ledger, i) < before)
+      .sort((a, b) => toldIn(ledger, a) - toldIn(ledger, b)).slice(0, 60)
+    if (small.length) parts.push(`Every small thing the pages have shown about them, in the order readers see it. Some may be clues:\n${small.map(i => `- [${i.told[0]}] chapter ${toldIn(ledger, i)}: ${i.text} (“${i.quote}”)`).join('\n')}`)
+  }
   // “What does she know in chapter 4?” is answered for that very moment.
   const no = Number(/\bchapter\s+(\d+)/i.exec(ask)?.[1] ?? 0)
   const who = people.find(p => named.has(p.id))

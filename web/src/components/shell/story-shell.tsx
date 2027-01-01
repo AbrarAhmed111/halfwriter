@@ -9,9 +9,10 @@ import { Sidebar } from '@/components/shell/sidebar'
 import { Carries } from '@/components/story/connect'
 import { KeepReads } from '@/components/story/keep-reads'
 import { KeepSummaries } from '@/components/story/keep-summaries'
-import { LinkButton } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { Empty } from '@/components/ui/bits'
-import { useProject, useStore } from '@/store/hooks'
+import { useApp, useProject, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import { cn, locate } from '@/utils/text'
 
 /** Each page of a story, and what its browser tab is called. */
@@ -19,8 +20,9 @@ const pages: Record<string, string> = {
   write: '',
   bible: 'People and world',
   plan: 'Plan',
-  talk: 'Talk',
-  meet: 'Meet a character',
+  talk: 'Brainstorm',
+  meet: 'Talk to a character',
+  edit: 'Edit',
   memory: 'Memory',
   import: 'Import story bible',
   timeline: 'Timeline',
@@ -34,6 +36,7 @@ const pages: Record<string, string> = {
 /** The frame around every page of one story. */
 export function StoryShell({ children }: { children: ReactNode }) {
   const project = useProject()
+  const app = useApp()
   const { id } = useParams<{ id: string }>()
   useWarm(Object.keys(pages).map(page => `/projects/${id}/${page}`))
   const focus = useStore(s => s.desk.focus)
@@ -61,6 +64,25 @@ export function StoryShell({ children }: { children: ReactNode }) {
             }
           >
             It may have been deleted, or belong to another account.
+          </Empty>
+        </div>
+      </main>
+    )
+
+  if (project.binned)
+    return (
+      <main className="flex min-h-dvh flex-col bg-desk px-6 py-7 sm:px-12">
+        <Logo />
+        <div className="m-auto">
+          <Empty
+            title={`You deleted “${project.title}”`}
+            action={
+              <Button look="primary" onClick={() => app(library.projectBinned({ id: project.id }))}>
+                Take it back
+              </Button>
+            }
+          >
+            It waits in your deleted stories for a while.
           </Empty>
         </div>
       </main>

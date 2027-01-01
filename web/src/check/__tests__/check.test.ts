@@ -3,6 +3,7 @@ import { longer, novel } from '@/memory/__fixtures__/story'
 import { ais } from '@/store/aisSlice'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
+import { scenesOf } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { contextOf, excerptOf, notesFor, readAnswer, sameIssue, SIZES, stands, turnsOf } from '../conflicts'
 
@@ -13,7 +14,7 @@ jest.mock('@/components/ui/toast', () => {
   const say = (text: string) => void mockSaid.push(text)
   return { notify: say, notifyDone: say, notifyOops: say }
 })
-const { checkStory, proseStamp, stopCheck } = jest.requireActual<typeof import('../run')>('../run')
+const { canReadLess, checkStory, proseStamp, stopCheck, touched } = jest.requireActual<typeof import('../run')>('../run')
 
 const conflict = (more: object = {}) =>
   JSON.stringify({
@@ -161,6 +162,40 @@ describe('checking a story', () => {
     await checkStory('novel')
     expect(now().checked).toBeUndefined()
     expect(mockSaid).toEqual([expect.stringContaining(said)])
+  })
+
+  it('reads only what changed, and holds it against the rest', async () => {
+    const big = longer()
+    store.dispatch(library.restored({ projects: { novel: big } }))
+    says('{"none":true}')
+    await checkStory('novel')
+    const scenes = scenesOf(now())
+    expect(Object.keys(now().checked!.read!)).toHaveLength(scenes.length)
+    expect(canReadLess(now())).toBe(false)
+    const [{ id }] = scenes.slice(-1)
+    store.dispatch(library.sceneWritten({ project: 'novel', scene: id, html: '<p>Mara folded the letter once more and gave it to John.</p>' }))
+    expect(touched(now())).toEqual([id])
+    expect(canReadLess(now())).toBe(true)
+    mockCompose.mockClear()
+    await checkStory('novel', { changed: true })
+    expect(mockCompose).toHaveBeenCalledTimes(1)
+    const { context } = mockCompose.mock.calls[0][0]
+    const story = context.slice(context.indexOf('<story>'))
+    expect(story).toContain('once more and gave it')
+    expect(story.length).toBeLessThan(300)
+    expect(context).toContain('<known>\nK1. Chapter')
+    expect(touched(now())).toEqual([])
+    expect(now().checked!.stamp).toBe(proseStamp(now()))
+  })
+
+  it('still counts the rest as changed after only one scene was looked at', async () => {
+    says('{"none":true}')
+    await checkStory('novel')
+    const [a, b] = scenesOf(now()).map(s => s.id)
+    for (const scene of [a, b]) store.dispatch(library.sceneWritten({ project: 'novel', scene, html: `<p>New words in ${scene}.</p>` }))
+    await checkStory('novel', { only: [a] })
+    expect(touched(now())).toEqual([b])
+    expect(now().checked!.stamp).not.toBe(proseStamp(now()))
   })
 
   it('closes a conflict once its words are gone', async () => {

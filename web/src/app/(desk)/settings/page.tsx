@@ -13,6 +13,7 @@ import { Dialog } from '@/components/ui/overlay'
 import { embedderFor, embedders } from '@/memory/embedders'
 import { notifyDone } from '@/components/ui/toast'
 import { desk, type Prefs } from '@/store/deskSlice'
+import { onShelf } from '@/store/bin'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { useUser } from '@/lib/useUser'
@@ -58,7 +59,7 @@ export default function SettingsPage() {
 
         <Section
           title="Your co-writer"
-          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer."
+          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer. New to this? Gemini and Groq let you start for free, within limits."
         >
           {user && <SaveKeys className="mb-6 rounded-lg bg-desk-soft p-5" />}
           <AiOrder
@@ -100,7 +101,7 @@ export default function SettingsPage() {
           <div className="mt-6 space-y-5 border-t border-line pt-6">
             <Switch
               label="Read along while I write"
-              hint="Notices new people and mistakes each time you pause."
+              hint="Notices new people each time you pause, and when a mistake you were told about is fixed."
               on={prefs.autoRead}
               onChange={autoRead => set({ autoRead })}
             />
@@ -251,7 +252,7 @@ export default function SettingsPage() {
 
         <Section title="Words a day" lead="A small goal you can keep beats a big one you can’t.">
           <div className="space-y-3">
-            {Object.values(projects).map(p => (
+            {onShelf(projects).map(p => (
               <label key={p.id} className="flex items-center justify-between gap-4">
                 <span className="min-w-0 truncate font-medium">{p.title}</span>
                 <input
@@ -282,6 +283,23 @@ export default function SettingsPage() {
               : 'Everything you write is kept in this browser. Sign in to save it to an account.'
           }
         >
+          {onShelf(projects).length > 0 && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="font-medium">Keep a copy of your own</p>
+                <p className="text-sm text-ink-3">One file for each story, with its notes. You can bring it back here at any time.</p>
+              </div>
+              <Button
+                onClick={() =>
+                  void import('@/utils/export').then(({ download, toBackup }) =>
+                    onShelf(projects).forEach(p => download(`${p.id}-full-copy.json`, toBackup(p), 'application/json')),
+                  )
+                }
+              >
+                Download everything
+              </Button>
+            </div>
+          )}
           {user === null && (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>

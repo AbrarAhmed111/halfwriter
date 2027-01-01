@@ -1,8 +1,9 @@
 import { createNextState } from '@reduxjs/toolkit'
 import { changesBetween } from '@/bible/adopt'
-import { entityNamed, LISTS, TEXTS } from '@/bible/compare'
+import { entityNamed, LISTS, TEXTS as BASICS } from '@/bible/compare'
 import { library } from '@/store/librarySlice'
 import store from '@/store/store'
+import { NATURE, NATURE_FIELDS } from '@/utils/nature'
 import { uid } from '@/utils/text'
 import type { Difference, Done, Entity, EntityKind, Project } from '@/utils/types'
 import { findEntity } from './notes'
@@ -12,6 +13,7 @@ import { termsOf } from './search'
 type Ask = Record<string, unknown>
 
 const KINDS: Record<string, EntityKind> = { person: 'character', place: 'location', thing: 'item', group: 'faction', rule: 'lore' }
+const TEXTS = [...BASICS, ...NATURE_FIELDS]
 /** More than anyone asks for in one breath. A reply with more has gone wrong. */
 const MOST = 30
 
@@ -114,7 +116,7 @@ function absorb(project: Project, kept: Entity, gone: Entity) {
     !a?.trim() || !b?.trim() || a.includes(b) ? a?.trim() || b?.trim() || '' : b.includes(a) ? b : `${a.trim()} ${b.trim()}`
   kept.role ||= gone.role
   kept.summary = both(kept.summary, gone.summary)
-  for (const field of ['past', 'wants', 'speech'] as const) {
+  for (const field of ['past', 'wants', 'speech', ...NATURE_FIELDS] as const) {
     const text = both(kept[field], gone[field])
     if (text) kept[field] = text
   }
@@ -198,6 +200,7 @@ const missed = (ask: Ask) => {
 
 const WORDS: Record<string, string> = {
   name: 'Name', role: 'Role', summary: 'Summary', past: 'Before the story', wants: 'Wants', speech: 'How they talk',
+  ...Object.fromEntries(NATURE.map(n => [n.id, n.label])),
   aliases: 'Other names', traits: 'Traits', knows: 'Knows', unaware: 'Doesn’t know',
 }
 
@@ -223,6 +226,7 @@ export const isWondering = (question: string) => WONDERING.test(question)
 
 const NAMES: Record<string, string> = {
   role: 'In a few words', summary: 'Description', past: 'Before the story', wants: 'What they want', speech: 'How they talk',
+  ...Object.fromEntries(NATURE.map(n => [n.id, n.label])),
 }
 const clipped = (text: string) => (text.length > 160 ? `${text.slice(0, text.lastIndexOf(' ', 159))}…` : text)
 

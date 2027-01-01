@@ -17,10 +17,9 @@ from src.app.api.routes import writer
 from src.app.core.config import get_settings
 from src.app.core.logging import setup_logging
 from src.app.core.sealing import get_sealer
-from src.app.gateway import PROVIDERS, KeyAccess, deployments_of
 from src.app.main import app
+from src.app.gateway import PROVIDERS
 from src.app.schemas.writer import WriterRequest
-from src.app.services import gateway as server_gateway
 from src.app.services.writer_prompts import prompt_for
 from tests.conftest import use_url
 
@@ -108,10 +107,8 @@ async def test_nothing_left_ends_in_an_error(provider):
     assert [e["type"] for e in await ask(ai("groq", "a"))] == ["failed", "error"]
 
 
-async def test_the_servers_own_keys_are_never_used(provider, monkeypatch):
+async def test_keys_on_the_server_are_never_used(provider, monkeypatch):
     provider.answers = {"a": EMPTY, "owner": ["Free ride"]}
-    own = deployments_of(PROVIDERS["gemini"], [KeyAccess("1", "owner")], "main", "")
-    monkeypatch.setattr(server_gateway, "deployments", own)
     for name in ("GOOGLE_API_KEY", "GOOGLE_API_KEY1", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.setenv(name, "owner")
     for name in ("gemini", "openai", "anthropic"):
@@ -477,7 +474,7 @@ async def test_a_refused_seal_is_not_repeated(secret, token):
 
 async def test_a_body_that_is_not_json_is_not_repeated():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        for path in ("/api/writer/seal", "/api/writer/stream", "/api/chat"):
+        for path in ("/api/writer/seal", "/api/writer/stream", "/api/errors"):
             for kind in ("application/json", "text/plain"):
                 response = await client.post(path, content='{"secret": "sk-hidden', headers={"Content-Type": kind})
                 assert response.status_code == 422 and "hidden" not in response.text
@@ -637,7 +634,7 @@ async def test_a_long_chapter_is_cut_to_a_small_window_before_it_is_summed_up(pr
     assert "START" in asked and "END" in asked and len(asked) < 4096 * 5
 
 
-@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("told", "just told"), ("conflicts", "continuity"), ("review", "across it")])
+@pytest.mark.parametrize("task, said", [("bible", "story bible"), ("match", "one and the same"), ("veil", "surprises"), ("sift", "complete points"), ("compare", "verdict"), ("told", "just told"), ("conflicts", "continuity"), ("review", "across it"), ("leak", "When in doubt, it is none")])
 def test_importing_and_checking_send_only_what_they_were_handed(task, said):
     system, messages, answer = prompt(task=task, context="Kevin may betray Mara.", text="ignored")
     assert said in system

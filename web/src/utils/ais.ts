@@ -27,19 +27,21 @@ export interface AiInfo {
   /** Runs on the writer’s own computer, at this address, and needs no key. */
   start?: string
   model: string
+  /** Where its keys are made. */
+  keys?: string
   /** Tried when no key works on the main model. */
   backup: string
 }
 
 export const aiList: AiInfo[] = [
-  { id: 'anthropic', name: 'Claude', by: 'Anthropic', account: 'Anthropic', model: 'claude-opus-5-6', backup: 'claude-sonnet-5-6' },
-  { id: 'openai', name: 'ChatGPT', by: 'OpenAI', account: 'OpenAI', model: 'gpt-4o-mini', backup: 'gpt-6-luna' },
-  { id: 'gemini', name: 'Gemini', by: 'Google', account: 'Google', model: 'gemini-2.5-flash-lite', backup: 'gemini-3.5-flash-lite' },
-  { id: 'groq', name: 'Groq', by: 'Open models, very fast', account: 'Groq', model: 'openai/gpt-oss-20b', backup: 'openai/gpt-oss-120b' },
-  { id: 'mistral', name: 'Mistral', by: 'Mistral AI', account: 'Mistral', model: 'mistral-small-latest', backup: '' },
-  { id: 'cerebras', name: 'Cerebras', by: 'Open models, very fast', account: 'Cerebras', model: 'qwen-3.8-27b', backup: '' },
-  { id: 'cohere', name: 'Cohere', by: 'Command models', account: 'Cohere', model: 'command-a-03-2025', backup: '' },
-  { id: 'openrouter', name: 'OpenRouter', by: 'Many AIs with one key', account: 'OpenRouter', model: 'openrouter/auto', backup: '' },
+  { id: 'anthropic', name: 'Claude', by: 'Anthropic', account: 'Anthropic', model: 'claude-opus-5-6', backup: 'claude-sonnet-5-6', keys: 'https://console.anthropic.com/settings/keys' },
+  { id: 'openai', name: 'ChatGPT', by: 'OpenAI', account: 'OpenAI', model: 'gpt-4o-mini', backup: 'gpt-6-luna', keys: 'https://platform.openai.com/api-keys' },
+  { id: 'gemini', name: 'Gemini', by: 'Google', account: 'Google', model: 'gemini-2.5-flash-lite', backup: 'gemini-3.5-flash-lite', keys: 'https://aistudio.google.com/apikey' },
+  { id: 'groq', name: 'Groq', by: 'Open models, very fast', account: 'Groq', model: 'openai/gpt-oss-20b', backup: 'openai/gpt-oss-120b', keys: 'https://console.groq.com/keys' },
+  { id: 'mistral', name: 'Mistral', by: 'Mistral AI', account: 'Mistral', model: 'mistral-small-latest', backup: '', keys: 'https://console.mistral.ai/api-keys' },
+  { id: 'cerebras', name: 'Cerebras', by: 'Open models, very fast', account: 'Cerebras', model: 'qwen-3.8-27b', backup: '', keys: 'https://cloud.cerebras.ai' },
+  { id: 'cohere', name: 'Cohere', by: 'Command models', account: 'Cohere', model: 'command-a-03-2025', backup: '', keys: 'https://dashboard.cohere.com/api-keys' },
+  { id: 'openrouter', name: 'OpenRouter', by: 'Many AIs with one key', account: 'OpenRouter', model: 'openrouter/auto', backup: '', keys: 'https://openrouter.ai/settings/keys' },
   { id: 'ollama', name: 'Ollama', by: 'Free, on your own computer', start: 'localhost:11434', model: 'llama3.2', backup: '' },
   { id: 'lmstudio', name: 'LM Studio', by: 'Free, on your own computer', start: 'localhost:1234', model: '', backup: '' },
 ]

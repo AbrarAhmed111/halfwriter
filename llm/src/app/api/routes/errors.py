@@ -15,8 +15,8 @@ logger = logging.getLogger("Browser")
 router = APIRouter(prefix="/errors", tags=["Errors"])
 
 # Every word in the address of a page. Stories are named in theirs, so any other word is left out.
-PAGES = {"auth", "confirm", "signin", "signup", "projects", "settings", "import", "[id]", "bible", "continuity", "export",
-         "history", "memory", "plan", "talk", "threads", "timeline", "voice", "write"}
+PAGES = {"auth", "confirm", "signin", "signup", "projects", "settings", "import", "[id]", "bible", "continuity", "edit",
+         "export", "history", "meet", "memory", "plan", "privacy", "terms", "talk", "threads", "timeline", "voice", "write"}
 
 Place = Annotated[str, StringConstraints(pattern=r"^/_next/static/[\w./()\[\]%-]{1,200}\.js:\d{1,7}:\d{1,7}$")]
 

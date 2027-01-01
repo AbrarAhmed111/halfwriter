@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, Copy, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { Brain, ChevronDown, Copy, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AskReading } from '@/components/story/ask-reading'
@@ -23,9 +23,10 @@ import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { unmarked } from '@/components/write/history'
 import { useReads } from '@/ledger/useReads'
 import { chaptersToMeet, latestMoment, momentName, questionsFor, shortName, wholeMind } from '@/living/known'
-import { askThem, leaveMeet, meetKey, stopMeet } from '@/living/run'
+import { askThem, leaveMeet, meetKey, recallMeet, stopMeet } from '@/living/run'
 import { anyConnected } from '@/store/aisSlice'
 import { useApp, useProject, useStore } from '@/store/hooks'
+import { library } from '@/store/librarySlice'
 import { living, type Said } from '@/store/livingSlice'
 import { chaptersOf, cn, writtenChapters } from '@/utils/text'
 import type { Basis, Entity, Meeting, Project } from '@/utils/types'
@@ -38,7 +39,7 @@ const MODES: Record<Mode, string> = {
   own: 'You decide what they may know, for this talk only.',
 }
 
-/** A talk with someone from the story. It is never saved, and nothing said here becomes part of the story. */
+/** A talk with someone from the story. It is only kept when the author asks for that, and never becomes part of the story. */
 export default function MeetPage() {
   const project = useProject()!
   const params = useSearchParams()
@@ -78,6 +79,8 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
   const [told, setTold] = useState('')
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  /** What they were asked to remember of this talk, and how much of it there was. */
+  const [kept, setKept] = useState<{ id: string; key: string; lines: number }>()
   const chapters = useMemo(() => chaptersToMeet(project), [project])
   const name = shortName(person)
   const own = mode === 'own'
@@ -119,12 +122,24 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
     setMode(to)
     if (to !== 'latest' && !scene) setScene('scene' in latest ? latest.scene : ledger.places.filter(p => p.span.lo <= mind.at && p.scene.words).pop()?.scene.id ?? '')
   }
+  const recalled = project.recalled?.filter(t => t.who === person.id) ?? []
+  const fresh = lines.some(l => l.from === 'them' && l.text && !l.failed) && !(kept?.key === key && kept.lines === lines.length)
+  const remember = () => {
+    const at = mode !== 'latest' && scene ? scene : 'scene' in latest ? latest.scene : mind.lived[mind.lived.length - 1]?.scene.id
+    const done = at && recallMeet(project.id, meeting, at, kept?.key === key ? kept.id : undefined)
+    if (!done) return
+    setKept({ id: done.id, key, lines: lines.length })
+    notifyDone(`${name} will remember this`, () => {
+      done.undo()
+      setKept(undefined)
+    })
+  }
   const turn = (list: string[], id: string) => [...new Set([...list, id])]
 
   return (
     <Page
       title={`Talk to ${name}`}
-      lead="A rehearsal: nothing here changes your story or your notes, and nothing is saved."
+      lead="A rehearsal: nothing here changes your story or your notes."
       className="max-w-3xl"
       dock={
         <div className="relative">
@@ -150,7 +165,13 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
             className="rounded-xl"
           />
           <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm text-ink-3">
-            <p>This talk is gone when you leave it. Copy what you want to keep.</p>
+            <p>{kept?.key === key && !fresh ? `${name} will remember this talk.` : 'This talk is gone when you leave it.'}</p>
+            <div className="flex flex-wrap items-center gap-x-4">
+            {fresh && !own && !busy && (
+              <button type="button" className="flex items-center gap-1.5 font-semibold text-ink-2 hover:text-ink" onClick={remember}>
+                <Brain aria-hidden className="h-4 w-4" /> Let {name} remember it
+              </button>
+            )}
             {lines.length > 0 && (
               <button
                 type="button" disabled={busy} className="flex items-center gap-1.5 font-semibold text-ink-2 hover:text-ink disabled:opacity-50"
@@ -162,6 +183,7 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
                 <Trash2 aria-hidden className="h-4 w-4" /> Start over
               </button>
             )}
+            </div>
           </div>
         </div>
       }
@@ -218,6 +240,21 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
             {unread.length === 1 ? `Chapter ${unread[0]} hasn’t` : `${unread.length} chapters haven’t`} been read closely yet. There, {name} goes by where the page names them, and may remember a little too much or too little.
           </p>
         )}
+        {recalled.length > 0 && (
+          <p className="text-sm text-ink-3">
+            {name} remembers {recalled.length === 1 ? 'one talk' : `${recalled.length} talks`} with you. It is no part of your story.{' '}
+            <button
+              type="button" className="font-semibold text-ink-2 hover:text-ink"
+              onClick={() => {
+                app(library.recallDropped({ project: project.id, ids: recalled.map(t => t.id) }))
+                setKept(undefined)
+                notify(`${name} has forgotten your talks`, () => recalled.forEach(talk => app(library.recalled({ project: project.id, talk }))))
+              }}
+            >
+              Make them forget
+            </button>
+          </p>
+        )}
         {unclear.length > 0 && !own && <Unclear project={project} person={person} items={unclear} />}
         <button type="button" aria-expanded={open} className="flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink" onClick={() => setOpen(!open)}>
           <ChevronDown aria-hidden className={cn('h-4 w-4 transition-transform', !open && '-rotate-90')} /> What {name} knows here
@@ -244,6 +281,8 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
             )
           const newest = i === lines.length - 1
           const writing = busy && newest
+          const before = lines.slice(0, i).reverse().find(o => o.from === 'them' && o.ai)?.ai
+          const other = l.ai && before && (l.ai.provider !== before.provider || l.ai.model !== before.model)
           return (
             <div key={l.id} className="mt-4 space-y-3">
               <p className="flex h-5 items-center gap-2 text-sm font-semibold text-ink-2">{name} <AiMark made={l.ai} /></p>
@@ -262,6 +301,9 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
                   <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-draft" />
                   <span className="min-w-0 break-words">{name} may be saying something they can’t know: “{l.slip}”</span>
                 </p>
+              )}
+              {other && !writing && !l.failed && (
+                <p className="text-sm text-ink-3">Another AI answered this time, so {name} may sound different. Answer again once yours is back.</p>
               )}
               {l.cut && <p className="text-sm text-ink-3">This stopped before it was done.</p>}
               {!writing && l.failed && newest && (

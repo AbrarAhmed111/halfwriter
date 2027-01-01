@@ -25,14 +25,6 @@ def anyio_backend():
     return "asyncio"
 
 
-@pytest.fixture(autouse=True)
-def no_real_keys(monkeypatch):
-    """The developer's own llm/.env may hold live keys. Tests start with none of them loaded."""
-    from src.app.services import gateway
-
-    monkeypatch.setattr(gateway, "deployments", [])
-
-
 ISSUER = "https://x.test/auth/v1"
 
 

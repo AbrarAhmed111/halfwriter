@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator, model_validat
 from src.app.gateway import EMBEDDERS, MAX_KEYS_PER_PROVIDER, PROVIDERS
 
 Task = Literal["chat", "lines", "draft", "rewrite", "read", "plan", "check", "summary", "bible", "match", "veil", "sift", "compare", "told", "conflicts",
-               "edit", "verify", "notice", "meet", "review", "scene"]
+               "edit", "verify", "notice", "meet", "leak", "review", "scene"]
 Mode = Literal["proofread", "copy", "line", "deep", "develop"]
 Action = Literal["polish", "rewrite", "expand", "shorten", "describe", "tension", "emotion", "show", "dialogue"]
 Provider = Literal[tuple(PROVIDERS)]

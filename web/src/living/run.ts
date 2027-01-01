@@ -9,7 +9,7 @@ import store from '@/store/store'
 import { scenesOf, uid } from '@/utils/text'
 import type { Meeting, NoteUpdate, Project } from '@/utils/types'
 import { compose, WriterError, type Turn } from '@/utils/writer'
-import { basisOf, letsSlip, prepare, ROOM } from './known'
+import { basisOf, letsSlip, nearby, prepare, ROOM } from './known'
 import { batchesOf, readUpdates, refusalOf, SIZES } from './notice'
 
 const { dispatch, getState } = store
@@ -111,7 +111,7 @@ export const meetKey = (project: string, { told: _, ...meeting }: Meeting) => `$
 /** Stops the answer on its way in. What came already stays. */
 export const stopMeet = (key: string) => running.get(key)?.abort()
 
-/** Ends a talk. Nobody remembers it, and nothing of it was kept. */
+/** Ends a talk. Nobody remembers it, unless the author asked for that with `recallMeet`. */
 export function leaveMeet() {
   const { meet } = getState().living
   if (!meet) return
@@ -129,6 +129,39 @@ const historyOf = (lines: Said[]): Turn[] => {
     return [{ role: 'user' as const, content: line.text }, { role: 'assistant' as const, content: reply.text.slice(0, 20_000) }]
   })
   return turns.slice(startOf(turns.length / 2, RECENT) * 2)
+}
+
+/** Whether an answer tells what they can't know in words of its own. Only asked when it comes near, and silent when it can't be. */
+async function leaks(story: Project, mind: Parameters<typeof nearby>[1], asked: string, answer: string, signal: AbortSignal) {
+  const dark = nearby(story, mind, asked, answer)
+  if (!dark.length) return
+  const context = [
+    `<unknown>\n${dark.map((d, i) => `${i + 1}. ${d.text.replace(/\s+/g, ' ').slice(0, 400)}`).join('\n')}\n</unknown>`,
+    `<said>\n${asked.slice(-3_000)}\n</said>`,
+    `<answer>\n${answer}\n</answer>`,
+  ].join('\n\n')
+  try {
+    const made = await compose({ task: 'leak', context }, { project: story.id, signal, onText: () => {} })
+    const found = /"leak"\s*:\s*"?(\d+)/.exec(made?.text ?? '')
+    return found ? dark[Number(found[1]) - 1]?.text : undefined
+  } catch {
+    // The answer stands without a second look.
+  }
+}
+
+/** Keeps what was said with someone, for their next talk, in place of what was kept of this one `before`. Returns how to take it back. */
+export function recallMeet(id: string, meeting: Meeting, scene: string, before?: string) {
+  const { meet } = getState().living
+  const lines = meet?.key === meetKey(id, meeting) ? meet.lines : []
+  const said = lines.flatMap((l, i) => {
+    const reply = lines[i + 1]
+    return l.from === 'you' && reply?.from === 'them' && !reply.failed && !reply.slip && reply.text
+      ? [{ from: 'you' as const, text: l.text }, { from: 'them' as const, text: reply.text }] : []
+  })
+  if (!said.length) return
+  const talk = { id: before ?? uid('talk'), who: meeting.who, at: Date.now(), scene, lines: said.slice(-20).map(l => ({ ...l, text: l.text.slice(0, 1_200) })) }
+  dispatch(library.recalled({ project: id, talk }))
+  return { id: talk.id, undo: () => void dispatch(library.recallDropped({ project: id, ids: [talk.id] })) }
 }
 
 /** Asks a character something. They get only what they can know at that moment, worked out before any AI is asked. */
@@ -156,9 +189,13 @@ export async function askThem(id: string, meeting: Meeting, text: string) {
     )
     if (!made) return show(soFar ? { cut: true } : { failed: true, text: 'You stopped this.' })
     const given = [context, read.pieces.find(p => p.id === 'voice')?.text].join('\n')
-    const slip = letsSlip(story, mind, given, [text, ...history.map(t => t.content)].join('\n'), made.text)
+    const asked = [...history.map(t => t.content), text].join('\n')
+    const slip = letsSlip(story, mind, given, asked, made.text)
     const basis = basisOf(story, person.id, mind, text, made.text)
     show({ text: made.text, ...(made.cut && { cut: true }), ...(slip && { slip }), ...(basis.length && { basis }), ...(made.ai && { ai: made.ai }) })
+    if (slip || made.cut) return
+    const told = await leaks(story, mind, [asked, meeting.told].filter(Boolean).join('\n'), made.text, stop.signal)
+    if (told) show({ slip: told })
   } catch (error) {
     if (!(error instanceof WriterError)) console.error('A character could not answer:', error)
     // What already came in stays.

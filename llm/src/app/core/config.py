@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     """Global configuration settings."""
 
     # Application
-    APP_NAME: str = "LLM RAG Starter"
+    APP_NAME: str = "HalfWriter"
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
     HOST: str = "0.0.0.0"
@@ -29,15 +29,6 @@ class Settings(BaseSettings):
     # The header that says who a request is really from. Only name one that your host always writes itself, or anyone
     # could make up addresses to get around the limits. On Vercel: x-vercel-forwarded-for. Empty: the connection's own.
     CLIENT_ADDRESS_HEADER: str = ""
-
-    # Assistant Identity
-    ASSISTANT_NAME: str = "AI Knowledge Assistant"
-
-    # RAG Knowledge Base Configuration
-    KNOWLEDGE_BASE_PATH: str = "knowledge/documents"
-    RAG_TOP_K: int = 3
-    RAG_CHUNK_SIZE: int = 600
-    RAG_CHUNK_OVERLAP: int = 100
 
     # Gateway
     # Most keys and models to try for one answer. 0: until nothing is left to try.
@@ -118,21 +109,6 @@ class Settings(BaseSettings):
         if self.ALLOW_LOCAL_AI is None:
             return self.ENVIRONMENT == "development"
         return self.ALLOW_LOCAL_AI
-
-    @property
-    def resolved_knowledge_path(self) -> str:
-        """Resolves knowledge base path whether executed from project root or parent."""
-        from pathlib import Path
-        p = Path(self.KNOWLEDGE_BASE_PATH)
-        if p.is_absolute() and p.exists():
-            return str(p)
-
-        # Resolve relative to starter project root (app/../knowledge/documents)
-        project_root = Path(__file__).resolve().parent.parent.parent
-        candidate = project_root / p
-        if candidate.exists():
-            return str(candidate)
-        return str(p)
 
     @property
     def allowed_origins_list(self) -> List[str]:

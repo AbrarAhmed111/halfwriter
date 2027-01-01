@@ -40,7 +40,7 @@ nextjs_llm_monorepo/
                        owns the UI, client state, and user experience
   ┌──────────────────────────────────────────────────────────────┐
   │                             web                               │
-  │   Next.js 15 App Router · React · Tailwind · Redux · Axios    │
+  │   Next.js 15 App Router · React · Tailwind · Redux            │
   └───────────────────────────────┬───────────────────────────────┘
                                   │ POST /api/writer/stream
                                   │ (NEXT_PUBLIC_BASE_URL → llm)
@@ -51,15 +51,13 @@ nextjs_llm_monorepo/
   │  Tries the writer's keys in turn: next key, backup model,     │
   │  next AI. Keeps none of them.                                 │
   └──────────────────────────────────────────────────────────────┘
-                  owns prompting, routing and fallback, plus a
-                  knowledge base chat (/api/chat) with its own keys
+                  owns prompting, routing and fallback
 ```
 
 `web` never talks to an LLM provider directly. A signed-in writer's API keys are
 encrypted by `llm` and saved to their account in Supabase, so they work on every
 device. Signed out, keys stay in the browser. Either way they travel with each
-request; `llm` uses them for that request and never saves or logs them. The keys
-in `llm/.env` serve only `/api/chat`, never a writer. Each app is independently runnable, independently deployable, and has its own
+request; `llm` uses them for that request and never saves or logs them. Each app is independently runnable, independently deployable, and has its own
 dependencies, `.env`, and test suite — see [`web/README.md`](web/README.md)
 and [`llm/README.md`](llm/README.md) for the full detail behind everything
 summarized below.
@@ -73,14 +71,13 @@ nextjs_llm_monorepo/
     src/app               App Router pages and layouts
     src/components        Shared UI components
     src/store             Redux store, providers, sample slice
-    src/utils             Shared utilities, including the Axios client
+    src/utils             Shared utilities
   llm/
     src/app/api/routes    writer, chat, health endpoints
     src/app/gateway       Multi-provider routing, key switching, fallback
     src/app/intent        Rule-based intent detection
     src/app/rag           Ingestion, chunking, retrieval, context building
     src/app/services      Chat orchestration
-    knowledge/documents   Markdown documents indexed by the RAG pipeline
     tests                 Unit and API tests
 ```
 
@@ -111,8 +108,8 @@ On PowerShell, use `Copy-Item` instead of `cp`.
 - `web/.env.local` — set `NEXT_PUBLIC_BASE_URL=http://localhost:8000`, and
   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for
   sign in.
-- `llm/.env` — provider keys are only needed for `/api/chat`; the co-writer uses
-  the keys writers add in Settings. `ALLOWED_ORIGINS` must include the web app's
+- `llm/.env` — no provider keys: the co-writer uses the ones writers add in
+  Settings. `ALLOWED_ORIGINS` must include the web app's
   origin
   (`http://localhost:3000` by default). Set `SUPABASE_URL` and `SEAL_KEYS` to let
   signed-in writers save keys to their account; without them, saving fails with a
@@ -137,9 +134,6 @@ npm run dev:llm   # FastAPI backend    → http://localhost:8000
 health check at `http://localhost:8000/health`. It reloads on change while
 `ENVIRONMENT=development`.
 
-Without any provider key set, `llm` still starts and the co-writer still works.
-Only `/api/chat` needs one.
-
 ## The request flow
 
 1. The writer asks something. `web/src/memory` finds the parts of the story that
@@ -155,10 +149,6 @@ Only `/api/chat` needs one.
 4. Words stream back as they are written, one JSON event per line. If an AI fails
    halfway, its text is dropped and the next one starts over.
 
-`/api/chat` is separate and not used by the web app: it detects the intent, finds
-matching chunks in `llm/knowledge/documents/` and answers with the keys in
-`llm/.env`.
-
 Available endpoints:
 
 | Method | Path | Purpose |
@@ -167,13 +157,8 @@ Available endpoints:
 | `POST` | `/api/writer/embed` | Turns text into numbers for searching by meaning, with the writer's key |
 | `POST` | `/api/writer/seal` | Encrypts a signed-in writer's key, for the browser to save |
 | `POST` | `/api/account/delete` | Deletes the signed-in writer's account and everything in it |
-| `POST` | `/api/chat` | Chat completion with intent detection and RAG |
 | `POST` | `/api/errors` | Reports of unexpected errors in the browser |
-| `GET` | `/api/chat/fast-prompts` | Suggested prompts |
-| `GET` | `/health` | Health, active deployments, RAG index stats |
-
-To customize the knowledge base, add or replace Markdown files in
-`llm/knowledge/documents/` and restart `llm`.
+| `GET` | `/health` | Says that the server is up |
 
 ## Testing
 
@@ -226,9 +211,6 @@ relevant app directory — see [`web/README.md`](web/README.md) and
 - Those keys and the story text pass through `llm`. Serve it over HTTPS, and don't
   log request bodies in front of it. `llm`'s own log and the browser's error reports
   hold neither: see [Errors and logs](llm/README.md#errors-and-logs).
-- `/api/chat` spends the keys in `llm/.env` and has no sign-in, only a limit that
-  each running copy of `llm` counts for itself. Leave the keys blank or protect that
-  route on a public server.
 - `SUPABASE_SECRET_KEY` lets `llm` delete accounts and could do anything else in the
   project too. It belongs only in `llm`'s environment. A writer can only ever delete
   [their own account](llm/README.md#deleting-an-account).

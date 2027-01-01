@@ -2,6 +2,7 @@
 
 import { AnimatePresence } from 'framer-motion'
 import { EyeOff, Sparkle, TriangleAlert } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { useGo } from '@/components/shell/useGo'
@@ -12,9 +13,14 @@ import { useStore } from '@/store/hooks'
 import { clip } from '@/utils/cowriter'
 import { cn, toPlain, type Place } from '@/utils/text'
 import type { Project } from '@/utils/types'
+import { SinceLast } from './since-last'
 import { Caret } from './cowriter-bar'
 import { SidePanel } from './side-panel'
 import { useFacts } from './useFacts'
+
+// They need the record of the whole story, which the page opens without.
+const KnownHere = dynamic(() => import('./known-here').then(m => m.KnownHere), { ssr: false })
+const RestsHere = dynamic(() => import('./rests-here').then(m => m.RestsHere), { ssr: false })
 
 const Section = ({
   title,
@@ -92,6 +98,7 @@ export function NotesPanel({
   return (
     <SidePanel title="Notes">
       <div className="h-full space-y-8 overflow-y-auto px-5 pb-10 pt-1">
+        <SinceLast project={project} />
         {odd.map(issue => {
           const mine = issue.now.scene === scene.id ? issue.now : issue.earlier
           return (
@@ -215,6 +222,14 @@ export function NotesPanel({
             </p>
           )}
         </Section>
+
+        {people.some(p => p.kind === 'character') && (
+          <Section title="Who knows what here">
+            <KnownHere key={scene.id} project={project} scene={scene.id} people={people.filter(p => p.kind === 'character')} />
+          </Section>
+        )}
+
+        <RestsHere key={`rests-${scene.id}`} project={project} scene={scene} />
 
         {broken.length > 0 && (
           <Section title="Against your rules">

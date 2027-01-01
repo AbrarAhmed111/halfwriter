@@ -51,6 +51,7 @@ Open [http://localhost:3000](http://localhost:3000). Start the FastAPI app separ
 - `npm run lint` runs ESLint and applies automatic fixes.
 - `npm run format` formats files with Prettier.
 - `npm test` runs Jest.
+- `npm run test:browser` runs the main journeys in a real browser, on the last `npm run build`. An AI is played by the test. Get the browser once with `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use your own Chrome with an empty profile.
 
 ## Source Layout
 
@@ -62,7 +63,7 @@ src/
 ├── lib/          # Supabase client and account helpers
 ├── memory/       # Story Memory: cutting, finding and syncing. See docs/story-memory.md
 ├── store/        # Redux store, providers, and sample state
-└── utils/        # Shared utilities, including the Axios client
+└── utils/        # Shared utilities
 ```
 
 Keep browser-exposed configuration in `.env.local` and do not put secrets in `NEXT_PUBLIC_` variables.

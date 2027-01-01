@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SaveKeys } from '@/components/settings/save-keys'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { BringStories } from '@/components/story/bring-stories'
+import { Bin } from '@/components/story/bin'
 import { Connect, standingOf } from '@/components/story/connect'
 import { Cover } from '@/components/story/cover'
 import { NewStory, useNewStory } from '@/components/story/new-story'
@@ -16,6 +17,7 @@ import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
 import { personOf } from '@/lib/auth'
 import { useUser } from '@/lib/useUser'
+import { onShelf } from '@/store/bin'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { pageFont } from '@/utils/fonts'
@@ -30,7 +32,7 @@ export default function StoriesPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
   const [connecting, setConnecting] = useState<Project | null>(null)
-  const list = Object.values(projects).sort((a, b) => b.editedAt - a.editedAt)
+  const list = onShelf(projects).sort((a, b) => b.editedAt - a.editedAt)
   const [latest, ...rest] = list
 
   // A first sentence typed on the front page becomes a story of its own.
@@ -123,6 +125,7 @@ export default function StoriesPage() {
             </ul>
           </>
         )}
+        <Bin />
       </main>
 
       <NewStory open={creating} onClose={() => setCreating(false)} />
@@ -212,8 +215,8 @@ function StoryMenu({ project, onSettings, onConnect }: MenuProps) {
           icon: <Trash2 />,
           danger: true,
           onSelect: () => {
-            app(library.projectRemoved(project.id))
-            notify(`Deleted “${project.title}”`, () => app(library.projectPut(project)))
+            app(library.projectBinned({ id: project.id, at: Date.now() }))
+            notify(`“${project.title}” is in your deleted stories`, () => app(library.projectBinned({ id: project.id })))
           },
         },
       ]}

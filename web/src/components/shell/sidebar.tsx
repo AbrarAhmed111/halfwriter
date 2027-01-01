@@ -20,6 +20,7 @@ import { Bump, Tick, useLinger } from '@/components/ui/done'
 import { Menu } from '@/components/ui/overlay'
 import { IconButton } from '@/components/ui/tip'
 import { desk } from '@/store/deskSlice'
+import { onShelf } from '@/store/bin'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { wordsOn } from '@/utils/days'
 import { cn, num } from '@/utils/text'
@@ -206,7 +207,7 @@ function Contents({
           label="Switch story"
           align="start"
           items={[
-            ...Object.values(projects).map(p => ({
+            ...onShelf(projects).map(p => ({
               label: p.title,
               icon:
                 p.id === project.id ? <Check /> : <span className="w-[18px]" />,

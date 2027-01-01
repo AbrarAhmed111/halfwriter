@@ -7,6 +7,7 @@ import type { Gathered, Piece } from '@/memory/gather'
 import { termsOf } from '@/memory/search'
 import { sideOf } from '@/store/series'
 import { chaptersOf, firstName, writtenChapters } from '@/utils/text'
+import { NATURE } from '@/utils/nature'
 import type { Basis, Entity, Meeting, Moment, Plan, Project } from '@/utils/types'
 import { linesIn } from './voice'
 
@@ -45,8 +46,14 @@ const LOOKS_AHEAD = /\b(?:little did|(?:didn[’']t|did not) (?:yet )?know (?:it
 
 const noteId = (kind: string, text: string) => `note:${kind}:${stampOf(text)}`
 
+/** A part of who someone is. The lower its place, the longer it stays when there is little room. */
+interface About {
+  place: number
+  text: string
+}
+
 interface Notes {
-  about: string[]
+  about: About[]
   known: Known[]
   dark: Dark[]
 }
@@ -148,21 +155,22 @@ function notesOf(project: Project, ledger: Ledger, person: Entity, at: number, p
 
   return {
     known, dark,
-    about: [
-      `Your name: ${person.name}${person.aliases.length ? ` (also called ${person.aliases.join(', ')})` : ''}`,
-      label('Who you are', open([person.role, person.summary].filter(Boolean).join('. '))),
-      label('Before the story', mine(person.past)),
-      label('What you want', open(person.wants)),
-      label('How you talk', open(person.speech)),
-      list('What you are like:', person.traits.map(open)),
+    about: ([
+      [0, `Your name: ${person.name}${person.aliases.length ? ` (also called ${person.aliases.join(', ')})` : ''}`],
+      [1, label('Who you are', open([person.role, person.summary].filter(Boolean).join('. ')))],
+      [7, label('Before the story', mine(person.past))],
+      [2, label('What you want', open(person.wants))],
+      [2, label('How you talk', open(person.speech))],
+      [3, list('What you are like:', person.traits.map(open))],
+      ...NATURE.map(n => [3, label(n.you, open(person[n.id]))]),
       // These say how things stand on the last page, not earlier.
-      present ? label('How you are now', open([person.now, person.mood].filter(Boolean).join('. '))) : '',
-      list('How you have changed by now:', changed.map(a => open(a.text))),
-      list('How it stands with you:', states.map(open)),
-      list('People in your life:', bonds.map(r => open(`You: ${r.verb} ${nameOf(r.to)}`))),
-      list('What other notes say about you:', [...new Set(toldOf(project, ledger, person, at, later))].map(open)),
-      ...books.map(l => list(`From your life before this book, in “${l.title}”:`, [l.past ?? '', ...l.bonds.map(b => `You: ${b}`), ...l.known].filter(t => !HUSHED.test(t) && !DOOM.test(t)).map(open))),
-    ].filter(Boolean),
+      [1, present ? label('How you are now', open([person.now, person.mood].filter(Boolean).join('. '))) : ''],
+      [5, list('How you have changed by now:', changed.map(a => open(a.text)))],
+      [5, list('How it stands with you:', states.map(open))],
+      [4, list('People in your life:', bonds.map(r => open(`You: ${r.verb} ${nameOf(r.to)}`)))],
+      [8, list('What other notes say about you:', [...new Set(toldOf(project, ledger, person, at, later))].map(open))],
+      ...books.map(l => [9, list(`From your life before this book, in “${l.title}”:`, [l.past ?? '', ...l.bonds.map(b => `You: ${b}`), ...l.known].filter(t => !HUSHED.test(t) && !DOOM.test(t)).map(open))]),
+    ] as [number, string][]).filter(([, text]) => text).map(([place, text]) => ({ place, text })),
   }
 }
 
@@ -240,6 +248,42 @@ export function momentName(project: Project, ledger: Ledger, moment: Moment): st
 
 const clean = (text: string) => sentences(text).filter(s => !LOOKS_AHEAD.test(s)).join('').trim()
 
+/** The start of a text, up to the end of a line or a sentence that still fits. */
+function begun(text: string, room: number) {
+  if (text.length <= room) return text
+  const cut = text.slice(0, Math.max(0, room))
+  const end = Math.max(cut.lastIndexOf('\n'), ...['. ', '! ', '? ', '… '].map(e => cut.lastIndexOf(e) + 1))
+  return end > 60 ? cut.slice(0, end).trimEnd() : ''
+}
+
+/** As much of someone as there is room for. What matters least is shortened first, and all of it stays in its order. */
+export function within(parts: About[], room: number): string[] {
+  let left = room
+  const kept = new Map<About, string>()
+  for (const part of [...parts].sort((a, b) => a.place - b.place)) {
+    const text = begun(part.text, left - 1)
+    if (!text) continue
+    kept.set(part, text)
+    left -= text.length + 1
+  }
+  return parts.flatMap(p => kept.get(p) ?? [])
+}
+
+/** Letters of earlier talks that are sent along. */
+const RECALLED = 2_400
+
+/** What they remember of earlier talks with the author. Somebody earlier in the story hasn't had them yet. */
+function recalledBy(project: Project, ledger: Ledger, person: Entity, at: number) {
+  const talks = (project.recalled ?? []).filter(t => t.who === person.id && (ledger.clock.scenes.get(t.scene)?.hi ?? Infinity) <= at)
+  let text = ''
+  for (const line of talks.flatMap(t => t.lines).reverse()) {
+    const next = `${line.from === 'you' ? 'The author' : 'You'}: ${line.text.replace(/\s+/g, ' ').slice(0, 400)}`
+    if (text.length + next.length > RECALLED) break
+    text = text ? `${next}\n${text}` : next
+  }
+  return text && `Talks you remember, the latest last:\n${text}`
+}
+
 /** What a character has to go on for one question. Whatever they can't know was left out before anything is chosen. */
 export function prepare(project: Project, reads: Reads | undefined, person: Entity, meeting: Partial<Meeting>, ask: string, room: number): Prepared {
   const { ledger, mind, about } = wholeMind(project, reads, person, meeting)
@@ -258,19 +302,28 @@ export function prepare(project: Project, reads: Reads | undefined, person: Enti
   const near = saidIn(lately.filter(p => p.here.some(h => h.who !== person.id && named.has(h.who)))).slice(0, some).filter(l => !spoken.includes(l))
   const towards = mind.towards.map(m => `Towards ${nameOf(m.to!)}: ${m.text}${m.because ? `, because ${m.because}` : ''}`)
   const list = (title: string, lines: string[]) => (lines.length ? `${title}\n${lines.map(l => `- ${l}`).join('\n')}` : '')
-  const context = [
-    '<you>',
-    ...about,
-    list('What you feel for others now:', towards),
-    list('Things you have said, to show how you talk:', spoken),
+  const now = [
     mind.mood ? `How you feel right now: ${mind.mood.text}${mind.mood.because ? `, because ${mind.mood.because}` : ''}` : '',
     meeting.told?.trim() ? `For this talk you also know: ${meeting.told.trim()}` : '',
-    '</you>',
-    [
+  ].filter(Boolean)
+  const where = [
       chapter ? `It is chapter ${chapter} of your life in the story.` : 'It is before the story begins.',
       here?.scene.place && `You were last at: ${here.scene.place}.`, here?.scene.when && `It is: ${here.scene.when}.`,
-    ].filter(Boolean).join(' '),
-  ].filter(Boolean).join('\n').slice(0, Math.floor(room * 0.6))
+  ].filter(Boolean).join(' ')
+  // The moment they are in is never what gives way, and neither is what the author set up for this talk.
+  const fixed = ['<you>', ...now, '</you>', where].join('\n').length + 2
+  const context = [
+    '<you>',
+    ...within([
+      ...about,
+      { place: 4, text: list('What you feel for others now:', towards) },
+      { place: 6, text: list('Things you have said, to show how you talk:', spoken) },
+      { place: 6, text: recalledBy(project, ledger, person, mind.at) },
+    ].filter(a => a.text), Math.max(0, Math.floor(room * 0.6) - fixed)),
+    ...now,
+    '</you>',
+    where,
+  ].join('\n')
 
   const pieces: Piece[] = []
   const why: Record<string, string> = {}
@@ -365,6 +418,24 @@ export function letsSlip(project: Project, mind: Pick<Mind, 'known' | 'dark'>, a
     const needed = d.id.startsWith('note:') ? enough(telling) : Math.max(2, Math.ceil(telling.length / 2))
     return telling.length > 0 && hit >= needed
   })?.text
+}
+
+/** Things they can't know that an answer comes near, for a closer look. Whether it tells them is for an AI to say. */
+export function nearby(project: Project, mind: Pick<Mind, 'known' | 'dark'>, asked: string, answer: string, most = 12): Dark[] {
+  const names = new Set(project.entities.flatMap(e => termsOf([e.name, ...e.aliases].join(' '))))
+  const words = new Set(termsOf(answer))
+  const said = new Set(namedIn(project.entities, answer))
+  return mind.dark
+    .map(d => {
+      const telling = [...new Set(termsOf(d.text))].filter(t => !names.has(t))
+      const about = namedIn(project.entities, d.text).filter(id => said.has(id)).length
+      return { d, near: telling.filter(t => words.has(t)).length * 2 + about }
+    })
+    // What the author wrote down as unknown to them is little, and said in other words it shares none. Such notes are few and weigh the most, so they are always looked at.
+    .filter(({ d, near }) => near > 0 || d.id.startsWith('note:'))
+    .sort((a, b) => b.near - a.near)
+    .slice(0, most)
+    .map(({ d }) => d)
 }
 
 /** Chapters someone can be met at the end of. */

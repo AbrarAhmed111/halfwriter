@@ -8,6 +8,7 @@ import { BookPick } from '@/components/story/connect'
 import { Segmented } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
+import { onShelf } from '@/store/bin'
 import { useApp, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import type { Follows } from '@/utils/types'
@@ -57,7 +58,7 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
   const create = useNewStory()
   const [genre, setGenre] = useState('')
   const [title, setTitle] = useState('')
-  const books = useStore(s => Object.keys(s.library.projects).length)
+  const books = useStore(s => onShelf(s.library.projects).length)
   const [follows, setFollows] = useState<Follows>()
   const [length, setLength] = useState<keyof typeof lengths>('book')
   const close = () => {

@@ -41,8 +41,6 @@ LIMITS = {
     "/api/writer/embed": Limit(burst=300, per_minute=300, max_bytes=4_500_000),
     # A writer can move every key they have into their account in one go.
     "/api/writer/seal": Limit(burst=200, per_minute=60, max_bytes=16_000),
-    # Spends the server's own keys.
-    "/api/chat": Limit(burst=20, per_minute=20, max_bytes=256_000),
     "/api/errors": Limit(burst=20, per_minute=10, max_bytes=4_000),
     "/api/account/delete": Limit(burst=10, per_minute=2, max_bytes=1_000),
 }

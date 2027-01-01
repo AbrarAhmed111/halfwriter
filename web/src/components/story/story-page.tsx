@@ -12,7 +12,7 @@ const tabs = [
   { id: 'people', label: 'People', path: 'bible' },
   { id: 'world', label: 'World', path: 'bible?view=world' },
   { id: 'plan', label: 'Plan', path: 'plan' },
-  { id: 'talk', label: 'Talk', path: 'talk' },
+  { id: 'talk', label: 'Brainstorm', path: 'talk' },
   { id: 'timeline', label: 'Timeline', path: 'timeline' },
   { id: 'plot', label: 'Plot', path: 'threads' },
   { id: 'style', label: 'Style', path: 'voice' },

@@ -276,6 +276,15 @@ function Keys({
           })}
         </ol>
       )}
+      {!keys.length && ai.keys && (
+        <p className="mb-4 text-sm text-ink-2">
+          A key lets HalfWriter use your account with {ai.account}.{' '}
+          <a href={ai.keys} target="_blank" rel="noreferrer" className="font-semibold text-pencil hover:underline">
+            Get one from {ai.account}
+          </a>
+          , copy it and paste it here. It opens in a new tab.
+        </p>
+      )}
       {!keys.length || newKey.open ? (
         <form
           onSubmit={e => {
@@ -287,7 +296,7 @@ function Keys({
             label={
               keys.length
                 ? 'Use a key from another account. Keys from the same account share one balance.'
-                : `Paste your key. You’ll find it in your ${ai.account} account, under API keys.`
+                : 'Paste your key'
             }
           >
             <input
