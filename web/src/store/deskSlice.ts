@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 
-export type Theme = 'light' | 'dark'
+/** Auto is whatever the device is set to. */
+export type Theme = 'auto' | 'light' | 'dark'
 export type Font = 'modern' | 'classic' | 'typewriter'
 export type Panel = 'chat' | 'notes'
 
@@ -53,16 +54,18 @@ export interface DeskState {
   asked: string
   /** The sidebar on small screens, where it slides over the page. */
   drawer: boolean
+  /** The window to connect an AI is open. */
+  connecting: boolean
 }
 
 export const defaultPrefs: Prefs = {
-  theme: 'light',
+  theme: 'auto',
   sidebar: true,
   panel: null,
   typewriter: false,
   dim: false,
   entities: false,
-  font: 'modern',
+  font: 'classic',
   size: 18,
   measure: 66,
   reach: 2000,
@@ -95,6 +98,7 @@ const initialState: DeskState = {
   quoted: '',
   asked: '',
   drawer: false,
+  connecting: false,
 }
 
 const deskSlice = createSlice({
@@ -150,6 +154,9 @@ const deskSlice = createSlice({
     },
     drawerSet(state, action: PayloadAction<boolean>) {
       state.drawer = action.payload
+    },
+    connectingSet(state, action: PayloadAction<boolean>) {
+      state.connecting = action.payload
     },
     contextToggled(state, action: PayloadAction<string>) {
       const off = state.prefs.contextOff

@@ -19,6 +19,7 @@ function full(): Project {
   const layer = { book: 'one', title: 'One', way: 'after' as const, id: 'john', name: 'John', aliases: [], role: '', summary: '', traits: [], past: 'a', wants: 'b', speech: 'c', bonds: ['d'], known: ['e'] }
   Object.assign(base.entities[0], {
     past: 'p', now: 'n', mood: 'm', knows: ['k'], unaware: ['u'], learns: [{ text: 'l', chapter: 4 }, { text: 'm', chapter: 5, belief: true }], ai, aliases: ['Johnny'], appears: [2, 5],
+    portrait: 'data:image/jpeg;base64,/9j/4AA=',
     tracks: [{ label: 'Trust', points: [{ chapter: 1, level: 2, word: 'low', note: '' }] }],
     arc: [{ stage: 'Start', chapter: 1, text: 't' }],
     // The same name for him in two books is not a mistake.
@@ -171,4 +172,11 @@ describe('a hostile copy', () => {
     cleanHtml('<!--'.repeat(40_000))
     expect(performance.now() - began).toBeLessThan(3_000)
   })
+})
+
+it('drops a portrait that is an address on the web', () => {
+  const person = { id: 'a', kind: 'character', name: 'Ada', aliases: [], role: '', summary: '', traits: [], appears: [] }
+  const back = copy({ entities: [{ ...person, portrait: 'https://evil.example/x.png' }] })
+  expect(JSON.stringify(back)).toContain('"Ada"')
+  expect(JSON.stringify(back)).not.toContain('evil.example')
 })

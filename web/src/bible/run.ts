@@ -1,3 +1,4 @@
+import { tellProblem } from '@/components/settings/problem'
 import { notifyDone, notifyOops } from '@/components/ui/toast'
 import { stampOf } from '@/memory/chunks'
 import { imports, type ImportRun } from '@/store/importSlice'
@@ -370,7 +371,7 @@ export async function compareAgain(id: string, proposal: Proposal, answer = prop
     change(id, { proposals: now.map(p => (p.id === proposal.id && p.state === 'waiting' ? { ...made, id: p.id, ...(answer && { answer }) } : p)) })
     finishIfDone(id)
   } catch (error) {
-    notifyOops(error instanceof WriterError ? error.message : 'That didn’t work. Try again.')
+    tellProblem(error, undefined, 'That didn’t work. Try again.')
   }
 }
 

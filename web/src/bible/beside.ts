@@ -17,7 +17,7 @@ export function sizeNow(): Size | undefined {
   return first && (first.start ? SIZES.own : SIZES.online)
 }
 export const nobodyThere = () =>
-  store.getState().desk.prefs.localOnly ? 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.' : 'Connect an AI in Settings first.'
+  store.getState().desk.prefs.localOnly ? 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.' : 'Connect an AI first.'
 
 /** Runs jobs a few at a time. The first that fails stops the rest. */
 export async function inTurn<T>(jobs: T[], atOnce: number, run: (job: T) => Promise<void>) {

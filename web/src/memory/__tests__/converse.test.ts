@@ -15,7 +15,7 @@ class MockWriterError extends Error {
 }
 const mockCompose = jest.fn<typeof real>()
 jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: MockWriterError }))
-jest.mock('@/components/ui/toast', () => ({ notify: () => {}, notifyDone: () => {}, notifyOops: () => {} }))
+jest.mock('@/components/ui/toast', () => ({ notify: () => {}, notifyDone: () => {}, notifyOops: () => {}, notifyStuck: () => {} }))
 // There is no browser here, and these pages are plain paragraphs.
 let mockBroken = false
 jest.mock('@/edit/page', () => {

@@ -6,6 +6,7 @@ import { SidebarButton } from '@/components/shell/sidebar'
 import { useGo } from '@/components/shell/useGo'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Empty, Segmented } from '@/components/ui/bits'
+import { Example, VersionsExample } from '@/components/ui/example'
 import { Button, LinkButton } from '@/components/ui/button'
 import { notifyDone } from '@/components/ui/toast'
 import { useApp, useProject } from '@/store/hooks'
@@ -83,6 +84,9 @@ export default function HistoryPage() {
         >
           Your story is saved here as you write, so you can always go back.
         </Empty>
+        <Example>
+          <VersionsExample />
+        </Example>
       </Page>
     )
 

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Tick } from '@/components/ui/done'
 import { notifyDone } from '@/components/ui/toast'
-import { authMessage, confirmUrl } from '@/lib/auth'
+import { authMessage, confirmUrl, looksLikeEmail } from '@/lib/auth'
 import { supabase } from '@/lib/supabaseClient'
 import { useUser } from '@/lib/useUser'
 import { cn } from '@/utils/text'
@@ -57,8 +57,6 @@ const copy = {
 }
 
 type Moment = 'idle' | 'name' | 'email' | 'password' | 'error'
-
-const looksLikeEmail = (email: string) => /^\S+@\S+\.\S+$/.test(email)
 
 export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
   const router = useRouter()
@@ -248,6 +246,16 @@ export function AuthPage({ kind }: { kind: 'in' | 'up' }) {
               error={errors.password}
               tries={tries}
             />
+            {kind === 'in' && (
+              <p className="!mt-2 text-right">
+                <Link
+                  href="/forgot"
+                  className="inline-flex items-center font-semibold text-pencil hover:underline coarse:min-h-10"
+                >
+                  Forgot your password?
+                </Link>
+              </p>
+            )}
             {errors.form && (
               <p key={tries} role="alert" className="nudge text-sm text-proof">
                 {errors.form}
@@ -426,7 +434,7 @@ function CheckEmail({
   )
 }
 
-function Field({
+export function Field({
   name,
   label,
   error,

@@ -1,12 +1,13 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { AskReading } from '@/components/story/ask-reading'
 import { Source } from '@/components/story/source'
 import { useRule } from '@/components/story/what-they-know'
 import { Page } from '@/components/shell/page'
 import { Empty } from '@/components/ui/bits'
-import { Button, LinkButton } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { gapsIn, secretsIn, type Gap } from '@/ledger/checks'
 import { useReads } from '@/ledger/useReads'
 import { anyConnected } from '@/store/aisSlice'
@@ -35,7 +36,7 @@ export default function Knowledge({ project }: { project: Project }) {
     <Page title="Check" lead="What people know, against what they can know. It rests on what your AI noted about each scene, so it can be wrong." className="max-w-4xl" tabs={<CheckTabs />}>
       <AskReading project={project} again />
       {!read && !connected && (
-        <Empty title="Connect an AI to look at this" action={<LinkButton look="primary" href="/settings">Open Settings</LinkButton>}>
+        <Empty title="Connect an AI to look at this" action={<ConnectButton />}>
           It reads each scene once and notes who was there and who learned what. Then I can compare that with what they say and do.
         </Empty>
       )}

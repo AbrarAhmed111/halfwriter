@@ -2,6 +2,7 @@
 
 import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { useRouter } from '@/components/shell/nav'
 import { Page } from '@/components/shell/page'
 import { pickWithArrows, Switch } from '@/components/ui/bits'
@@ -136,7 +137,7 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
           <div className="flex flex-wrap items-center gap-4">
             <Button type="submit" size="lg" look="cowriter" disabled={!connected || !paras.length}>Start</Button>
             <p className="tnum text-ink-3">
-              {!connected ? <>Connect an AI in <a className="font-semibold text-ink underline" href="/settings">Settings</a> first.</>
+              {!connected ? <>Editing takes an AI. <ConnectButton size="sm" look="outline" className="ml-2" /></>
                 : `${num(words)} words, about ${requests} ${requests === 1 ? 'request' : 'requests'} to your AI`}
             </p>
           </div>

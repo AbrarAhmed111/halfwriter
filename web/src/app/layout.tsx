@@ -4,11 +4,13 @@ import { ReactNode } from 'react'
 import { Toaster } from 'react-hot-toast'
 import { NavProvider } from '@/components/shell/nav'
 import Providers from '@/store/Providers'
+import { SAID } from '@/utils/said-id'
 import { STORAGE_KEY } from '@/utils/storage'
+import { themeScript } from '@/utils/theme-script'
 import '../assets/css/globals.css'
 
 const ui = Figtree({ subsets: ['latin'], variable: '--font-ui' })
-// Only used once the writer picks one of these for the page, so they load then.
+// Only the writing page uses these, so they load there and not with every page.
 const story = Literata({
   preload: false,
   subsets: ['latin'],
@@ -28,6 +30,8 @@ export const metadata: Metadata = {
   title: { default: 'HalfWriter', template: '%s | HalfWriter' },
   description:
     'Write your story with an AI co-writer that remembers everything in it. Free and open source.',
+  openGraph: { type: 'website', siteName: 'HalfWriter' },
+  twitter: { card: 'summary_large_image' },
 }
 
 export const viewport: Viewport = {
@@ -36,9 +40,6 @@ export const viewport: Viewport = {
     { media: '(prefers-color-scheme: dark)', color: '#0f0f12' },
   ],
 }
-
-// Sets the saved theme before first paint so the page never flashes.
-const themeScript = `try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('${STORAGE_KEY}')||'{}').prefs?.theme||'light'}catch(e){}`
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -49,13 +50,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${ui.variable} ${story.variable} ${typewriter.variable}`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript(STORAGE_KEY) }} />
       </head>
       <body suppressHydrationWarning className="antialiased">
         <Providers>
           <NavProvider>{children}</NavProvider>
         </Providers>
         <Toaster />
+        <p id={SAID} role="status" className="sr-only" />
       </body>
     </html>
   )

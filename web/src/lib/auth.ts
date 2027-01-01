@@ -3,11 +3,18 @@ import type { AuthError, User } from '@supabase/supabase-js'
 /** Where the link in the confirmation email lands. */
 export const confirmUrl = () => `${window.location.origin}/auth/confirm`
 
+/** Where the link to choose a new password lands. */
+export const resetUrl = () => `${window.location.origin}/auth/reset`
+
+export const looksLikeEmail = (email: string) => /^\S+@\S+\.\S+$/.test(email)
+
 const messages: Record<string, string> = {
   invalid_credentials: 'That email and password don’t match. Check both and try again.',
   user_already_exists: 'There is already an account with this email. Sign in instead.',
   email_exists: 'There is already an account with this email. Sign in instead.',
   weak_password: 'That password is too easy to guess. Try a longer one.',
+  same_password: 'That is your password already. Choose a different one.',
+  session_not_found: 'This link is too old. Ask for a new one.',
   email_address_invalid: 'That email address can’t be used. Try another one.',
   email_address_not_authorized: 'We can’t send email to that address yet.',
   over_email_send_rate_limit: 'Too many emails were sent. Wait a few minutes, then try again.',

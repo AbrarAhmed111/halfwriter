@@ -12,9 +12,11 @@ import {
   useState,
   type MutableRefObject,
 } from 'react'
+import { askForAi } from '@/components/settings/connect'
+import { wordsOf } from '@/components/settings/problem'
 import { useRouter } from '@/components/shell/nav'
 import type { Anchor } from '@/components/ui/overlay'
-import { notifyDone, notifyOops } from '@/components/ui/toast'
+import { notifyDone } from '@/components/ui/toast'
 import { desk } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
@@ -29,7 +31,7 @@ import { useOpenPage } from '@/find/page'
 import { bring } from '@/memory/bring'
 import { bare, blocksIn, losesMarks, putBack } from '@/edit/format'
 import { ConflictCard, EntityCard } from './cards'
-import { CowriterBar, type Offer } from './cowriter-bar'
+import { CowriterBar, type Offer, type Problem } from './cowriter-bar'
 import {
   commit,
   findText,
@@ -109,6 +111,8 @@ export function SceneEditor({
   } | null>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
   const [slip, setSlip] = useState<string | null>(null)
+  /** What went wrong the last time, kept beside the bar until it is tried again or closed. */
+  const [problem, setProblem] = useState<Problem | null>(null)
   const [blank, setBlank] = useState(!toPlain(scene.html))
   const [hover, setHover] = useState<{ id: string; anchor: Anchor } | null>(
     null,
@@ -187,6 +191,8 @@ export function SceneEditor({
     const changed = () => {
       // Typing over a suggestion turns it down.
       halt()
+      // The words it was about may have moved, so they have to be picked again.
+      setProblem(p => (p?.passage ? null : p))
       typed.current = true
       app(desk.savingSet('saving'))
       clearTimeout(saveTimer.current)
@@ -284,10 +290,12 @@ export function SceneEditor({
     return store.getState().library.projects[project.id] ?? project
   }
 
-  /** Does a job, putting the words on the page as they come. */
+  /** Does a job, putting the words on the page as they come. `again` starts it over when it fails. */
   const work = async (
     job: () => Promise<Job>,
     show: (text: string, done: boolean, ai?: Made) => void,
+    again: () => void,
+    passage = false,
   ) => {
     if (!editor) return
     running.current?.abort()
@@ -295,6 +303,7 @@ export function SceneEditor({
     running.current = run
     app(desk.engineSet('writing'))
     setSlip(null)
+    setProblem(null)
     show('', false)
     const tidy = (text: string) => text.trimStart().replace(/\n\s*\n/g, '\n')
     try {
@@ -323,11 +332,13 @@ export function SceneEditor({
     } catch (error) {
       if (run.signal.aborted || editor.isDestroyed) return
       mark(editor.view, { ghost: null, candidate: null })
-      notifyOops(
-        error instanceof WriterError
-          ? error.message
-          : 'Something went wrong. Try again.',
-      )
+      if (error instanceof WriterError && error.missing) return askForAi(again)
+      setProblem({
+        text: wordsOf(error),
+        settings: error instanceof WriterError && !error.passing,
+        again,
+        passage,
+      })
     } finally {
       if (!run.signal.aborted) app(desk.engineSet('ready'))
     }
@@ -362,7 +373,7 @@ export function SceneEditor({
   }
 
   const offerLines = async (idea?: string, avoid: string[] = []) => {
-    if (!editor) return
+    if (!editor || editor.isDestroyed) return
     setSelection(null)
     last.current = { idea, avoid }
     // “Next” means after the last line, unless the author put the caret somewhere.
@@ -399,6 +410,7 @@ export function SceneEditor({
         })
         reveal('.ghost')
       },
+      () => void offerLines(idea, avoid),
     )
   }
 
@@ -407,13 +419,13 @@ export function SceneEditor({
     { from, to }: { from: number; to: number },
     avoid: string[] = [],
   ) => {
-    if (!editor || action === 'ask') return
+    if (!editor || editor.isDestroyed || action === 'ask') return
     setSelection(null)
     setConflict(null)
     last.current = { action, avoid }
     const source = blocksIn(editor.state.doc, { from, to }).map(b => b.text).join('\n')
     if (source.length > MOST)
-      return notifyOops('That’s too long to change at once. Pick a shorter part.')
+      return setProblem({ text: 'That’s too long to change at once. Pick a shorter part.', passage: true })
     const story = fresh()
     await work(
       async () => ({
@@ -431,6 +443,8 @@ export function SceneEditor({
         })
         reveal('[data-candidate]')
       },
+      () => void offerCandidate(action, { from, to }, avoid),
+      true,
     )
   }
 
@@ -863,6 +877,8 @@ export function SceneEditor({
       <CowriterBar
         offer={offer}
         slip={slip}
+        problem={problem}
+        onDismiss={() => setProblem(null)}
         ideas={ideasFor(blank)}
         blank={blank}
         chatting={prefs.panel === 'chat'}

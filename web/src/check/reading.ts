@@ -1,4 +1,4 @@
-import { notifyOops } from '@/components/ui/toast'
+import { tellProblem } from '@/components/settings/problem'
 import { desk } from '@/store/deskSlice'
 import store from '@/store/store'
 import type { Made } from '@/utils/ais'
@@ -13,7 +13,7 @@ const { dispatch, getState } = store
 export function readings(name = '') {
   const running = new Map<string, AbortController>()
   const key = (project: string) => name + project
-  return {
+  const all = {
     key,
     busy: (project: string) => running.has(project),
     stop: (project: string) => running.get(project)?.abort(),
@@ -33,7 +33,7 @@ export function readings(name = '') {
       } catch (error) {
         if (signal.aborted) return
         if (!(error instanceof WriterError)) console.error('The story could not be read:', error)
-        notifyOops(error instanceof WriterError ? error.message : 'Something went wrong. Try again.')
+        tellProblem(error, () => void all.run(project, work))
       } finally {
         unsubscribe()
         running.delete(project)
@@ -41,6 +41,7 @@ export function readings(name = '') {
       }
     },
   }
+  return all
 }
 
 /** Asks about one part. `show` gets the whole lines each time there are more of them, and everything at the end. */

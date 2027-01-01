@@ -3,6 +3,7 @@
 import { Brain, ChevronDown, Copy, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { AskReading } from '@/components/story/ask-reading'
 import { ChapterPick } from '@/components/story/chapter-pick'
 import { Composer } from '@/components/story/composer'
@@ -34,7 +35,7 @@ import type { Basis, Entity, Meeting, Project } from '@/utils/types'
 type Mode = 'latest' | 'moment' | 'own'
 const none: Said[] = []
 const MODES: Record<Mode, string> = {
-  latest: 'From the last moment they are alive and on the page, with everything they lived through, also what readers learn later. Never what they can’t know.',
+  latest: 'Everything they live through, up to the last page they are on. Never what they can’t know.',
   moment: 'From one moment, with only what they know by then.',
   own: 'You decide what they may know, for this talk only.',
 }
@@ -55,9 +56,13 @@ export default function MeetPage() {
         <Empty
           title={!connected ? 'Connect an AI to talk to your characters' : person ? 'Write a little first' : 'Nobody to talk to yet'}
           action={
-            <LinkButton look="primary" href={!connected ? '/settings' : `/projects/${project.id}/${person ? 'write' : 'bible'}`}>
-              {!connected ? 'Open Settings' : person ? 'Start writing' : 'Add a person'}
-            </LinkButton>
+            !connected ? (
+              <ConnectButton />
+            ) : (
+              <LinkButton look="primary" href={`/projects/${project.id}/${person ? 'write' : 'bible'}`}>
+                {person ? 'Start writing' : 'Add a person'}
+              </LinkButton>
+            )
           }
         >
           They answer from your notes and from the pages they are on.
@@ -101,6 +106,7 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
   const unread = [...new Set(mind.lived.filter(p => !p.read).map(p => p.chapter))]
   const unclear = mind.dark.filter(d => d.why === 'unclear')
   const chosen = scene ? ledger.places.find(p => p.scene.id === scene) : undefined
+  const moment = momentName(project, ledger, mode === 'latest' || !scene ? latest : { scene, edge: 'end' })
   const past = chosen && mind.dies && mode !== 'latest' && mind.at < chosen.span.lo
 
   // A talk belongs to one person at one moment. Leaving it ends it, and nothing of it is kept.
@@ -188,78 +194,96 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
         </div>
       }
     >
-      <div className="flex flex-wrap items-end gap-3">
-        <Avatar entity={person} />
-        <label className="min-w-0 flex-1 basis-40 text-sm font-semibold text-ink-2">
-          Who
-          <select className="field mt-1 w-full font-normal text-ink" value={person.id} onChange={e => onWho(e.target.value)}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <Avatar entity={person} size="card" />
+        <div className="min-w-0 flex-1 basis-52">
+          <select
+            aria-label="Who to talk to"
+            className="field w-full max-w-sm text-md font-semibold"
+            value={person.id}
+            onChange={e => onWho(e.target.value)}
+          >
             {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-        </label>
-        <Segmented
-          label="What they know" value={mode} onChange={pick}
-          options={[{ id: 'latest', label: 'Latest' }, { id: 'moment', label: 'A moment' }, { id: 'own', label: 'My own' }]}
-        />
+        </div>
+        <Button aria-expanded={open} aria-controls="what-they-know" onClick={() => setOpen(!open)}>
+          What {name} knows
+          {!open && unclear.length > 0 && !own && (
+            <span className="tnum grid h-5 min-w-5 place-items-center rounded-full bg-draft-wash px-1.5 text-xs font-bold text-draft">
+              {unclear.length}
+              <span className="sr-only"> {unclear.length === 1 ? 'question' : 'questions'} for you</span>
+            </span>
+          )}
+          <ChevronDown aria-hidden className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
+        </Button>
       </div>
-      <p className="mt-3 text-sm text-ink-2">{MODES[mode]} {mode === 'latest' && <span className="font-medium text-ink">{momentName(project, ledger, latest)}.</span>}</p>
+      <p className="mt-3 text-ink-2">
+        {own ? 'They know what you decide, for this talk only.' : 'Where they stand in the story: '}
+        {!own && <span className="font-medium text-ink">{moment}</span>}
+        {!own && '.'}
+        {unread.length > 0 && !open && ` ${unread.length === 1 ? `Chapter ${unread[0]} hasn’t` : `${unread.length} chapters haven’t`} been read closely, so ${name} may miss something.`}
+      </p>
+      {past && <p className="mt-1 text-draft">{name} is dead by then, so they speak from just before that.</p>}
 
-      {mode !== 'latest' && (
-        <div className="mt-3 flex flex-wrap gap-3">
-          <label className="min-w-0 flex-1 basis-56 text-sm font-semibold text-ink-2">
-            They have lived until the end of
-            <select className="field mt-1 w-full font-normal text-ink" value={scene} onChange={e => setScene(e.target.value)}>
-              {chaptersOf(project).map((c, i) => c.scenes.some(s => s.words > 0) && (
-                <optgroup key={c.id} label={`Chapter ${i + 1}: ${c.title}`}>
-                  {c.scenes.filter(s => s.words > 0).map((s, n, all) => (
-                    <option key={s.id} value={s.id}>{all.length === 1 ? `Chapter ${i + 1}: ${c.title}` : n === all.length - 1 ? `${s.title} (end of chapter ${i + 1})` : s.title}</option>
+      {open && (
+        <section id="what-they-know" aria-label={`What ${name} knows`} className="pop-in mt-5 space-y-5 rounded-xl border border-line p-4 sm:p-5">
+          <div>
+            <Segmented
+              label="What they know" value={mode} onChange={pick} className="w-fit max-w-full"
+              options={[{ id: 'latest', label: 'Latest' }, { id: 'moment', label: 'A moment' }, { id: 'own', label: 'My own' }]}
+            />
+            <p className="mt-2.5 text-ink-2">{MODES[mode]}</p>
+          </div>
+          {mode !== 'latest' && (
+            <div className="flex flex-wrap gap-3">
+              <label className="min-w-0 flex-1 basis-56 font-semibold">
+                They have lived until the end of
+                <select className="field mt-1 w-full font-normal text-ink" value={scene} onChange={e => setScene(e.target.value)}>
+                  {chaptersOf(project).map((c, i) => c.scenes.some(s => s.words > 0) && (
+                    <optgroup key={c.id} label={`Chapter ${i + 1}: ${c.title}`}>
+                      {c.scenes.filter(s => s.words > 0).map((s, n, all) => (
+                        <option key={s.id} value={s.id}>{all.length === 1 ? `Chapter ${i + 1}: ${c.title}` : n === all.length - 1 ? `${s.title} (end of chapter ${i + 1})` : s.title}</option>
+                      ))}
+                    </optgroup>
                   ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          {own && (
-            <div className="min-w-0 flex-1 basis-56 text-sm font-semibold text-ink-2">
-              Pages they remember word for word
-              <ChapterPick chapters={chapters} picked={chapters.map(c => c.no).filter(no => !pages || pages.includes(no))} onPick={setPages} />
+                </select>
+              </label>
+              {own && (
+                <div className="min-w-0 flex-1 basis-56 font-semibold">
+                  Pages they remember word for word
+                  <ChapterPick chapters={chapters} picked={chapters.map(c => c.no).filter(no => !pages || pages.includes(no))} onPick={setPages} />
+                </div>
+              )}
+              {own && (
+                <label className="w-full font-semibold">
+                  They also know
+                  <textarea className="field mt-1 w-full resize-none font-normal text-ink [field-sizing:content]" rows={1} maxLength={1_000} value={told} onChange={e => setTold(e.target.value)} placeholder="Someone has just told them that…" />
+                </label>
+              )}
             </div>
           )}
-          {own && (
-            <label className="w-full text-sm font-semibold text-ink-2">
-              They also know
-              <textarea className="field mt-1 w-full resize-none font-normal text-ink [field-sizing:content]" rows={1} maxLength={1_000} value={told} onChange={e => setTold(e.target.value)} placeholder="Someone has just told them that…" />
-            </label>
+          <AskReading project={project} again />
+          {unread.length > 0 && (
+            <p className="text-ink-2">
+              {unread.length === 1 ? `Chapter ${unread[0]} hasn’t` : `${unread.length} chapters haven’t`} been read closely yet. There, {name} may remember a little too much or too little.
+            </p>
           )}
-        </div>
-      )}
-      {past && <p className="mt-3 text-sm text-draft">{name} is dead by then, so they speak from just before that.</p>}
-
-      <div className="mt-4 space-y-3">
-        <AskReading project={project} again />
-        {unread.length > 0 && (
-          <p className="text-sm text-ink-3">
-            {unread.length === 1 ? `Chapter ${unread[0]} hasn’t` : `${unread.length} chapters haven’t`} been read closely yet. There, {name} goes by where the page names them, and may remember a little too much or too little.
-          </p>
-        )}
-        {recalled.length > 0 && (
-          <p className="text-sm text-ink-3">
-            {name} remembers {recalled.length === 1 ? 'one talk' : `${recalled.length} talks`} with you. It is no part of your story.{' '}
-            <button
-              type="button" className="font-semibold text-ink-2 hover:text-ink"
-              onClick={() => {
-                app(library.recallDropped({ project: project.id, ids: recalled.map(t => t.id) }))
-                setKept(undefined)
-                notify(`${name} has forgotten your talks`, () => recalled.forEach(talk => app(library.recalled({ project: project.id, talk }))))
-              }}
-            >
-              Make them forget
-            </button>
-          </p>
-        )}
-        {unclear.length > 0 && !own && <Unclear project={project} person={person} items={unclear} />}
-        <button type="button" aria-expanded={open} className="flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink" onClick={() => setOpen(!open)}>
-          <ChevronDown aria-hidden className={cn('h-4 w-4 transition-transform', !open && '-rotate-90')} /> What {name} knows here
-        </button>
-        {open && (
+          {recalled.length > 0 && (
+            <p className="text-ink-2">
+              {name} remembers {recalled.length === 1 ? 'one talk' : `${recalled.length} talks`} with you. It is no part of your story.{' '}
+              <button
+                type="button" className="font-semibold text-ink hover:underline"
+                onClick={() => {
+                  app(library.recallDropped({ project: project.id, ids: recalled.map(t => t.id) }))
+                  setKept(undefined)
+                  notify(`${name} has forgotten your talks`, () => recalled.forEach(talk => app(library.recalled({ project: project.id, talk }))))
+                }}
+              >
+                Make them forget
+              </button>
+            </p>
+          )}
+          {unclear.length > 0 && !own && <Unclear project={project} person={person} items={unclear} />}
           <WhatTheyKnow
             project={project} person={person} mind={mind}
             own={own ? {
@@ -267,8 +291,8 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
               hide: id => { setAllow(allow.filter(a => a !== id)); setHide(turn(hide, id)) },
             } : undefined}
           />
-        )}
-      </div>
+        </section>
+      )}
 
       <div className="mt-8" role="log" aria-label={`Talk with ${name}`} aria-busy={busy}>
         {!lines.length && <Starters ideas={questionsFor(project, person, mind)} onPick={ask} />}
@@ -341,7 +365,7 @@ function Unclear({ project, person, items }: { project: Project; person: Entity;
   const name = shortName(person)
   const [item] = items
   return (
-    <section aria-label="A question for you" className="rounded-xl bg-draft-wash px-4 py-3 text-sm">
+    <section aria-label="A question for you" className="rounded-xl bg-draft-wash px-4 py-3">
       <p className="font-semibold">Does {name} know this?</p>
       <p className="mt-1">{item.text}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">

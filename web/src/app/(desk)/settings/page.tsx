@@ -2,6 +2,7 @@
 
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { AiChoices } from '@/components/settings/ai-choices'
 import { AiOrder } from '@/components/settings/ai-order'
 import { AiRow } from '@/components/settings/ai-row'
 import { DeleteAccount } from '@/components/settings/delete-account'
@@ -17,8 +18,9 @@ import { onShelf } from '@/store/bin'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { useUser } from '@/lib/useUser'
-import { type AiId, aiList, aiOf, browserKeys, rearranged, usableOf } from '@/utils/ais'
+import { type AiId, aiOf, browserKeys, rearranged, usableOf } from '@/utils/ais'
 import { cn, num } from '@/utils/text'
+import { themes } from '@/utils/theme'
 
 const jobs: { id: keyof Prefs['models']; name: string }[] = [
   { id: 'writing', name: 'Writing and rewriting' },
@@ -59,12 +61,12 @@ export default function SettingsPage() {
 
         <Section
           title="Your co-writer"
-          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, or nothing if it runs on your computer. New to this? Gemini and Groq let you start for free, within limits."
+          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, if anything."
         >
           {user && <SaveKeys className="mb-6 rounded-lg bg-desk-soft p-5" />}
           <AiOrder
             ids={usable.map(a => a.id)}
-            rest={[...new Set([...off, ...aiList])].filter(a => !usable.includes(a)).map(a => a.id)}
+            rest={off.map(a => a.id)}
             onOrder={next => set(rearranged(mine, prefs, next))}
           >
             {(id, grip) => {
@@ -84,6 +86,18 @@ export default function SettingsPage() {
               )
             }}
           </AiOrder>
+          <div className={cn(usable.length + off.length > 0 && 'mt-5 border-t border-line pt-5')}>
+            <AiChoices without={[...usable, ...off].map(a => a.id)}>
+              {id => (
+                <AiRow
+                  ai={aiOf(id)}
+                  blocked={prefs.localOnly && !aiOf(id).start}
+                  inUse={false}
+                  onUse={() => {}}
+                />
+              )}
+            </AiChoices>
+          </div>
           <div className="mt-4 grid text-sm text-ink-3 [&>p]:[grid-area:1/1]">
             {/* Holds the space until it is known who is here, and when the text changes. */}
             <p aria-hidden className="invisible">
@@ -194,8 +208,8 @@ export default function SettingsPage() {
               value={prefs.font}
               onChange={font => set({ font })}
               options={[
-                { id: 'modern', label: 'Modern' },
                 { id: 'classic', label: <span className="font-serif">Classic</span> },
+                { id: 'modern', label: 'Modern' },
                 { id: 'typewriter', label: <span className="font-typewriter">Typewriter</span> },
               ]}
             />
@@ -224,10 +238,7 @@ export default function SettingsPage() {
               label="Light or dark"
               value={prefs.theme}
               onChange={theme => set({ theme })}
-              options={[
-                { id: 'light', label: 'Light' },
-                { id: 'dark', label: 'Dark' },
-              ]}
+              options={themes}
             />
             <div className="space-y-5 border-t border-line pt-6">
               <Switch
@@ -250,6 +261,7 @@ export default function SettingsPage() {
           </div>
         </Section>
 
+        {onShelf(projects).length > 0 && (
         <Section title="Words a day" lead="A small goal you can keep beats a big one you can’t.">
           <div className="space-y-3">
             {onShelf(projects).map(p => (
@@ -274,6 +286,7 @@ export default function SettingsPage() {
             ))}
           </div>
         </Section>
+        )}
 
         <Section
           title="Your writing"

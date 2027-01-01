@@ -213,7 +213,12 @@ const layer = record<Layer>({
   known: names,
 })
 const learned = record<Learned>({ text: words, chapter: or(count, 1), wrong: yes, belief: yes, until: count })
+/** Only a picture held in the copy itself. One from the web would tell its owner when the story is opened. */
+const ART = /^data:image\/(?:jpeg|png|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+const picture = (v: unknown) => (typeof v === 'string' && ART.test(v) ? v : undefined)
+
 const entity = record<Entity>({
+  portrait: picture,
   id: id('entry'),
   kind: or(one('character', 'location', 'item', 'faction', 'lore'), 'character'),
   name: or(text, 'No name'),
@@ -394,9 +399,6 @@ const follows = record<Follows>({
   apart: maybeList(text),
 })
 
-/** Only a picture held in the copy itself. One from the web would tell its owner when the story is opened. */
-const ART = /^data:image\/(?:jpeg|png|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/
-
 const blank = emptyProject('', '', '', 0)
 const project = record<Project>({
   id: words,
@@ -404,7 +406,7 @@ const project = record<Project>({
   binned: count,
   genre: words,
   author: text,
-  art: v => (typeof v === 'string' && ART.test(v) ? v : undefined),
+  art: picture,
   target: or(count, blank.target),
   planned: or(count, blank.planned),
   dailyGoal: or(count, blank.dailyGoal),

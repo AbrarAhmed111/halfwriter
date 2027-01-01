@@ -18,6 +18,7 @@ import {
   SquarePen,
   TriangleAlert,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from '@/components/shell/nav'
 import { useState } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
@@ -28,11 +29,12 @@ import { IconButton } from '@/components/ui/tip'
 import { desk, type Font, type Panel } from '@/store/deskSlice'
 import { useApp, usePrefs, useStore } from '@/store/hooks'
 import { chapterWords, cn, num, type Place } from '@/utils/text'
+import { themes } from '@/utils/theme'
 import type { Project } from '@/utils/types'
 
 const fonts: { id: Font; label: string; family: string }[] = [
-  { id: 'modern', label: 'Modern', family: 'font-sans' },
   { id: 'classic', label: 'Classic', family: 'font-serif' },
+  { id: 'modern', label: 'Modern', family: 'font-sans' },
   { id: 'typewriter', label: 'Typewriter', family: 'font-typewriter' },
 ]
 
@@ -89,9 +91,10 @@ export function WriteHeader({
       {/* A panel beside the page takes its room from here, so what gives way goes by this width and not the screen’s. */}
       <div className="flex h-full items-center gap-1 [container-type:inline-size]">
       <SidebarButton />
-      <p className="tnum flex min-w-0 items-center gap-3 truncate pl-2 text-ink-3">
+      <p className="tnum flex min-w-0 items-center gap-3 truncate pl-2 text-ink-3 [@container(max-width:19rem)]:opacity-0">
         <span className="shrink-0 font-semibold text-ink">
-          Chapter {place.chapterNo}
+          <span className="[@container(max-width:24rem)]:sr-only">Chapter </span>
+          {place.chapterNo}
         </span>
         <span className="max-sm:hidden [@container(max-width:36rem)]:hidden">
           {num(chapterWords(place.chapter))} words
@@ -150,11 +153,6 @@ export function WriteHeader({
               onSelect: onDetails,
             },
             {
-              label: 'Edit this chapter',
-              icon: <SpellCheck />,
-              onSelect: () => router.push(`/projects/${project.id}/edit`),
-            },
-            {
               label: 'Older versions',
               icon: <History />,
               onSelect: () => router.push(`/projects/${project.id}/history`),
@@ -176,6 +174,15 @@ export function WriteHeader({
           }
         />
         <span className="mx-1 h-5 w-px bg-line max-sm:hidden" />
+        <Link
+          href={`/projects/${project.id}/edit`}
+          aria-label="Edit this chapter"
+          title="Edit this chapter"
+          className="flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10"
+        >
+          <SpellCheck className="h-[18px] w-[18px]" />
+          <span className="max-sm:hidden [@container(max-width:36rem)]:hidden">Edit</span>
+        </Link>
         {side(
           'notes',
           'Notes',
@@ -283,10 +290,7 @@ function PageLook({
           label="Light or dark"
           value={prefs.theme}
           onChange={theme => set({ theme })}
-          options={[
-            { id: 'light', label: 'Light' },
-            { id: 'dark', label: 'Dark' },
-          ]}
+          options={themes}
         />
         <Switch
           label="Fade other paragraphs"

@@ -12,6 +12,7 @@ import { Cover } from '@/components/story/cover'
 import { NewStory, useNewStory } from '@/components/story/new-story'
 import { StorySettings } from '@/components/story/story-settings'
 import { Progress } from '@/components/ui/bits'
+import { Example, PageExample } from '@/components/ui/example'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
 import { notify } from '@/components/ui/toast'
@@ -59,7 +60,8 @@ export default function StoriesPage() {
         {latest ? (
           <Latest project={latest} onSettings={setEditing} onConnect={setConnecting} />
         ) : (
-          <section className="mt-8 rounded-2xl bg-paper p-8 shadow-sheet sm:p-12">
+          <section className="mt-8 grid items-center gap-x-12 gap-y-10 rounded-2xl bg-paper p-6 shadow-sheet sm:p-12 lg:grid-cols-[1fr_26rem]">
+            <div>
             <p className="max-w-lg text-lg text-ink-2">
               You don’t need a plan. Pick what kind of story it is, write one sentence, and your
               co-writer helps from there.
@@ -72,6 +74,10 @@ export default function StoriesPage() {
                 Bring in my writing
               </LinkButton>
             </div>
+            </div>
+            <Example className="m-0 max-w-none p-0">
+              <PageExample />
+            </Example>
           </section>
         )}
 

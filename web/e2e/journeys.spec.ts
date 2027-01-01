@@ -94,6 +94,7 @@ test('a character answers, and remembers only when told to', async ({ page }) =>
   await expect(page.getByText('The ferry is all I have.')).toBeVisible()
   expect(asked.some(j => j.task === 'meet')).toBe(true)
   await page.getByRole('button', { name: 'Let Mara remember it' }).click()
+  await page.getByRole('button', { name: 'What Mara knows' }).click()
   await expect(page.getByText('Mara remembers one talk with you')).toBeVisible()
   await page.getByRole('button', { name: 'Make them forget' }).click()
   await expect(page.getByText('Mara remembers one talk with you')).toBeHidden()

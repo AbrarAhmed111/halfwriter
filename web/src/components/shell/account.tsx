@@ -20,6 +20,7 @@ import { useUser } from '@/lib/useUser'
 import { desk } from '@/store/deskSlice'
 import { useApp, usePrefs } from '@/store/hooks'
 import { signOut } from '@/store/keep'
+import { useLook } from '@/utils/theme'
 import { useRouter } from './nav'
 
 /** The writer's picture. Their initials show until it loads, and when it can't. */
@@ -46,7 +47,7 @@ function Face({ initials, picture }: { initials?: string; picture?: string }) {
 export function AccountMenu({ wide }: { wide?: boolean }) {
   const app = useApp()
   const router = useRouter()
-  const dark = usePrefs().theme === 'dark'
+  const dark = useLook(usePrefs().theme) === 'dark'
   const user = useUser()
   const person = user && personOf(user)
   // Blank until we know, so a signed-in name never flashes as signed out.

@@ -48,6 +48,15 @@ export const aiList: AiInfo[] = [
 
 export const aiOf = (id: AiId) => aiList.find(a => a.id === id)!
 
+/** The ones most writers want, by what matters to them. */
+export const aiGroups: { title: string; hint: string; ids: AiId[] }[] = [
+  { title: 'Start free', hint: 'A free key is enough to begin, within daily limits.', ids: ['gemini', 'groq'] },
+  { title: 'Best quality', hint: 'You pay the AI company for what you use.', ids: ['anthropic', 'openai'] },
+  { title: 'On my computer', hint: 'Free, and your writing never leaves it. Needs a strong computer.', ids: ['ollama', 'lmstudio'] },
+]
+
+export const otherAis = aiList.map(a => a.id).filter(id => !aiGroups.some(g => g.ids.includes(id)))
+
 export const MAX_KEYS = 20
 
 /** Why a key is sitting out, and until when. No end means until it is replaced. */

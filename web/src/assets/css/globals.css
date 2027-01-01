@@ -304,6 +304,19 @@
   text-indent: 1.6em;
 }
 
+/* A scene break, set the way printed books set one. */
+.manuscript .ProseMirror hr {
+  width: 2.75rem;
+  height: 4px;
+  margin: 2.1em auto;
+  border: 0;
+  background: radial-gradient(circle, rgb(var(--ink-3)) 2px, transparent 2.1px) center / 1.1rem 4px;
+}
+.manuscript .ProseMirror hr.ProseMirror-selectednode {
+  border-radius: 2px;
+  outline: 2px solid rgb(var(--pencil));
+  outline-offset: 8px;
+}
 .manuscript .ProseMirror p.is-empty:first-child::before {
   content: attr(data-placeholder);
   color: rgb(var(--ink-3));

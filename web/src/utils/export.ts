@@ -177,7 +177,7 @@ export const storyBible = (project: Project) =>
   JSON.stringify(
     {
       project: project.title,
-      entries: project.entities,
+      entries: project.entities.map(({ portrait: _, ...entity }) => entity),
       facts: project.facts,
       threads: project.threads,
       timeline: project.events,

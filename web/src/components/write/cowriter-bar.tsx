@@ -1,9 +1,9 @@
 'use client'
 
-import { ArrowUp, Lightbulb, RefreshCw } from 'lucide-react'
+import { ArrowUp, Lightbulb, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AiMark } from '@/components/ui/ai-mark'
-import { Button } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { Keys } from '@/components/ui/bits'
 import type { Made } from '@/utils/ais'
 import { cn } from '@/utils/text'
@@ -12,6 +12,16 @@ export interface Offer {
   kind: 'lines' | 'change'
   done: boolean
   ai?: Made
+}
+
+/** Why the co-writer couldn't do what it was asked. */
+export interface Problem {
+  text: string
+  /** Something in Settings would help, so the way there is offered. */
+  settings?: boolean
+  again?: () => void
+  /** It was about words on the page, and means nothing once those change. */
+  passage?: boolean
 }
 
 /** The co-writer’s sign: a blue caret. It blinks while the co-writer is writing. */
@@ -39,6 +49,7 @@ export const Caret = ({
 export function CowriterBar({
   offer,
   slip,
+  problem,
   ideas,
   blank,
   chatting,
@@ -48,10 +59,12 @@ export function CowriterBar({
   onKeep,
   onAnother,
   onDrop,
+  onDismiss,
 }: {
   offer: Offer | null
   /** Something to look at before keeping what is offered. */
   slip?: string | null
+  problem?: Problem | null
   ideas: string[]
   blank: boolean
   /** The chat is open beside the page, so the bar doesn’t repeat its input. */
@@ -62,6 +75,8 @@ export function CowriterBar({
   onKeep: () => void
   onAnother: () => void
   onDrop: () => void
+  /** Closes what went wrong. */
+  onDismiss: () => void
 }) {
   const [text, setText] = useState('')
   const [browsing, setBrowsing] = useState(false)
@@ -85,7 +100,7 @@ export function CowriterBar({
     }
   }, [browsing])
 
-  if (focus && !offer) return null
+  if (focus && !offer && !problem) return null
   // Clicking a button here must not take the caret out of the page.
   const hold = (e: React.MouseEvent) => e.preventDefault()
 
@@ -135,6 +150,41 @@ export function CowriterBar({
         </p>
       )}
 
+      {!offer && problem && (
+        <div
+          role="alert"
+          onMouseDown={hold}
+          className="pop-in pointer-events-auto mb-2.5 w-full max-w-[36rem] rounded-xl bg-raised p-4 shadow-pop"
+        >
+          <div className="flex items-start gap-3">
+            <TriangleAlert aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-draft" />
+            <p className="min-w-0 flex-1 break-words text-md font-medium">{problem.text}</p>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onDismiss}
+              className="-mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10 coarse:w-10"
+            >
+              <X className="h-[18px] w-[18px]" />
+            </button>
+          </div>
+          {(problem.again || problem.settings) && (
+            <div className="mt-3 flex flex-wrap gap-2 pl-8">
+              {problem.again && (
+                <Button size="sm" look="cowriter" onClick={problem.again}>
+                  Try again
+                </Button>
+              )}
+              {problem.settings && (
+                <LinkButton size="sm" href="/settings">
+                  Open Settings
+                </LinkButton>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {offer ? (
         <div
           role="group"
@@ -177,7 +227,7 @@ export function CowriterBar({
             </Button>
           )}
         </div>
-      ) : (
+      ) : focus ? null : (
         <form
           className={cn(
             'pointer-events-auto flex items-center gap-1.5 rounded-full bg-raised p-2 shadow-pop',

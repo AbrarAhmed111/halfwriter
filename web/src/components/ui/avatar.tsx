@@ -19,17 +19,23 @@ const icons = { location: MapPin, item: Gem, faction: Shield, lore: Scroll }
 const sizes = {
   sm: 'h-8 w-8 text-xs [&_svg]:h-4 [&_svg]:w-4',
   md: 'h-11 w-11 text-base [&_svg]:h-5 [&_svg]:w-5',
+  card: 'h-14 w-14 text-lg [&_svg]:h-6 [&_svg]:w-6',
   lg: 'h-16 w-16 text-xl [&_svg]:h-7 [&_svg]:w-7',
 }
 
-/** People get their initial in a colour of their own. Places and things get an icon. */
+/** A picture of them when there is one. Or else people get their initial in a colour of their own. Places and things get an icon. */
 export function Avatar({
   entity,
   size = 'md',
 }: {
-  entity: Pick<Entity, 'kind' | 'name'>
+  entity: Pick<Entity, 'kind' | 'name' | 'portrait'>
   size?: keyof typeof sizes
 }) {
+  if (entity.portrait)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- it is already small, and kept in the story
+      <img src={entity.portrait} alt="" className={cn('shrink-0 rounded-full object-cover', sizes[size])} />
+    )
   const hue = hueOf(entity.name)
   const Icon = entity.kind === 'character' ? null : icons[entity.kind]
   return (

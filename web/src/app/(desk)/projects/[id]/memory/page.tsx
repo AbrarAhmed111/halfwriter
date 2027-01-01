@@ -8,9 +8,10 @@ import { Block } from '@/components/story/parts'
 import { whereIs } from '@/components/story/refs'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
+import { tellProblem } from '@/components/settings/problem'
 import { Progress, Switch } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
-import { notifyDone, notifyOops } from '@/components/ui/toast'
+import { notifyDone } from '@/components/ui/toast'
 import { remember, rememberTalk, type Chunk, type ChunkKind } from '@/memory/chunks'
 import { embedderFor } from '@/memory/embedders'
 import { findWords, ready } from '@/memory/search'
@@ -22,7 +23,6 @@ import { aiOf } from '@/utils/ais'
 import type { Run } from '@/store/memorySlice'
 import { cn, num } from '@/utils/text'
 import type { Project, Talk } from '@/utils/types'
-import { WriterError } from '@/utils/writer'
 
 const none: never[] = []
 const noTalks: Talk[] = []
@@ -103,7 +103,7 @@ export default function MemoryPage() {
           ))}
           {!shown.length && <li className="py-6 text-ink-2">{read ? 'Nothing about that yet.' : 'Reading your story…'}</li>}
           {shown.length > MOST && (
-            <li className="py-3 text-sm text-ink-3">And {num(shown.length - MOST)} more. Search for something to narrow it down.</li>
+            <li className="py-3 text-ink-2">And {num(shown.length - MOST)} more. Search for something to narrow it down.</li>
           )}
         </ul>
       )}
@@ -113,7 +113,7 @@ export default function MemoryPage() {
       <div className="mt-10">
         <Upkeep count={chunks.length} />
         <details className="group mb-14">
-          <summary className="cursor-pointer rounded font-semibold text-ink-2 hover:text-ink">Details: what was read for each answer, and what it used</summary>
+          <summary className="cursor-pointer rounded font-semibold text-ink-2 hover:text-ink">What was read for each answer, and what it used</summary>
           <div className="mt-6">
         <Block title="What your co-writer read" hint="What it was given for each answer, and why. It never gets more than it needs.">
           {runs.map((r, i) => (
@@ -152,7 +152,7 @@ function Matters({ project, onOpen }: { project: Project; onOpen: (group: string
           <li key={r.many}>
             <Link href={r.href} className="flex flex-wrap items-baseline justify-between gap-x-6 py-3 hover:text-pencil">
               <span className="tnum text-md font-semibold">{num(r.n)} {r.n === 1 ? r.one : r.many}</span>
-              {r.note && <span className="text-sm text-ink-3">{r.note}</span>}
+              {r.note && <span className="text-ink-2">{r.note}</span>}
             </Link>
           </li>
         ))}
@@ -169,7 +169,7 @@ function Found({ chunk: c }: { chunk: Chunk }) {
   const long = c.body.length > 220
   return (
     <li className="border-b border-line py-3">
-      <p className="tnum flex flex-wrap items-center gap-x-2 text-sm font-semibold text-ink-3">
+      <p className="tnum flex flex-wrap items-center gap-x-2 font-semibold text-ink-2">
         {names[c.kind]}
         {c.title && c.kind !== 'talk' && <span className="text-ink">{c.title}</span>}
         {c.status === 'proposed' && <span className="text-pencil">Just an idea</span>}
@@ -215,7 +215,7 @@ function Upkeep({ count }: { count: number }) {
       await summarise(project.id, setLeft, control.signal)
       if (!control.signal.aborted) notifyDone('Your chapter summaries are up to date')
     } catch (error) {
-      notifyOops(error instanceof WriterError ? error.message : 'Something went wrong. Try again.')
+      tellProblem(error, () => void sum())
     }
     setLeft(0)
   }
@@ -228,7 +228,7 @@ function Upkeep({ count }: { count: number }) {
             <p className="font-semibold">Chapter summaries</p>
             <p className="text-ink-2">
               {wanting
-                ? `${wanting === 1 ? '1 chapter needs' : `${wanting} chapters need`} a new summary. They are how your co-writer keeps the whole book in mind. Your AI reads each of those chapters once.`
+                ? `${wanting === 1 ? '1 chapter needs' : `${wanting} chapters need`} a new summary, so your co-writer keeps the whole book in mind. Your AI reads each one once.`
                 : 'Up to date.'}
             </p>
           </div>
@@ -240,7 +240,7 @@ function Upkeep({ count }: { count: number }) {
         </div>
         <Switch
           label="Keep them up to date by itself"
-          hint="Your AI reads a chapter again some time after you change it, which uses your tokens. A summary you wrote yourself is never replaced."
+          hint="Your AI reads a chapter again after you change it, which uses your tokens. Summaries you wrote stay."
           on={project.summaries === 'auto'}
           onChange={on => app(library.projectEdited({ project: project.id, change: { summaries: on ? 'auto' : 'off' } }))}
         />
@@ -250,13 +250,13 @@ function Upkeep({ count }: { count: number }) {
             <p className="max-w-[60ch] text-ink-2">
               {owner ? (
                 <>
-                  Off. Your co-writer finds things by their words and by who is in them.{' '}
+                  Off. Your co-writer goes by exact words and names.{' '}
                   {meaner
-                    ? `${aiOf(meaner).name} can also find what is said in other words. It reads each piece of your story once, and that uses your tokens.`
+                    ? `${aiOf(meaner).name} can also find the same thing said differently. It reads your story once, which uses your tokens.`
                     : <>No AI you connected can search by meaning. See <Link href="/settings" className="font-semibold underline underline-offset-2">Settings</Link>.</>}
                 </>
               ) : (
-                'Sign in to search by meaning too. Until then, your co-writer finds things by their words and by who is in them.'
+                'Sign in to use this. Until then, your co-writer goes by exact words and names.'
               )}
             </p>
           ) : indexing ? (
@@ -328,12 +328,12 @@ function Totals({ runs }: { runs: Run[] }) {
       <dl className="mt-8 grid grid-cols-2 gap-5 sm:grid-cols-3">
         {facts.map(([name, value]) => (
           <div key={name}>
-            <dt className="text-sm text-ink-3">{name}</dt>
+            <dt className="text-ink-2">{name}</dt>
             <dd className="tnum text-xl font-bold tracking-tight">{value}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-sm text-ink-3">
+      <p className="mt-4 text-ink-2">
         “Not sent” compares with giving the AI your whole story every time.
         {unpriced > 0 && ` We don’t know the price of the AI behind ${unpriced === 1 ? '1 answer' : `${num(unpriced)} answers`}.`}
       </p>

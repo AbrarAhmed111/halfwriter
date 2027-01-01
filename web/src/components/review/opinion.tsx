@@ -2,6 +2,7 @@
 
 import { Square } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { useRouter } from '@/components/shell/nav'
 import { Page } from '@/components/shell/page'
 import { Quoted, Source } from '@/components/story/source'
@@ -103,7 +104,7 @@ export default function Opinion({ project }: { project: Project }) {
           Once there is something on the page, your co-writer can tell you how it reads.
         </Empty>
       ) : !connected && !review?.at ? (
-        <Empty title="Connect an AI to hear what it thinks" action={<LinkButton look="primary" href="/settings">Open Settings</LinkButton>}>
+        <Empty title="Connect an AI to hear what it thinks" action={<ConnectButton />}>
           It reads your book as an editor would: voices, dialogue, plot, pacing, and where you tell instead of show.
         </Empty>
       ) : !review?.at && !open.length ? (
@@ -126,7 +127,7 @@ export default function Opinion({ project }: { project: Project }) {
               </p>
               {connected
                 ? <Button look="cowriter" onClick={() => void reviewBook(project.id)}>Read what’s new</Button>
-                : <LinkButton href="/settings">Connect an AI</LinkButton>}
+                : <ConnectButton look="outline" />}
             </div>
           )}
           {open.length > 0 && (

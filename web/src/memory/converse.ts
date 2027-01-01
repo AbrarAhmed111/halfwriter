@@ -1,4 +1,5 @@
-import { notifyDone, notifyOops } from '@/components/ui/toast'
+import { tellProblem } from '@/components/settings/problem'
+import { notifyDone } from '@/components/ui/toast'
 import { asksToChange, asksToSave, asksToWrite, asksWhatChanged, draftFor, goesOnAbout, lastChanged, onlyAsks, refusesToWrite, tellsMore, wantsWritten, wishesOf } from '@/components/write/asks'
 import { takeCites } from '@/components/write/context'
 import { apart, askedOf, historyOf, present } from '@/components/write/history'
@@ -283,7 +284,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     if (was) {
       // What was there stays, and going on can be tried again.
       end(() => was)
-      return notifyOops(error instanceof WriterError ? error.message : 'Something went wrong. Try again.')
+      return tellProblem(error)
     }
     end(() => ({ id: base.id, from: 'ai', cites: [], text: [error instanceof WriterError ? error.message : 'Something went wrong. Try again.'], failed: true, passing }))
   }

@@ -3,6 +3,7 @@
 import { BookmarkPlus, Check, Copy, Pencil, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Button, LinkButton } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/tip'
@@ -12,6 +13,7 @@ import { chapters, present } from '@/components/write/history'
 import { ask, canUndo, goOn, keepDraft, leftSomething, onPage, settleChange, settleNote, takeBack, type Where } from '@/memory/converse'
 import { readingLine } from '@/memory/reading'
 import { liveKey } from '@/store/memorySlice'
+import { anyConnected } from '@/store/aisSlice'
 import { useStore } from '@/store/hooks'
 import { clip } from '@/utils/cowriter'
 import { cn } from '@/utils/text'
@@ -255,9 +257,7 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
             </Button>
           )}
           {m.failed && !m.passing && (
-            <LinkButton href="/settings" size="sm">
-              Open Settings
-            </LinkButton>
+            <WayOut then={again && (() => act.again(again.text.join('\n'), again.id))} />
           )}
         </div>
       )}
@@ -301,6 +301,18 @@ const Answer = memo(function Answer({ project, at, message: m, shows, act, last,
     </div>
   )
 })
+
+/** Connects an AI when there is none, and then asks again. With one, its settings are what needs a look. */
+function WayOut({ then }: { then?: () => void }) {
+  const connected = useStore(s => anyConnected(s.ais))
+  return connected ? (
+    <LinkButton href="/settings" size="sm">
+      Open Settings
+    </LinkButton>
+  ) : (
+    <ConnectButton size="sm" then={then} />
+  )
+}
 
 /** What an answer changed in the notes, and what it would like to change. */
 function Changes({ message: m, act }: { message: Message; act: Acts }) {

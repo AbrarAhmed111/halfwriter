@@ -1,3 +1,4 @@
+import { titleLines } from '@/utils/cover'
 import { cn } from '@/utils/text'
 import type { Project } from '@/utils/types'
 
@@ -21,33 +22,23 @@ export function Cover({
         className={cn('block aspect-[2/3] rounded-lg object-cover', className)}
       />
     )
-  const words = title.split(' ')
   const plain = plains[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % plains.length]
-  const lines =
-    words.length > 2
-      ? [words.slice(0, -1).join(' '), words[words.length - 1]]
-      : words
-  const text = (
-    fill: string,
-    x: number,
-    y: number,
-    anchor: 'start' | 'middle' = 'start',
-  ) => (
+  const { size, lines } = titleLines(title)
+  const text = (fill: string, x: number, y: number) => (
     <text
       x={x}
       y={y}
-      textAnchor={anchor}
       style={{
         fontFamily: 'var(--font-ui)',
-        fontSize: 24,
+        fontSize: size,
         fontWeight: 700,
         letterSpacing: '-0.02em',
       }}
       fill={fill}
     >
       {lines.map((l, i) => (
-        <tspan key={i} x={x} dy={i ? 27 : 0}>
-          {l.length > 14 ? `${l.slice(0, 13)}…` : l}
+        <tspan key={i} x={x} dy={i ? size * 1.12 : 0}>
+          {l}
         </tspan>
       ))}
     </text>

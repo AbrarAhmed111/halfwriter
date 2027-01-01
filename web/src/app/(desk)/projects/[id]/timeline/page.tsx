@@ -2,6 +2,7 @@
 
 import { ChartSpline } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { AskReading } from '@/components/story/ask-reading'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
@@ -32,14 +33,22 @@ export default function TimelinePage() {
   const notes = useMemo(() => inStoryOrder(project.events), [project.events])
   const [picked, setPicked] = useState<'notes' | 'pages' | null>(null)
   const view = picked ?? (notes.length || !pages.length ? 'notes' : 'pages')
-  const events: (StoryEvent & { scene?: string; quote?: string; when?: string })[] = view === 'notes' ? notes : pages
+  const everything: (StoryEvent & { scene?: string; quote?: string; when?: string })[] = view === 'notes' ? notes : pages
+  /** Only what this person is part of. Empty stands for everyone. */
+  const [who, setWho] = useState('')
+  const cast = project.entities.filter(x => everything.some(e => e.who.includes(x.id)))
+  const only = cast.some(c => c.id === who) ? who : ''
+  const events = useMemo(() => (only ? everything.filter(e => e.who.includes(only)) : everything), [everything, only])
   const chapters = chaptersOf(project)
   const [active, setActive] = useState<string | null>(null)
   const [compare, setCompare] = useState(false)
   const rows = useRef<Record<string, HTMLLIElement | null>>({})
 
   // An event is out of order when a later one has already been told.
-  const late = useMemo(() => toldLate(events), [events])
+  const late = useMemo(() => {
+    const all = toldLate(everything)
+    return new Set(events.filter(e => all.has(e.id)).map(e => e.id))
+  }, [everything, events])
 
   /** What shares a date stands together. In a story without dates, that is everything. */
   const seasons = useMemo(() => {
@@ -61,7 +70,7 @@ export default function TimelinePage() {
           <>
             <Empty
               title="Your pages haven’t been read for this yet"
-              action={!connected && <LinkButton look="primary" href="/settings">Connect an AI</LinkButton>}
+              action={!connected && <ConnectButton />}
             >
               {connected
                 ? 'Your AI can read each scene once and line up what happens, in the order it happens. Or tell it the big moments in Brainstorm.'
@@ -106,12 +115,32 @@ export default function TimelinePage() {
       }
     >
       <div className="mb-8 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
         {pages.length > 0 && (
           <Segmented
             label="Which events" value={view} onChange={v => { setPicked(v); setActive(null) }}
             options={[{ id: 'notes', label: 'Big moments' }, { id: 'pages', label: 'Everything on your pages' }]}
           />
         )}
+        {cast.length > 1 && (
+          <select
+            aria-label="Whose events"
+            value={only}
+            onChange={e => {
+              setWho(e.target.value)
+              setActive(null)
+            }}
+            className="field w-auto max-w-full"
+          >
+            <option value="">Everyone</option>
+            {cast.map(c => (
+              <option key={c.id} value={c.id}>
+                Only {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+        </div>
         <AskReading project={project} />
       </div>
       {!events.length && <p className="text-ink-2">None in your notes yet.</p>}
@@ -264,9 +293,9 @@ export default function TimelinePage() {
       <div className="space-y-9">
         {seasons.map(s => (
           <section key={s.key}>
-            {s.label && <h2 className="mb-1 text-lg font-bold tracking-tight">{s.label}</h2>}
-            <ol className="-mx-3">
-              {s.events.map(e => (
+            {s.label && <h2 className="mb-3 text-lg font-bold tracking-tight">{s.label}</h2>}
+            <ol>
+              {s.events.map((e, i) => (
                 <li
                   key={e.id}
                   ref={el => {
@@ -274,23 +303,30 @@ export default function TimelinePage() {
                   }}
                   onPointerEnter={() => compare && setActive(e.id)}
                   className={cn(
-                    'flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg p-3 transition-colors',
+                    'relative flex flex-wrap items-start gap-x-5 gap-y-2 rounded-lg pb-7 pl-9 pr-3 transition-colors',
                     compare && e.id === active && 'bg-desk-soft',
                   )}
                 >
-                  {view === 'notes' && (
-                    <span className="tnum w-28 shrink-0 text-sm text-ink-3 max-sm:w-full">
-                      {e.day}
-                    </span>
+                  {/* The line runs from one marker to the next, and stops at the last. */}
+                  {i < s.events.length - 1 && (
+                    <span aria-hidden className="absolute bottom-[-0.4rem] left-[11px] top-[1.15rem] w-0.5 bg-line" />
                   )}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'absolute left-1.5 top-[0.4rem] h-3 w-3 rounded-full ring-4 ring-paper',
+                      late.has(e.id) ? 'border-[3px] border-key bg-paper' : 'bg-key',
+                    )}
+                  />
                   <div className="min-w-0 flex-1 basis-48">
+                    {view === 'notes' && e.day && <p className="tnum text-ink-2">{e.day}</p>}
                     <p className="text-md font-semibold">
                       {e.title}
                       <AiMark made={e.ai} className="ml-2 align-[-0.15em]" />
                     </p>
                     {e.detail && <p className="text-ink-2">{e.detail}</p>}
                     {view === 'notes' && notes.length > 1 && <Cause project={project} event={e} events={notes} />}
-                    {late.has(e.id) && <p className="text-sm text-ink-3">Readers find out later than it happens</p>}
+                    {late.has(e.id) && <p className="text-ink-2">Readers find out later than it happens</p>}
                   </div>
                   <span className="flex -space-x-2">
                     {e.who.map(w => {

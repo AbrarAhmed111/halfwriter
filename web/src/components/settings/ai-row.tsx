@@ -207,11 +207,13 @@ function Keys({
   const app = useApp()
   const keys = access?.keys ?? []
   const { secret, busy } = newKey
+  const [problem, setProblem] = useState('')
 
   const add = async () => {
     if (busy) return
-    const problem = cantAdd(access, secret)
-    if (problem) return notifyOops(problem)
+    const wrong = cantAdd(access, secret)
+    setProblem(wrong ?? '')
+    if (wrong) return
     const first = !keys.length
     setNewKey({ secret, open: true, busy: first ? 'Connecting' : 'Adding' })
     const result = await account.add(ai.id, secret)
@@ -219,7 +221,7 @@ function Keys({
     flushSync(() => setNewKey(afterAdd(result, secret)))
     if (result === 'left') return
     if (result !== 'added') {
-      return notifyOops(notAdded[result])
+      return setProblem(notAdded[result])
     }
     giveJobs(ai.id)
     notifyDone(first ? `${ai.name} is connected` : 'Key added')
@@ -307,10 +309,18 @@ function Keys({
               value={secret}
               maxLength={500}
               readOnly={Boolean(busy)}
-              onChange={e => setNewKey({ ...newKey, secret: e.target.value })}
+              onChange={e => {
+                setProblem('')
+                setNewKey({ ...newKey, secret: e.target.value })
+              }}
               placeholder="Your key"
             />
           </Field>
+          {problem && (
+            <p role="alert" className="mt-2 text-sm font-medium text-proof">
+              {problem}
+            </p>
+          )}
           <div className="mt-3 flex gap-2">
             <Button type="submit" look="primary" busy={Boolean(busy)} disabled={!secret.trim()}>
               {busy ?? (keys.length ? 'Add key' : 'Connect')}

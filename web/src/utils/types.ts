@@ -107,6 +107,8 @@ export interface Entity {
   aliases: string[]
   role: string
   summary: string
+  /** A small square picture of them, kept in the story. */
+  portrait?: string
   /** What happened to them before the story starts. */
   past?: string
   /** What drives them. */

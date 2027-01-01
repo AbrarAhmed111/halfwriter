@@ -12,7 +12,7 @@ jest.mock('@/utils/writer', () => ({ compose: mockCompose, WriterError: class Wr
 const mockSaid: string[] = []
 jest.mock('@/components/ui/toast', () => {
   const say = (text: string) => void mockSaid.push(text)
-  return { notify: say, notifyDone: say, notifyOops: say }
+  return { notify: say, notifyDone: say, notifyOops: say, notifyStuck: say }
 })
 const { canReadLess, checkStory, proseStamp, stopCheck, touched } = jest.requireActual<typeof import('../run')>('../run')
 

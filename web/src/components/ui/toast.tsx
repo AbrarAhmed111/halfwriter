@@ -1,14 +1,29 @@
 'use client'
 
 import toast from 'react-hot-toast'
+import { SAID } from '@/utils/said-id'
+import { Button } from './button'
 import { Tick } from './done'
 
 type Look = 'plain' | 'done' | 'oops'
 
 const UNDO = 6000
+/** Long enough to read what went wrong. */
+const OOPS = 7000
 let last = ''
 
+/** Read out by screen readers, which don't notice an element that arrives with its words already in it. */
+function say(text: string) {
+  // Tests and the server have no page to read from.
+  if (typeof document === 'undefined') return
+  const line = document.getElementById(SAID)
+  if (!line) return
+  line.textContent = ''
+  requestAnimationFrame(() => (line.textContent = text))
+}
+
 function show(text: string, look: Look, undo?: () => void) {
+  say(text)
   toast.dismiss(last)
   last = toast.custom(
     t => (
@@ -55,7 +70,7 @@ function show(text: string, look: Look, undo?: () => void) {
         )}
       </div>
     ),
-    { duration: undo ? UNDO : 2800, position: 'bottom-center' },
+    { duration: undo ? UNDO : look === 'oops' ? OOPS : 2800, position: 'bottom-center' },
   )
 }
 
@@ -69,3 +84,38 @@ export const notifyDone = (text: string, undo?: () => void) =>
 
 /** The same, for something that couldn’t be done. */
 export const notifyOops = (text: string) => show(text, 'oops')
+
+/** The same, for work the writer was waiting for. It stays until they close it or try again. */
+export function notifyStuck(text: string, again?: () => void) {
+  say(text)
+  toast.dismiss(last)
+  last = toast.custom(
+    t => (
+      <div
+        className={`toast w-[min(32rem,calc(100vw-2rem))] rounded-xl bg-raised p-4 text-base text-ink shadow-pop transition-opacity duration-200 ${
+          t.visible ? 'toast-in opacity-100' : 'opacity-0'
+        }`}
+      >
+        <p className="break-words font-medium">{text}</p>
+        <div className="mt-3 flex justify-end gap-1.5">
+          <Button size="sm" look="quiet" onClick={() => toast.dismiss(t.id)}>
+            Close
+          </Button>
+          {again && (
+            <Button
+              size="sm"
+              look="cowriter"
+              onClick={() => {
+                toast.dismiss(t.id)
+                again()
+              }}
+            >
+              Try again
+            </Button>
+          )}
+        </div>
+      </div>
+    ),
+    { duration: Infinity, position: 'bottom-center' },
+  )
+}

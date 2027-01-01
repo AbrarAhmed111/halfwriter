@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { FirstLine } from '@/components/landing/first-line'
+import { HowItWorks } from '@/components/landing/how-it-works'
 import { KnownNames } from '@/components/landing/known-names'
 import { LiveSheet } from '@/components/landing/live-sheet'
 import { TwoTruths } from '@/components/landing/two-truths'
@@ -11,6 +12,8 @@ import { LinkButton } from '@/components/ui/button'
 export const metadata: Metadata = {
   title: 'HalfWriter, a writing app with a co-writer built in',
 }
+
+const CODE = 'https://github.com/AbrarAhmed111/halfwriter'
 
 const promises = [
   [
@@ -36,9 +39,23 @@ export default function Home() {
     <div className="bg-desk">
       <header className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between px-5 sm:px-8">
         <Logo />
-        <LinkButton href="/signin" look="quiet" className="-mr-3">
-          Sign in
-        </LinkButton>
+        <nav aria-label="Main" className="flex items-center sm:gap-1">
+          <LinkButton href="#features" look="quiet" className="max-md:hidden">
+            Features
+          </LinkButton>
+          <LinkButton href="#how-it-works" look="quiet" className="max-md:hidden">
+            How it works
+          </LinkButton>
+          <LinkButton href={CODE} look="quiet" className="max-md:hidden">
+            GitHub
+          </LinkButton>
+          <LinkButton href="/signin" look="quiet" className="max-sm:px-2.5">
+            Sign in
+          </LinkButton>
+          <LinkButton href="/projects" look="primary" className="max-sm:px-3.5">
+            Start writing
+          </LinkButton>
+        </nav>
       </header>
 
       <main>
@@ -70,13 +87,17 @@ export default function Home() {
                     Start writing
                   </LinkButton>
                 </div>
+                <p className="mt-5 max-w-[44ch] text-white/90">
+                  Writing is free. The co-writer needs a key from an AI company, and Gemini and Groq
+                  have free ones to begin with.
+                </p>
               </div>
               <LiveSheet />
             </div>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24">
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-6 px-5 py-16 sm:px-8 sm:py-24">
           <h2 className="text-3xl font-bold tracking-[-0.025em] sm:text-4xl">
             It remembers everyone in your story
           </h2>
@@ -85,6 +106,11 @@ export default function Home() {
             what it knows.
           </p>
           <KnownNames />
+        </section>
+
+        <section id="how-it-works" className="mx-auto max-w-6xl scroll-mt-6 px-5 pb-20 pt-4 sm:px-8 sm:pb-28">
+          <h2 className="text-3xl font-bold tracking-[-0.025em] sm:text-4xl">How it works</h2>
+          <HowItWorks />
         </section>
 
         <section className="bg-paper">
@@ -129,6 +155,9 @@ export default function Home() {
           </Link>
           <Link href="/import" className="hover:text-ink">
             Bring in your writing
+          </Link>
+          <Link href={CODE} className="hover:text-ink">
+            The code on GitHub
           </Link>
           <Link href="/privacy" className="hover:text-ink">
             Privacy

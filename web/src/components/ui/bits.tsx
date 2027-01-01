@@ -98,7 +98,7 @@ export function Switch({
     <div className="flex items-start justify-between gap-6">
       <label htmlFor={id} className="min-w-0 cursor-pointer">
         <span className="block font-medium">{label}</span>
-        {hint && <span className="mt-0.5 block text-sm text-ink-3">{hint}</span>}
+        {hint && <span className="mt-0.5 block text-ink-2">{hint}</span>}
       </label>
       <Toggle id={id} on={on} onChange={onChange} />
     </div>

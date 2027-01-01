@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { removeImport, startImport } from '@/bible/run'
 import { ACCEPT, CannotRead, clean, sectionsOf, textOf } from '@/bible/source'
 import type { ImportLine } from '@/bible/types'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { useRouter } from '@/components/shell/nav'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
@@ -59,8 +60,7 @@ export function Start({ project, lines }: { project: Project; lines?: ImportLine
     <>
       {!connected && (
         <p className="mb-6 rounded-lg bg-draft-wash px-5 py-4">
-          Reading a story bible takes an AI.{' '}
-          <Link href="/settings" className="font-semibold underline">Connect one in Settings</Link> first.
+          Reading a story bible takes an AI. <ConnectButton size="sm" className="ml-2" />
         </p>
       )}
       {picked ? (

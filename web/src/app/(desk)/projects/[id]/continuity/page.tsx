@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { stands } from '@/check/conflicts'
 import { canReadLess, checkStory, isSameProse, stopCheck, touched } from '@/check/run'
 import { CheckTabs, viewOf } from '@/components/review/tabs'
+import { ConnectButton } from '@/components/settings/connect-button'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
 import { NoteLink } from '@/components/story/note-link'
@@ -20,6 +21,7 @@ import { Quoted, Source } from '@/components/story/source'
 import { useIssue } from '@/components/story/useIssue'
 import { Which, type Side } from '@/components/story/which'
 import { Empty } from '@/components/ui/bits'
+import { ClashExample, Example } from '@/components/ui/example'
 import { burst } from '@/components/ui/burst'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Seal } from '@/components/ui/done'
@@ -210,9 +212,7 @@ function Contradictions() {
         <Empty
           title="Connect an AI to check your story"
           action={
-            <LinkButton look="primary" href="/settings">
-              Open Settings
-            </LinkButton>
+            <ConnectButton />
           }
         >
           It reads your whole story and shows you what can’t both be true.
@@ -250,6 +250,12 @@ function Contradictions() {
               : ''}
           </Empty>
         </div>
+      )}
+
+      {!issue && !check && !checked && (
+        <Example>
+          <ClashExample />
+        </Example>
       )}
 
       {sorted.length > 0 && (

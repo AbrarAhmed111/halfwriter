@@ -7,6 +7,7 @@ import { desk, type Prefs } from './deskSlice'
 import { keyKeeper } from './keyKeeper'
 import created from './store'
 import { readSaved, STORAGE_KEY } from '@/utils/storage'
+import { lookOf, onDevice } from '@/utils/theme'
 
 const motion = () => import('@/components/ui/motion').then(m => m.default)
 
@@ -19,19 +20,21 @@ const Providers = ({ children }: { children: ReactNode }) => {
     // The stories themselves are opened by the desk pages, in keep.ts.
     store.dispatch(desk.prefsRestored(readSaved<{ prefs?: Prefs }>(STORAGE_KEY)?.prefs))
     const stopKeeper = keyKeeper.start()
-    const unsubscribe = store.subscribe(() => {
-      const next = store.getState()
+    const paint = () => {
+      const look = lookOf(store.getState().desk.prefs.theme)
       const root = document.documentElement
-      if (next.desk.prefs.theme !== root.dataset.theme) {
-        // Swap every colour at once instead of letting each element fade on its own.
-        root.classList.add('swapping')
-        root.dataset.theme = next.desk.prefs.theme
-        void root.offsetHeight
-        requestAnimationFrame(() => root.classList.remove('swapping'))
-      }
-    })
+      if (look === root.dataset.theme) return
+      // Swap every colour at once instead of letting each element fade on its own.
+      root.classList.add('swapping')
+      root.dataset.theme = look
+      void root.offsetHeight
+      requestAnimationFrame(() => root.classList.remove('swapping'))
+    }
+    const unsubscribe = store.subscribe(paint)
+    const unheard = onDevice(paint)
     return () => {
       unsubscribe()
+      unheard()
       stopKeeper()
     }
   }, [store])

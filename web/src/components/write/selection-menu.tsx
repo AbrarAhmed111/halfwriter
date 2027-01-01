@@ -1,14 +1,30 @@
 'use client'
 
 import type { Editor } from '@tiptap/react'
-import { ChevronDown, Italic, MessageCircle } from 'lucide-react'
-import { useState } from 'react'
+import { Bold, ChevronDown, Italic, MessageCircle, SeparatorHorizontal } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Floating, type Anchor } from '@/components/ui/overlay'
 import { actions, type ActionId } from '@/utils/cowriter'
 import { cn } from '@/utils/text'
 
 const item =
   'h-9 whitespace-nowrap rounded-full px-3.5 font-semibold transition-colors hover:bg-pencil-wash hover:text-pencil'
+
+/** Puts a scene break under the paragraph the selection ends in. The selected words stay as they are. */
+export const breakAfter = (editor: Editor) => {
+  const { $to } = editor.state.selection
+  const after = $to.depth ? $to.after(1) : $to.pos
+  const next = editor.state.doc.nodeAt(after)
+  // A break at the very end needs a line under it to go on writing.
+  const nodes = [{ type: 'horizontalRule' }, ...(next ? [] : [{ type: 'paragraph' }])]
+  if (next?.type.name === 'horizontalRule') return
+  editor
+    .chain()
+    .insertContentAt(after, nodes)
+    .setTextSelection(next ? $to.pos : after + 2)
+    .focus()
+    .run()
+}
 
 /** What the co-writer can do with the words that are selected. */
 export function SelectionMenu({
@@ -29,6 +45,32 @@ export function SelectionMenu({
 }) {
   const [more, setMore] = useState(false)
   const keep = (e: React.MouseEvent) => e.preventDefault()
+
+  const look = (label: string, icon: ReactNode, on: boolean | undefined, run: () => void) => (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={on}
+      onClick={run}
+      className={cn(
+        'grid h-9 w-9 place-items-center rounded-full transition-colors hover:bg-ink/[0.06] coarse:h-10 coarse:w-10 [&_svg]:h-[17px] [&_svg]:w-[17px]',
+        on && 'bg-key-wash',
+      )}
+    >
+      {icon}
+    </button>
+  )
+  const looks = (
+    <>
+      {look('Bold', <Bold />, editor.isActive('bold'), () => editor.chain().focus().toggleBold().run())}
+      {look('Italic', <Italic />, editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run())}
+      {look('Scene break after this', <SeparatorHorizontal />, undefined, () => {
+        breakAfter(editor)
+        onClose()
+      })}
+    </>
+  )
 
   return (
     <Floating
@@ -79,18 +121,7 @@ export function SelectionMenu({
           <MessageCircle className="h-[17px] w-[17px]" />
           Ask
         </button>
-        <button
-          type="button"
-          aria-label="Italic"
-          aria-pressed={editor.isActive('italic')}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={cn(
-            'grid h-9 w-9 place-items-center rounded-full transition-colors hover:bg-ink/[0.06] max-sm:hidden',
-            editor.isActive('italic') && 'bg-key-wash',
-          )}
-        >
-          <Italic className="h-[17px] w-[17px]" />
-        </button>
+        <span className="flex max-sm:hidden">{looks}</span>
       </div>
       {more && (
         <div
@@ -110,6 +141,8 @@ export function SelectionMenu({
           <button type="button" className={item} onClick={onEdit}>
             Edit change by change
           </button>
+          {/* There is no room for these beside the rest on a phone. */}
+          <span className="flex sm:hidden">{looks}</span>
         </div>
       )}
     </Floating>

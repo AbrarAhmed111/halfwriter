@@ -46,13 +46,15 @@ export class WriterError extends Error {
     message: string,
     /** The connection was at fault, so another try may work and Settings can't help. */
     readonly passing = false,
+    /** All that is missing is an AI to ask. */
+    readonly missing = false,
   ) {
     super(message)
   }
 }
 
 const problems = {
-  none: 'Connect an AI in Settings first.',
+  none: 'Connect an AI first.',
   local: 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.',
   server: 'We couldn’t reach HalfWriter’s server. Check your connection and try again.',
   settings: 'Your AI settings or your text didn’t fit. Check your models in Settings.',
@@ -202,10 +204,10 @@ export async function compose(
   },
 ): Promise<{ text: string; cut: boolean; ai?: Made } | null> {
   const { ais: mine, desk } = store.getState()
-  if (!anyConnected(mine)) throw new WriterError(problems.none)
+  if (!anyConnected(mine)) throw new WriterError(problems.none, false, true)
   const { localOnly, models, order } = desk.prefs
   if (localOnly && !aiList.some(a => a.start && isConnected(a.id, mine[a.id])))
-    throw new WriterError(problems.local)
+    throw new WriterError(problems.local, false, true)
   const job = typeof asked === 'function' ? await asked() : asked
   if (signal.aborted) return null
   const thinking = job.task !== 'lines' && job.task !== 'draft' && job.task !== 'rewrite' && job.task !== 'edit'

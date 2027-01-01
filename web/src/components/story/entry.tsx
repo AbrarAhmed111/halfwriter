@@ -1,15 +1,15 @@
 'use client'
 
-import { ArrowLeft, BookOpen, Check, Ellipsis, Lock, MessageCircle, Trash2, Unlink, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Camera, Check, Ellipsis, ImageOff, Lock, MessageCircle, Trash2, Unlink, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
 import { AiMark } from '@/components/ui/ai-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Segmented } from '@/components/ui/bits'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
-import { notify } from '@/components/ui/toast'
+import { notify, notifyDone, notifyOops } from '@/components/ui/toast'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { NATURE } from '@/utils/nature'
@@ -57,6 +57,15 @@ export function Entry({
       }),
     )
   const person = entity.kind === 'character'
+  const input = useRef<HTMLInputElement>(null)
+  const picture = async (file?: File) => {
+    if (!file) return
+    const { portraitOf } = await import('@/utils/cover')
+    const portrait = await portraitOf(file)
+    if (!portrait) return notifyOops('That picture can’t be opened. Try a JPG or PNG.')
+    set({ portrait })
+    notifyDone('Picture added', () => set({ portrait: entity.portrait }))
+  }
   const first = person ? firstName(entity.name) : entity.name
   const chapters = writtenChapters(project)
   const bonds = [
@@ -121,6 +130,23 @@ export function Entry({
                   ]
                 : []),
               {
+                label: entity.portrait ? 'Change picture' : 'Add a picture',
+                icon: <Camera />,
+                onSelect: () => input.current?.click(),
+              },
+              ...(entity.portrait
+                ? [
+                    {
+                      label: 'Remove picture',
+                      icon: <ImageOff />,
+                      onSelect: () => {
+                        set({ portrait: undefined })
+                        notify('Picture removed', () => set({ portrait: entity.portrait }))
+                      },
+                    },
+                  ]
+                : []),
+              {
                 label: 'Delete',
                 icon: <Trash2 />,
                 danger: true,
@@ -152,14 +178,42 @@ export function Entry({
         </div>
 
         <header className="flex items-start gap-5">
-          <Avatar entity={entity} size="lg" />
+          <button
+            type="button"
+            aria-label={entity.portrait ? 'Change picture' : 'Add a picture'}
+            title={entity.portrait ? 'Change picture' : 'Add a picture'}
+            onClick={() => input.current?.click()}
+            className="group relative shrink-0 rounded-full"
+          >
+            <Avatar entity={entity} size="lg" />
+            <span
+              aria-hidden
+              className="absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full bg-raised text-ink-2 shadow-pop transition-colors group-hover:text-ink"
+            >
+              <Camera className="h-3.5 w-3.5" />
+            </span>
+          </button>
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            aria-label={`Picture of ${entity.name}`}
+            className="sr-only"
+            tabIndex={-1}
+            onChange={e => {
+              void picture(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
           <div className="min-w-0 flex-1">
+            <h1>
             <Editable
               label="Name"
               value={entity.name}
               onSave={name => name && set({ name })}
               className="text-2xl font-bold tracking-tight sm:text-3xl"
             />
+            </h1>
             <Editable
               label={person ? 'Who they are' : 'What it is'}
               placeholder={
@@ -171,7 +225,7 @@ export function Entry({
               }
               value={entity.role}
               onSave={role => set({ role })}
-              className="mt-0.5 text-md text-ink-3"
+              className="mt-0.5 text-md text-ink-2"
             />
           </div>
         </header>
