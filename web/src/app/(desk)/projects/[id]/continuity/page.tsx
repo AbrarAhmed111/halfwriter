@@ -8,6 +8,7 @@ import {
   Square,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stands } from '@/check/conflicts'
 import { canReadLess, checkStory, isSameProse, stopCheck, touched } from '@/check/run'
@@ -80,7 +81,9 @@ function Contradictions() {
   const app = useApp()
   const project = useProject()!
   const settle = useIssue(project)
-  const [index, setIndex] = useState(0)
+  const asked = useSearchParams().get('issue')
+  // Opens on the one that was asked for, and goes on from there.
+  const [index, setIndex] = useState(() => Math.max(0, project.issues.filter(i => i.status === 'open').findIndex(i => i.id === asked)))
   const [showSorted, setShowSorted] = useState(false)
   const check = useStore(s => s.desk.checks[project.id])
   const connected = useStore(s => anyConnected(s.ais))

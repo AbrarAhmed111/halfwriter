@@ -10,7 +10,7 @@ import { themeScript } from '@/utils/theme-script'
 import '../assets/css/globals.css'
 
 const ui = Figtree({ subsets: ['latin'], variable: '--font-ui' })
-// Only the writing page uses these, so they load there and not with every page.
+// The author’s own words are set in these. They load where such words are shown, and not with every page.
 const story = Literata({
   preload: false,
   subsets: ['latin'],

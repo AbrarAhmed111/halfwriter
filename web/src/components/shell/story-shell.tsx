@@ -1,10 +1,11 @@
 'use client'
 
 import { useParams, usePathname } from 'next/navigation'
-import { ReactNode, useEffect } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { Logo } from '@/components/shell/logo'
 import { Milestones } from '@/components/shell/milestones'
 import { useWarm } from '@/components/shell/nav'
+import { Skeleton } from '@/components/shell/skeleton'
 import { Sidebar } from '@/components/shell/sidebar'
 import { Carries } from '@/components/story/connect'
 import { KeepReads } from '@/components/story/keep-reads'
@@ -13,10 +14,13 @@ import { Button, LinkButton } from '@/components/ui/button'
 import { Empty } from '@/components/ui/bits'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { openSample } from '@/sample/open'
+import { SAMPLE } from '@/utils/storage'
 import { cn, locate } from '@/utils/text'
 
 /** Each page of a story, and what its browser tab is called. */
 const pages: Record<string, string> = {
+  home: 'Home',
   write: '',
   bible: 'People and world',
   plan: 'Plan',
@@ -47,8 +51,20 @@ export function StoryShell({ children }: { children: ReactNode }) {
   const chapter = project && locate(project, project.current)?.chapter.title
   useEffect(() => {
     const name = pages[here] || chapter
-    document.title = title ? [name, title].filter(Boolean).join(' | ') : 'Story not found | HalfWriter'
-  }, [here, title, chapter])
+    document.title = title ? [name, title].filter(Boolean).join(' | ') : id === SAMPLE ? 'Sample story | HalfWriter' : 'Story not found | HalfWriter'
+  }, [here, title, chapter, id])
+
+  // The front page links straight to the sample story, which a new visitor doesn't have yet.
+  const missing = !project && id === SAMPLE
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!missing) return
+    openSample().catch(error => {
+      console.error('The sample story could not be opened:', error)
+      setFailed(true)
+    })
+  }, [missing])
+  if (missing && !failed) return <Skeleton story />
 
   if (!project)
     return (
@@ -56,14 +72,14 @@ export function StoryShell({ children }: { children: ReactNode }) {
         <Logo />
         <div className="m-auto">
           <Empty
-            title="We can’t find this story"
+            title={missing ? 'We couldn’t open the sample story' : 'We can’t find this story'}
             action={
               <LinkButton href="/projects" look="primary">
                 See your stories
               </LinkButton>
             }
           >
-            It may have been deleted, or belong to another account.
+            {missing ? 'Check your connection, then load this page again.' : 'It may have been deleted, or belong to another account.'}
           </Empty>
         </div>
       </main>

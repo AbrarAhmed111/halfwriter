@@ -117,7 +117,7 @@ export default function StoriesPage() {
                   <div className="mt-3 flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <Link
-                        href={`/projects/${p.id}/write`}
+                        href={`/projects/${p.id}/home`}
                         className="block truncate text-md font-semibold after:absolute after:inset-0"
                       >
                         {p.title}
@@ -159,11 +159,17 @@ function Latest({ project, onSettings, onConnect }: MenuProps) {
   const words = projectWords(project)
   return (
     <section className="mt-8 flex gap-8 rounded-2xl bg-paper p-5 shadow-sheet sm:p-8 md:gap-10">
-      <Cover project={project} className="w-48 shrink-0 self-start max-md:hidden lg:w-56" />
+      <Link href={`/projects/${project.id}/home`} tabIndex={-1} aria-hidden className="w-48 shrink-0 self-start max-md:hidden lg:w-56">
+        <Cover project={project} className="w-full transition-transform duration-200 ease-out hover:-translate-y-1" />
+      </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="text-2xl font-bold tracking-tight">{project.title}</h2>
+            <h2 className="text-2xl font-bold tracking-tight">
+              <Link href={`/projects/${project.id}/home`} className="hover:underline">
+                {project.title}
+              </Link>
+            </h2>
             {project.author && <p className="mt-1 text-ink-2">by {project.author}</p>}
             {project.follows && <p className="mt-1 text-ink-2">{standingOf(project.follows)}</p>}
             <p className="tnum mt-1 text-ink-3">

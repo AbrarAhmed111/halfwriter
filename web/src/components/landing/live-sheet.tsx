@@ -85,7 +85,7 @@ export function LiveSheet() {
         >
           <p className="font-semibold text-ink-3">Chapter 31</p>
           <p className="text-2xl font-bold tracking-tight">The Undercroft</p>
-          <div className="mt-5 space-y-4 pb-6 text-md leading-[1.7] sm:text-lg sm:leading-[1.7]">
+          <div className="mt-5 space-y-4 pb-6 font-serif text-md leading-[1.7] sm:text-lg sm:leading-[1.7]">
             {opening.map(p => (
               <p key={p}>{p}</p>
             ))}

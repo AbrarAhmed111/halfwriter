@@ -1,18 +1,20 @@
 import { Gem, MapPin, Scroll, Shield } from 'lucide-react'
+import { useParams } from 'next/navigation'
+import { useStore } from '@/store/hooks'
+import { castHues, hueOf } from '@/utils/looks'
 import { cn, firstName } from '@/utils/text'
 import type { Entity } from '@/utils/types'
 
-// Blue is left out: on screen it always means the co-writer.
-const hues = [74, 300, 338, 12, 268, 128, 168, 36]
-
-// From the first name alone, so “Marcus” and “Marcus Vane” are one colour.
-const hueOf = (name: string) =>
-  hues[
-    Math.imul(
-      [...firstName(name)].reduce((sum, c) => (Math.imul(sum, 39) + c.charCodeAt(0)) >>> 0, 4),
-      2654435761,
-    ) >>> 29
-  ]
+/** Worked out once for each version of a story's people, however many pictures are on the page. */
+const casts = new WeakMap<Entity[], ReturnType<typeof castHues>>()
+function useHue(name: string) {
+  const id = useParams<{ id?: string }>()?.id
+  const entities = useStore(s => (id ? s.library.projects[id]?.entities : undefined))
+  if (!entities) return hueOf(name)
+  let cast = casts.get(entities)
+  if (!cast) casts.set(entities, (cast = castHues(entities)))
+  return cast(name)
+}
 
 const icons = { location: MapPin, item: Gem, faction: Shield, lore: Scroll }
 
@@ -31,12 +33,12 @@ export function Avatar({
   entity: Pick<Entity, 'kind' | 'name' | 'portrait'>
   size?: keyof typeof sizes
 }) {
+  const hue = useHue(entity.name)
   if (entity.portrait)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- it is already small, and kept in the story
       <img src={entity.portrait} alt="" className={cn('shrink-0 rounded-full object-cover', sizes[size])} />
     )
-  const hue = hueOf(entity.name)
   const Icon = entity.kind === 'character' ? null : icons[entity.kind]
   return (
     <span

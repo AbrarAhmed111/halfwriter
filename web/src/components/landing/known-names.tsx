@@ -82,7 +82,7 @@ export function KnownNames() {
 
   return (
     <div ref={root} className="grid items-center gap-x-16 gap-y-10 lg:grid-cols-[1fr_22rem]">
-      <p className="text-2xl font-medium leading-[1.55] tracking-tight sm:text-3xl sm:leading-[1.5]">
+      <p className="font-serif text-2xl leading-[1.55] tracking-tight sm:text-3xl sm:leading-[1.5]">
         {passage.map((part, i) =>
           typeof part === 'string' ? (
             <Fragment key={i}>{part}</Fragment>

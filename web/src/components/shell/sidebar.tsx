@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleCheckBig,
   Download,
+  House,
   LibraryBig,
   MessageCircle,
   PanelLeft,
@@ -173,6 +174,12 @@ function Contents({
   const base = `/projects/${project.id}`
   const here = path.slice(base.length + 1)
   const places = [
+    {
+      label: 'Home',
+      slug: 'home',
+      icon: House,
+      on: ['home'],
+    },
     {
       label: 'Write',
       slug: 'write',

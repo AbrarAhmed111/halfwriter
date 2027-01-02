@@ -8,11 +8,13 @@ import { TwoTruths } from '@/components/landing/two-truths'
 import { Written } from '@/components/shell/door'
 import { Logo } from '@/components/shell/logo'
 import { LinkButton } from '@/components/ui/button'
+import { SAMPLE } from '@/utils/storage'
 
 export const metadata: Metadata = {
   title: 'HalfWriter, a writing app that writes with you',
 }
 
+const TRY = `/projects/${SAMPLE}/write`
 const CODE = 'https://github.com/AbrarAhmed111/halfwriter'
 
 const promises = [
@@ -85,10 +87,18 @@ export default function Home() {
                   >
                     Start writing
                   </LinkButton>
+                  <LinkButton
+                    href={TRY}
+                    look="quiet"
+                    size="lg"
+                    className="border border-white/45 text-white hover:border-white hover:bg-white/10 hover:text-white max-sm:px-5"
+                  >
+                    Look around a sample story
+                  </LinkButton>
                 </div>
                 <p className="mt-5 max-w-[44ch] text-white/90">
-                  Writing is free. To get its help, connect a key from an AI company. Gemini and Groq
-                  have free ones to begin with.
+                  Free, and no account needed. To get its help, connect a key from an AI company.
+                  Gemini and Groq have free ones to begin with.
                 </p>
               </div>
               <LiveSheet />
@@ -109,6 +119,12 @@ export default function Home() {
 
         <section id="how-it-works" className="mx-auto max-w-6xl scroll-mt-6 px-5 pb-20 pt-4 sm:px-8 sm:pb-28">
           <h2 className="text-3xl font-bold tracking-[-0.025em] sm:text-4xl">How it works</h2>
+          <p className="mt-3 max-w-[52ch] text-lg text-ink-2">
+            These pages are from our sample story.{' '}
+            <Link href={TRY} className="font-semibold text-ink underline decoration-line-strong hover:decoration-ink">
+              Open it and look around
+            </Link>
+          </p>
           <HowItWorks />
         </section>
 

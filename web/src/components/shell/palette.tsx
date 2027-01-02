@@ -185,6 +185,7 @@ function Finder({
           })
       })
       ;[
+        ['Home', 'home'],
         ['Write', 'write'],
         ['Edit', 'edit'],
         ['People', 'bible'],

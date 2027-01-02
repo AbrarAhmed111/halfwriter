@@ -18,20 +18,20 @@ const steps: { title: string; text: string; alt: string; light: StaticImageData;
   {
     title: 'Talk to your characters',
     text: 'Ask them anything. They answer from what they have lived through so far, and never from what they can’t know.',
-    alt: 'A talk with Mara, a character. She answers a question about Tomas in her own voice.',
+    alt: 'A talk with Wren, a character. She says when she first suspected something, in her own voice.',
     light: talkLight,
     dark: talkDark,
   },
   {
     title: 'Check it before anyone reads it',
     text: 'HalfWriter finds the places that don’t match and shows them side by side. You choose which one is right.',
-    alt: 'The Check page. Two passages disagree about the colour of Mara’s eyes.',
+    alt: 'The Check page. Wren can’t swim in chapter 1, and swims in chapter 5.',
     light: checkLight,
     dark: checkDark,
   },
 ]
 
-/** The real app with a made-up story in it, in the look the page has. Only the picture on show is ever loaded. Phones see the page without its side menu. */
+/** The real app with the sample story in it, in the look the page has. Only the picture on show is ever loaded. Phones see the page without its side menu. */
 export const HowItWorks = () => (
   <ol className="mt-12 space-y-16 sm:space-y-24">
     {steps.map(({ title, text, alt, light, dark }, i) => (

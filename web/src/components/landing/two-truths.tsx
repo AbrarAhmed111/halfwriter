@@ -106,7 +106,7 @@ const Chapter = ({ n }: { n: number }) => (
 )
 
 const Words = ({ children }: { children: React.ReactNode }) => (
-  <blockquote className="text-xl leading-[1.6] sm:text-2xl sm:leading-[1.5]">{children}</blockquote>
+  <blockquote className="font-serif text-xl leading-[1.6] sm:text-2xl sm:leading-[1.5]">{children}</blockquote>
 )
 
 const Mark = ({ on, children }: { on: boolean; children: React.ReactNode }) => (
