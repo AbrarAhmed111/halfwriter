@@ -15,6 +15,8 @@ import { Keys, mac } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
 import { onShelf } from '@/store/bin'
 import { useApp, useStore } from '@/store/hooks'
+import { openSample } from '@/sample/open'
+import { SAMPLE } from '@/utils/storage'
 import { clip, findScenes } from '@/utils/cowriter'
 import { chaptersOf, cn, locate, toParagraphs, wordAt } from '@/utils/text'
 import type { Project } from '@/utils/types'
@@ -186,8 +188,9 @@ function Finder({
         ['Write', 'write'],
         ['Edit', 'edit'],
         ['People', 'bible'],
+        ['World', 'bible?view=world'],
         ['Plan', 'plan'],
-        ['Brainstorm', 'talk'],
+        ['HalfWriter', 'talk'],
         ['Talk to a character', 'meet'],
         ['Timeline', 'timeline'],
         ['Plot', 'threads'],
@@ -219,7 +222,7 @@ function Finder({
         })
     }
     projects.forEach(p => {
-      if (p.id !== project?.id && (!q || p.title.toLowerCase().includes(q)))
+      if (p.id !== project?.id && p.id !== SAMPLE && (!q || p.title.toLowerCase().includes(q)))
         out.push({
           id: p.id,
           group: 'Your stories',
@@ -229,6 +232,14 @@ function Finder({
           run: () => go(`/projects/${p.id}/write`),
         })
     })
+    if (!q || 'sample story'.includes(q))
+      out.push({
+        id: 'sample',
+        group: 'Your stories',
+        icon: <BookOpen />,
+        title: 'Sample story',
+        run: () => void openSample().then(go),
+      })
     if (!q || 'settings'.includes(q))
       out.push({
         id: 'settings',

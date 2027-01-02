@@ -3,6 +3,7 @@
 import { ChartSpline } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { ConnectButton } from '@/components/settings/connect-button'
+import { SampleButton } from '@/components/sample/button'
 import { AskReading } from '@/components/story/ask-reading'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
@@ -70,10 +71,10 @@ export default function TimelinePage() {
           <>
             <Empty
               title="Your pages haven’t been read for this yet"
-              action={!connected && <ConnectButton />}
+              action={!connected && <><ConnectButton /><SampleButton page="timeline" /></>}
             >
               {connected
-                ? 'Your AI can read each scene once and line up what happens, in the order it happens. Or tell it the big moments in Brainstorm.'
+                ? 'Your AI can read each scene once and line up what happens, in the order it happens. Or tell HalfWriter the big moments.'
                 : 'Connect an AI, and it can read each scene once and line up what happens, in the order it happens.'}
             </Empty>
             <AskReading project={project} again />

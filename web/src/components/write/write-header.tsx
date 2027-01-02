@@ -20,8 +20,9 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from '@/components/shell/nav'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
+import { useNarrow } from '@/components/shell/useNarrow'
 import { Keys, pickWithArrows, Segmented, Switch } from '@/components/ui/bits'
 import { Bump, Tick } from '@/components/ui/done'
 import { Floating, Menu, type Anchor } from '@/components/ui/overlay'
@@ -56,7 +57,10 @@ export function WriteHeader({
   const saving = useStore(s => s.desk.saving === 'saving' || s.desk.keeping === 'waiting')
   const finding = useStore(s => s.desk.find > 0)
   const offline = useStore(s => s.desk.offline)
+  const signedOut = useStore(s => s.memory.owner === null)
   const [look, setLook] = useState<Anchor | null>(null)
+  const narrow = useNarrow()
+  const bar = useRef<HTMLElement>(null)
   const waiting = project.facts.filter(
     f => f.status === 'proposed' && f.scene === place.scene.id,
   ).length
@@ -69,12 +73,12 @@ export function WriteHeader({
       title={label}
       onClick={() => app(desk.prefsSet({ panel: panel === id && !finding ? null : id }))}
       className={cn(
-        'flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10',
+        'flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10',
         panel === id && !finding && 'bg-key-wash text-ink hover:bg-key-wash',
       )}
     >
       {icon}
-      <span className="max-sm:hidden [@container(max-width:29rem)]:hidden">{label}</span>
+      <span className="sm:[@container(max-width:29rem)]:hidden">{label}</span>
       {count > 0 && (
         <Bump
           value={count}
@@ -87,7 +91,7 @@ export function WriteHeader({
   )
 
   return (
-    <header className="h-14 shrink-0 px-3 sm:px-4">
+    <header ref={bar} className="h-14 shrink-0 px-3 sm:px-4">
       {/* A panel beside the page takes its room from here, so what gives way goes by this width and not the screen’s. */}
       <div className="flex h-full items-center gap-1 [container-type:inline-size]">
       <SidebarButton />
@@ -111,6 +115,9 @@ export function WriteHeader({
           )}
           <span className="max-sm:sr-only [@container(max-width:29rem)]:sr-only">
             {failed ? 'Not saved' : saving ? 'Saving' : offline ? 'Saved on this device only' : 'Saved'}
+            {signedOut && !failed && !saving && !offline && (
+              <span className="[@container(max-width:42rem)]:sr-only"> in this browser</span>
+            )}
           </span>
         </span>
       </p>
@@ -118,6 +125,7 @@ export function WriteHeader({
       <div className="ml-auto flex items-center gap-1">
         <IconButton
           label="How the page looks"
+          className="max-sm:hidden"
           aria-expanded={Boolean(look)}
           onClick={e => {
             const { left, right, top, bottom } =
@@ -130,6 +138,25 @@ export function WriteHeader({
         <Menu
           label="More"
           items={[
+            // On a phone these two have no room of their own.
+            ...(narrow
+              ? [
+                  {
+                    label: 'Edit this chapter',
+                    icon: <SpellCheck />,
+                    onSelect: () => router.push(`/projects/${project.id}/edit`),
+                  },
+                  {
+                    label: 'How the page looks',
+                    icon: <ALargeSmall />,
+                    onSelect: () => {
+                      const { right, top, bottom } = bar.current!.getBoundingClientRect()
+                      setLook({ left: right - 12, right: right - 12, top, bottom: bottom - 8 })
+                    },
+                  },
+                  'divider' as const,
+                ]
+              : []),
             {
               label: 'Hide everything but the page',
               icon: <Scan />,
@@ -178,10 +205,10 @@ export function WriteHeader({
           href={`/projects/${project.id}/edit`}
           aria-label="Edit this chapter"
           title="Edit this chapter"
-          className="flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink sm:px-3.5 coarse:h-10"
+          className="flex h-9 items-center gap-2 rounded-full px-2.5 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink max-sm:hidden sm:px-3.5 coarse:h-10"
         >
           <SpellCheck className="h-[18px] w-[18px]" />
-          <span className="max-sm:hidden [@container(max-width:36rem)]:hidden">Edit</span>
+          <span className="[@container(max-width:36rem)]:hidden">Edit</span>
         </Link>
         {side(
           'notes',
@@ -189,7 +216,7 @@ export function WriteHeader({
           <NotebookText className="h-[18px] w-[18px]" />,
           waiting,
         )}
-        {side('chat', 'Chat', <MessageCircle className="h-[18px] w-[18px]" />)}
+        {side('chat', 'HalfWriter', <MessageCircle className="h-[18px] w-[18px]" />)}
       </div>
       </div>
 

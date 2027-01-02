@@ -295,7 +295,7 @@ export function switchNote(failures: Failure[], used: Used, ais: Ais) {
 
 const settle = {
   empty: 'All your keys have run out. Add another one in Settings.',
-  busy: 'Your co-writer is busy right now. Try again in a minute.',
+  busy: 'HalfWriter is busy right now. Try again in a minute.',
   wrong: 'Your key didn’t work. Check it in Settings.',
   mixed: 'None of your AIs could answer. Check your keys in Settings.',
   unreadable: 'Your saved key can’t be opened. Remove it in Settings and add it again.',
@@ -333,7 +333,7 @@ export function failureMessage(failures: Failure[]) {
     case 'bad_request':
       return `${name} couldn’t take that request. Try something shorter.`
     case 'local_off':
-      return `${name} only works when HalfWriter runs on your own computer.`
+      return `${name} only works when the app runs on your own computer.`
     case 'bad_address':
       return `${name} has to be on this computer. Check its address in Settings.`
     default:

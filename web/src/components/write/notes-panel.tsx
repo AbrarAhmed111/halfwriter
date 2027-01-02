@@ -217,7 +217,7 @@ export function NotesPanel({
           </ul>
           {!people.length && !setting && (
             <p className="text-ink-2">
-              Say who is here and where it happens, and your co-writer will keep
+              Say who is here and where it happens, and HalfWriter will keep
               it in mind. It also picks up names as you write.
             </p>
           )}

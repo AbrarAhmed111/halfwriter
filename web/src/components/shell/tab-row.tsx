@@ -1,8 +1,11 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { Menu } from '@/components/ui/overlay'
 import { cn } from '@/utils/text'
+import { useRouter } from './nav'
 
 export interface Tab {
   id: string
@@ -10,21 +13,42 @@ export interface Tab {
   href: string
 }
 
+/** The same pages as one button that opens a list, where a row of them wouldn't fit. */
+export function PagePick({ tabs, current, label, className }: { tabs: Tab[]; current: string; label: string; className?: string }) {
+  const router = useRouter()
+  return (
+    <nav aria-label={label} className={className}>
+      <Menu
+        label={label}
+        align="start"
+        items={tabs.map(t => ({ label: t.label, checked: t.id === current, onSelect: () => router.push(t.href) }))}
+        trigger={
+          <button
+            type="button"
+            className="flex h-11 items-center gap-2 rounded-full bg-key-wash pl-4 pr-3 font-semibold transition-colors hover:bg-ink/10"
+          >
+            <span className="sr-only">{label}: </span>
+            {tabs.find(t => t.id === current)?.label}
+            <ChevronDown aria-hidden className="h-4 w-4 text-ink-2" />
+          </button>
+        }
+      />
+    </nav>
+  )
+}
+
 const FADE = '2.25rem'
 
-/** A row of pages that belong together. Where more of them wait off screen, that side fades out. */
+/** A row of pages that belong together, or a list on a phone. Where more of them wait off screen, that side fades out. */
 export function TabRow({
   tabs,
   current,
   label,
-  small,
   className,
 }: {
   tabs: Tab[]
   current: string
   label: string
-  /** The pages inside one of the tabs above. */
-  small?: boolean
   className?: string
 }) {
   const list = useRef<HTMLElement>(null)
@@ -54,12 +78,14 @@ export function TabRow({
 
   const mask = `linear-gradient(to right, transparent, #000 ${more.left ? FADE : '0px'}, #000 calc(100% - ${more.right ? FADE : '0px'}), transparent)`
   return (
+    <>
+    <PagePick tabs={tabs} current={current} label={label} className={cn('sm:hidden', className)} />
     <nav
       ref={list}
       aria-label={label}
       style={more.left || more.right ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
       className={cn(
-        'no-scroll relative -mx-5 flex gap-0.5 overflow-x-auto px-2 py-1 sm:-mx-4 sm:gap-1 sm:px-0',
+        'no-scroll relative -mx-4 flex gap-1 overflow-x-auto py-1 max-sm:hidden',
         className,
       )}
     >
@@ -69,15 +95,14 @@ export function TabRow({
           href={t.href}
           aria-current={t.id === current ? 'page' : undefined}
           className={cn(
-            'flex shrink-0 items-center rounded-full font-semibold text-ink-2 transition-colors hover:bg-ink/[0.05] hover:text-ink',
-            small ? 'h-9 px-3 text-base coarse:h-10 sm:px-3.5' : 'h-10 px-3 sm:px-4',
-            t.id === current && !small && 'bg-key-wash text-ink hover:bg-key-wash',
-            t.id === current && small && 'text-ink underline decoration-2 underline-offset-8 hover:bg-transparent',
+            'flex h-10 shrink-0 items-center rounded-full px-4 font-semibold text-ink-2 transition-colors hover:bg-ink/[0.05] hover:text-ink',
+            t.id === current && 'bg-key-wash text-ink hover:bg-key-wash',
           )}
         >
           {t.label}
         </Link>
       ))}
     </nav>
+    </>
   )
 }

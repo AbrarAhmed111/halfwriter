@@ -365,7 +365,7 @@ export async function compareAgain(id: string, proposal: Proposal, answer = prop
       project: doc.project, signal, onText: () => {},
     })
     if (!reply || !docOf(id)) return
-    if (missing(batch, reply.text).length) throw new WriterError('The co-writer gave no clear answer. Try again.')
+    if (missing(batch, reply.text).length) throw new WriterError('HalfWriter gave no clear answer. Try again.')
     const [made] = proposalsIn(batch, reply.text, story)
     const now = docOf(id).proposals
     change(id, { proposals: now.map(p => (p.id === proposal.id && p.state === 'waiting' ? { ...made, id: p.id, ...(answer && { answer }) } : p)) })

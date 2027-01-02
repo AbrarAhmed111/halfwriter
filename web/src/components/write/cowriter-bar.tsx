@@ -188,7 +188,7 @@ export function CowriterBar({
       {offer ? (
         <div
           role="group"
-          aria-label="Co-writer’s suggestion"
+          aria-label="HalfWriter’s suggestion"
           className="pop-in pointer-events-auto flex items-center gap-1.5 rounded-full bg-raised p-2 shadow-pop"
           onMouseDown={hold}
         >
@@ -246,8 +246,8 @@ export function CowriterBar({
               <input
                 value={text}
                 onChange={e => setText(e.target.value)}
-                aria-label="Ask your co-writer"
-                placeholder="Ask your co-writer"
+                aria-label="Ask HalfWriter"
+                placeholder="Ask HalfWriter"
                 className="h-10 min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-md placeholder:text-ink-3 focus:outline-none"
               />
             </>

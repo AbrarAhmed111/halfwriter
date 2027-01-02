@@ -131,7 +131,7 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
           </div>
           <p className="flex items-center gap-2 text-sm text-ink-3">
             <EyeOff className="h-4 w-4 shrink-0" />
-            Before then, your co-writer writes as if it didn’t know. Use 0 for never.
+            Before then, HalfWriter writes as if it didn’t know. Use 0 for never.
           </p>
 
           {people.length > 0 && (
@@ -189,7 +189,7 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
 
           <div>
             <p className="text-sm font-semibold">Why?</p>
-            <Editable label="Why" placeholder="Only you and your co-writer see this" value={plan.why ?? ''} onSave={why => set({ why })} />
+            <Editable label="Why" placeholder="Only you and HalfWriter see this" value={plan.why ?? ''} onSave={why => set({ why })} />
           </div>
           <Origins project={project} id={plan.id} />
         </div>

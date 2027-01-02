@@ -20,7 +20,7 @@ const pages: Record<string, string> = {
   write: '',
   bible: 'People and world',
   plan: 'Plan',
-  talk: 'Brainstorm',
+  talk: 'HalfWriter',
   meet: 'Talk to a character',
   edit: 'Edit',
   memory: 'Memory',

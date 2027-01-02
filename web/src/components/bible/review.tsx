@@ -54,7 +54,7 @@ function Working({ doc, run }: { doc: BibleImport; run?: ImportRun }) {
           <Button onClick={() => stopImport(doc.id)}>Stop</Button>
         </div>
         <Progress value={whole} label="How much is done" className="mt-4" />
-        <p className="mt-4 text-ink-2">You can go on writing. This carries on while HalfWriter is open.</p>
+        <p className="mt-4 text-ink-2">You can go on writing. This carries on while the app is open.</p>
       </section>
     )
   return (
@@ -213,7 +213,7 @@ function Finished({ project, doc }: { project: Project; doc: BibleImport }) {
       </h2>
       <p className="mt-2 max-w-[60ch] text-md text-ink-2">
         {approved
-          ? `Your co-writer knows ${approved === 1 ? 'it' : 'them'} from now on. Each one remembers which part of “${doc.name}” it came from.`
+          ? `HalfWriter knows ${approved === 1 ? 'it' : 'them'} from now on. Each one remembers which part of “${doc.name}” it came from.`
           : doc.work.facts.length ? 'There is nothing in it left to add.' : 'I found nothing about your story in it.'}
         {rejected > 0 && ` You turned down ${num(rejected)}.`}
       </p>

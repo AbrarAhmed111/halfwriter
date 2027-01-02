@@ -7,7 +7,7 @@ import { compose } from './writer'
 /** Letters sent at once. Longer stories are read in turns, so each fits what an AI can hold. */
 const TURN = 200_000
 
-function turnsOf(found: Found) {
+function turnsOf(found: Pick<Found, 'parts'>) {
   const turns: string[] = []
   let held = ''
   found.parts
@@ -31,7 +31,7 @@ function turnsOf(found: Found) {
 
 /** Has the writer's own AI read a story, handing over each thing as soon as it is noticed. */
 export async function readStory(
-  found: Found,
+  found: Pick<Found, 'parts'>,
   onFinds: (finds: Find[], ai?: Made) => void,
   signal: AbortSignal,
 ) {

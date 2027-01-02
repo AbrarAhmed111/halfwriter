@@ -115,7 +115,7 @@ export default function MemoryPage() {
         <details className="group mb-14">
           <summary className="cursor-pointer rounded font-semibold text-ink-2 hover:text-ink">What was read for each answer, and what it used</summary>
           <div className="mt-6">
-        <Block title="What your co-writer read" hint="What it was given for each answer, and why. It never gets more than it needs.">
+        <Block title="What HalfWriter read" hint="What it was given for each answer, and why. It never gets more than it needs.">
           {runs.map((r, i) => (
             <LastRead key={r.at} run={r} start={i === 0} />
           ))}
@@ -221,14 +221,14 @@ function Upkeep({ count }: { count: number }) {
   }
 
   return (
-    <Block title="How well it remembers" hint={count ? `Your story is kept in ${num(count)} small pieces, so your co-writer can find the right one.` : 'Reading your story…'}>
+    <Block title="How well it remembers" hint={count ? `Your story is kept in ${num(count)} small pieces, so HalfWriter can find the right one.` : 'Reading your story…'}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="max-w-[52ch]">
             <p className="font-semibold">Chapter summaries</p>
             <p className="text-ink-2">
               {wanting
-                ? `${wanting === 1 ? '1 chapter needs' : `${wanting} chapters need`} a new summary, so your co-writer keeps the whole book in mind. Your AI reads each one once.`
+                ? `${wanting === 1 ? '1 chapter needs' : `${wanting} chapters need`} a new summary, so HalfWriter keeps the whole book in mind. Your AI reads each one once.`
                 : 'Up to date.'}
             </p>
           </div>
@@ -250,13 +250,13 @@ function Upkeep({ count }: { count: number }) {
             <p className="max-w-[60ch] text-ink-2">
               {owner ? (
                 <>
-                  Off. Your co-writer goes by exact words and names.{' '}
+                  Off. HalfWriter goes by exact words and names.{' '}
                   {meaner
                     ? `${aiOf(meaner).name} can also find the same thing said differently. It reads your story once, which uses your tokens.`
                     : <>No AI you connected can search by meaning. See <Link href="/settings" className="font-semibold underline underline-offset-2">Settings</Link>.</>}
                 </>
               ) : (
-                'Sign in to use this. Until then, your co-writer goes by exact words and names.'
+                'Sign in to use this. Until then, HalfWriter goes by exact words and names.'
               )}
             </p>
           ) : indexing ? (

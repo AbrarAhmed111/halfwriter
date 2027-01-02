@@ -56,10 +56,10 @@ export class WriterError extends Error {
 const problems = {
   none: 'Connect an AI first.',
   local: 'Online AIs are turned off. Connect Ollama or LM Studio in Settings.',
-  server: 'We couldn’t reach HalfWriter’s server. Check your connection and try again.',
+  server: 'We couldn’t reach our server. Check your connection and try again.',
   settings: 'Your AI settings or your text didn’t fit. Check your models in Settings.',
   signIn: 'Sign in again to use your saved keys.',
-  busy: 'That was a lot at once for HalfWriter’s server. Your keys are fine. Wait a minute, then try again.',
+  busy: 'That was a lot at once for our server. Your keys are fine. Wait a minute, then try again.',
   long: 'That was too much text to send at once. Try a smaller part.',
 }
 

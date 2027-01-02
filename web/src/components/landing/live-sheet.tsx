@@ -58,7 +58,7 @@ export function LiveSheet() {
   return (
     <div
       role="group"
-      aria-label="Try the co-writer"
+      aria-label="Try HalfWriter"
       className="relative isolate text-ink"
     >
       {/* The rest of the pile. It shifts a little with every line that is kept. */}

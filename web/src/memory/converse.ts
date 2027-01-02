@@ -290,7 +290,7 @@ async function answer(at: Where, base: Message, { question, told, about, scene }
     if (here()) void takeUp(at, base.id, saves).catch(error => console.error('What the author told was not taken up:', error))
   } catch (error) {
     if (control.signal.aborted) return end(partly('stopped'))
-    if (!(error instanceof WriterError)) console.error('The co-writer could not answer:', error)
+    if (!(error instanceof WriterError)) console.error('HalfWriter could not answer:', error)
     // Half an answer is worth more than none.
     if (came()) return end(partly('lost'))
     const passing = !(error instanceof WriterError) || error.passing

@@ -87,7 +87,7 @@ export function ChatPanel({
     const talk = talkOf(at)
     if (!talk) return
     app(memory.talkRemoved({ project: project.id, id: CHAT }))
-    notify('Chat cleared', () => app(memory.talkPut({ project: project.id, talk })))
+    notify('Conversation cleared', () => app(memory.talkPut({ project: project.id, talk })))
   }
 
   const ideas = quoted
@@ -102,18 +102,18 @@ export function ChatPanel({
 
   return (
     <SidePanel
-      title="Chat"
+      title="HalfWriter"
       tools={
         <Menu
-          label="Chat options"
+          label="HalfWriter options"
           items={[
             {
-              label: 'What your co-writer reads',
+              label: 'What HalfWriter reads',
               icon: <Eye />,
               onSelect: () => setReads(true),
             },
             {
-              label: 'Clear chat',
+              label: 'Clear conversation',
               icon: <Eraser />,
               disabled: !messages.length,
               onSelect: clear,
@@ -122,7 +122,7 @@ export function ChatPanel({
           trigger={
             <button
               type="button"
-              aria-label="Chat options"
+              aria-label="HalfWriter options"
               className="grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10 coarse:w-10"
             >
               <Ellipsis className="h-[18px] w-[18px]" />
@@ -178,7 +178,7 @@ export function ChatPanel({
           />
         </div>
       </div>
-      <Dialog open={reads} onClose={() => setReads(false)} title="What your co-writer reads">
+      <Dialog open={reads} onClose={() => setReads(false)} title="What HalfWriter reads">
         <Reads project={project} place={place} />
       </Dialog>
     </SidePanel>

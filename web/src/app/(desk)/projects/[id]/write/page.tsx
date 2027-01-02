@@ -7,6 +7,7 @@ import { ChatPanel } from '@/components/write/chat-panel'
 import { NotesPanel } from '@/components/write/notes-panel'
 import { SceneDetails } from '@/components/write/scene-details'
 import { SceneEditor, type EditorApi } from '@/components/write/scene-editor'
+import { OnlyHere } from '@/components/write/only-here'
 import { WriteHeader } from '@/components/write/write-header'
 import { Keys } from '@/components/ui/bits'
 import { desk } from '@/store/deskSlice'
@@ -21,6 +22,7 @@ export default function WritePage() {
   const { panel } = usePrefs()
   const focus = useStore(s => s.desk.focus)
   const finding = useStore(s => s.desk.find > 0)
+  const signedOut = useStore(s => s.memory.owner === null)
   const api = useRef<EditorApi | null>(null)
   const [exitShown, setExitShown] = useState(false)
   const [details, setDetails] = useState(false)
@@ -104,6 +106,7 @@ export default function WritePage() {
             }}
           />
         )}
+        {!focus && <OnlyHere key={project.id} project={project} signedOut={signedOut} />}
         <SceneEditor
           key={place.scene.id}
           project={project}

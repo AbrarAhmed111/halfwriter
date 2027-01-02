@@ -17,7 +17,7 @@ export const VersionsExample = () => (
     <div className="divide-y divide-line bg-desk-soft px-5">
       {[
         ['4:12 PM', 'Wrote 240 words'],
-        ['3:48 PM', 'Kept the co-writer’s lines'],
+        ['3:48 PM', 'Kept HalfWriter’s lines'],
       ].map(([at, label], i) => (
         <p key={at} className="flex gap-4 py-2.5">
           <span className="tnum w-16 shrink-0 text-ink-2">{at}</span>

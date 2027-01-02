@@ -29,8 +29,8 @@ export function ConnectAi() {
     >
       <p className="max-w-[56ch] text-md text-ink-2">
         {localOnly
-          ? 'You keep your writing away from online AIs, so your co-writer needs one that runs on your computer.'
-          : 'Your co-writer thinks with an AI you choose. HalfWriter is free, so you only pay the AI company, if anything.'}
+          ? 'You keep your writing away from online AIs, so HalfWriter needs one that runs on your computer.'
+          : 'HalfWriter thinks with an AI you choose. The app is free, so you only pay the AI company, if anything.'}
       </p>
       <div className="mt-5">
         <AiChoices only={id => !localOnly || Boolean(aiOf(id).start)}>

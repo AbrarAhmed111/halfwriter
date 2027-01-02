@@ -263,7 +263,7 @@ export function Clash({
           onChange={e => onChange({ own: e.target.value })}
         />
       ) : c.choice === 'open' ? (
-        <p className="mt-3 text-sm text-ink-2">Your story stays as it is. The question goes to your decisions as not settled, so your co-writer takes neither side.</p>
+        <p className="mt-3 text-sm text-ink-2">Your story stays as it is. The question goes to your decisions as not settled, so HalfWriter takes neither side.</p>
       ) : (
         c.choice && <p className="mt-3 text-sm text-ink-2"><span className="font-semibold text-ink">It will read:</span> {result}</p>
       )}

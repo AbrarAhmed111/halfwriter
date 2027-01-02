@@ -133,7 +133,7 @@ export function parasFor(project: Project, { scenes, only }: Pick<Wanted, 'scene
 }
 
 /** What an edit is called in the versions of a scene. */
-const nameOf = (doc: EditSession) => (doc.asked ? 'Change from the chat' : modeOf(doc.mode).label)
+const nameOf = (doc: EditSession) => (doc.asked ? 'Change you asked for' : modeOf(doc.mode).label)
 /** The most the server takes. */
 const LONGEST_WISH = 2_000
 
@@ -155,7 +155,7 @@ export function startEdit(project: string, wanted: Wanted): string | null {
   const whole = wanted.scenes.length > 1 || at.chapter.scenes.length === 1
   const doc: EditSession = {
     id: uid('edit'), mode, at: Date.now(), status: 'working',
-    name: book ? 'The whole book' : `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}${wanted.asked ? ', from the chat' : ''}`.slice(0, 300),
+    name: book ? 'The whole book' : `Chapter ${at.chapterNo}${whole ? '' : `, ${at.scene.title}`}${wanted.only ? ', a passage' : ''}${wanted.asked ? ', as you asked' : ''}`.slice(0, 300),
     wish: (wanted.wish ?? '').trim().slice(0, LONGEST_WISH), ...(wanted.asked && { asked: true }), second: mode !== 'develop' && (wanted.second ?? modeOf(mode).second),
     paras, parts: partsOf(paras, mode === 'develop' ? size.develop : wanted.asked ? size.asked : size.edit, mode === 'develop'),
     changes: [], flags: [], notes: [], lost: 0,
@@ -358,9 +358,9 @@ async function ask(
   const answer = readAnswer(made.text, paras, doc.mode)
   if (made.cut && !answer.done) {
     if (paras.length > 1) return 'halve'
-    throw new WriterError('Your co-writer ran out of room. Try a shorter part, or another AI.')
+    throw new WriterError('HalfWriter ran out of room. Try a shorter part, or another AI.')
   }
-  if (!answer.clear) throw new WriterError('Your co-writer gave no clear answer. Try again, or pick another AI in Settings.')
+  if (!answer.clear) throw new WriterError('HalfWriter gave no clear answer. Try again, or pick another AI in Settings.')
   const { good, lost } = measured(answer.changes)
   return { ...answer, changes: good, lost: answer.lost + lost }
 }

@@ -11,7 +11,7 @@ const steps: { title: string; text: string; alt: string; light: StaticImageData;
   {
     title: 'Write, or bring in what you have',
     text: 'Start with one sentence or a whole draft. When you’re stuck, ask for the next lines. They only stay if you keep them.',
-    alt: 'The writing page. The co-writer has suggested the next lines in blue, with a button to keep them.',
+    alt: 'The writing page. HalfWriter has suggested the next lines in blue, with a button to keep them.',
     light: writeLight,
     dark: writeDark,
   },
@@ -24,7 +24,7 @@ const steps: { title: string; text: string; alt: string; light: StaticImageData;
   },
   {
     title: 'Check it before anyone reads it',
-    text: 'Your co-writer finds the places that don’t match and shows them side by side. You choose which one is right.',
+    text: 'HalfWriter finds the places that don’t match and shows them side by side. You choose which one is right.',
     alt: 'The Check page. Two passages disagree about the colour of Mara’s eyes.',
     light: checkLight,
     dark: checkDark,

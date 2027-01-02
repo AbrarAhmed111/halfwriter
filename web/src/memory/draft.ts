@@ -114,9 +114,9 @@ export function addDraft(id: string, draft: Draft, message: Message, settle: (st
   const now = `${was.replace(/(?:<p>(?:\s|<br[^>]*>)*<\/p>\s*)+$/i, '')}${htmlOf(paragraphs)}`
   const file = (by: 'you' | 'ai', label: string, html: string) =>
     dispatch(library.snapshotTaken({ project: id, scene: draft.scene, by, label, html, ...(by === 'ai' && message.ai && { ai: message.ai }) }))
-  if (toParagraphs(was).length && story()!.snapshots.find(s => s.scene === draft.scene)?.html !== was) file('you', 'Before the co-writer’s draft', was)
+  if (toParagraphs(was).length && story()!.snapshots.find(s => s.scene === draft.scene)?.html !== was) file('you', 'Before HalfWriter’s draft', was)
   dispatch(library.scenesWritten({ project: id, scenes: [{ id: draft.scene, html: now }] }))
-  file('ai', 'Added the co-writer’s draft', now)
+  file('ai', 'Added HalfWriter’s draft', now)
   settle('kept')
   notifyDone('It’s in your story now', () => {
     if (locate(story() ?? ({ parts: [] } as unknown as Project), draft.scene)?.scene.html !== now)

@@ -56,11 +56,13 @@ test('a character has a heading, and chapters a finger can hit', async ({ browse
   await phone.close()
 })
 
-test('the story pages are grouped, and each says its own name', async ({ page }) => {
+test('the story pages are in the menu, and each says its own name', async ({ page }) => {
   await bring(page, copyOf())
   await page.goto('/projects/harbour/timeline')
   await expect(page.getByRole('heading', { level: 1, name: 'Timeline' })).toBeVisible()
-  await page.getByRole('link', { name: 'People and world' }).click()
+  await page.getByRole('link', { name: 'World', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'World' })).toBeVisible()
+  await page.getByRole('link', { name: 'People', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'People' })).toBeVisible()
   await expect(page.getByText('Runs the ferry.')).toBeVisible()
 })
@@ -71,4 +73,47 @@ test('a forgotten password can be asked for, and an old link says so', async ({ 
   await expect(page.getByRole('heading', { name: 'Forgot your password?' })).toBeVisible()
   await page.goto('/auth/reset')
   await expect(page.getByRole('heading', { name: 'This link didn’t work' })).toBeVisible()
+})
+
+test('the sample story shows finished results and a talk without an AI', async ({ page }) => {
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Look around a sample story first' }).click()
+  await expect(editor(page)).toContainText('She put out her hand')
+  await page.getByRole('link', { name: 'What doesn’t match' }).click()
+  await expect(page.getByText('Wren can’t swim, and then she does')).toBeVisible()
+  await page.goto('/projects/sample-story/continuity?view=knowledge')
+  await expect(page.getByText(/Tomas Reed tells Wren Calloway something in chapter 5/)).toBeVisible()
+  await page.goto('/projects/sample-story/meet?who=wren')
+  await expect(page.getByText('I know that dent.', { exact: false })).toBeVisible()
+  await page.getByRole('link', { name: 'Wren Calloway' }).click()
+  await expect(page).toHaveURL(/bible\?entry=wren/)
+})
+
+test('without an AI, Check opens on what works without one, and the tabs keep their place', async ({ page }) => {
+  await bring(page, copyOf())
+  await page.goto('/projects/harbour/continuity')
+  await expect(page).toHaveURL(/view=repetition/)
+  const tabs = page.getByRole('navigation', { name: 'Ways to check your story' })
+  const at = (await tabs.boundingBox())!.y
+  for (const name of ['Who knows what', 'Pacing', 'Contradictions']) {
+    await tabs.getByRole('link', { name }).click()
+    await expect(tabs.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
+    expect((await tabs.boundingBox())!.y).toBe(at)
+  }
+})
+
+test('a phone names its two panels, and keeps the rest under More', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 })
+  await bring(page, copyOf())
+  await page.goto('/projects/harbour/write')
+  for (const name of ['Notes', 'HalfWriter']) await expect(page.getByRole('button', { name, exact: true }).getByText(name)).toBeVisible()
+  expect((await page.getByRole('button', { name: 'HalfWriter', exact: true }).getByText('HalfWriter').boundingBox())!.height).toBeLessThan(30)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'How the page looks' }).click()
+  await expect(page.getByRole('dialog', { name: 'How the page looks' })).toBeVisible()
+  await page.goto('/projects/harbour/timeline')
+  await page.getByRole('button', { name: /About your story/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Plot' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Plot' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })

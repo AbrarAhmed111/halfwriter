@@ -10,7 +10,7 @@ import { Logo } from '@/components/shell/logo'
 import { LinkButton } from '@/components/ui/button'
 
 export const metadata: Metadata = {
-  title: 'HalfWriter, a writing app with a co-writer built in',
+  title: 'HalfWriter, a writing app that writes with you',
 }
 
 const CODE = 'https://github.com/AbrarAhmed111/halfwriter'
@@ -72,8 +72,7 @@ export default function Home() {
                   </span>
                 </h1>
                 <p className="mt-6 max-w-[44ch] text-lg text-white/90">
-                  HalfWriter is a free writing app with a{' '}
-                  <span className="whitespace-nowrap">co-writer</span> built in.
+                  HalfWriter is a free writing app that writes with you.
                   It knows your characters, suggests the next line and checks
                   your story when you ask. You decide what stays.
                 </p>
@@ -88,7 +87,7 @@ export default function Home() {
                   </LinkButton>
                 </div>
                 <p className="mt-5 max-w-[44ch] text-white/90">
-                  Writing is free. The co-writer needs a key from an AI company, and Gemini and Groq
+                  Writing is free. To get its help, connect a key from an AI company. Gemini and Groq
                   have free ones to begin with.
                 </p>
               </div>

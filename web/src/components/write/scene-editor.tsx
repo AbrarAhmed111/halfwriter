@@ -523,14 +523,14 @@ export function SceneEditor({
         settleText(
           { from: ghost.pos, to: ghost.pos },
           ghost.text.trimEnd(),
-          'Kept the co-writer’s lines',
+          'Kept HalfWriter’s lines',
           ghost.ai,
         )
       } else if (offered?.done) {
         settleText(
           offered,
           offered.text,
-          'Used the co-writer’s version',
+          'Used HalfWriter’s version',
           offered.ai,
           true,
         )

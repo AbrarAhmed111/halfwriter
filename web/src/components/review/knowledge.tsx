@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { ConnectButton } from '@/components/settings/connect-button'
+import { SampleButton } from '@/components/sample/button'
 import { AskReading } from '@/components/story/ask-reading'
 import { Source } from '@/components/story/source'
 import { useRule } from '@/components/story/what-they-know'
@@ -36,7 +37,7 @@ export default function Knowledge({ project }: { project: Project }) {
     <Page title="Check" lead="What people know, against what they can know. It rests on what your AI noted about each scene, so it can be wrong." className="max-w-4xl" tabs={<CheckTabs />}>
       <AskReading project={project} again />
       {!read && !connected && (
-        <Empty title="Connect an AI to look at this" action={<ConnectButton />}>
+        <Empty title="Connect an AI to look at this" action={<><ConnectButton /><SampleButton page="continuity?view=knowledge" /></>}>
           It reads each scene once and notes who was there and who learned what. Then I can compare that with what they say and do.
         </Empty>
       )}

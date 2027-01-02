@@ -64,7 +64,7 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
   return (
     <Page
       title="Edit"
-      lead="Your co-writer reads as an editor. You see every change first, and nothing in your story moves until you accept it."
+      lead="HalfWriter reads as an editor. You see every change first, and nothing in your story moves until you accept it."
       className="max-w-4xl"
     >
       {!chapters.length ? (

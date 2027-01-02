@@ -108,7 +108,7 @@ export default function StylePage() {
           <Caret className="mt-1" />
           <div>
             <p className="text-sm font-semibold text-ink-2">
-              Your co-writer would sound like this
+              HalfWriter would sound like this
             </p>
             <p className="mt-1.5 max-w-[60ch] text-lg" aria-live="polite">
               {sampleFor(style)}
@@ -119,7 +119,7 @@ export default function StylePage() {
 
       <Block
         title="Show it how you write"
-        hint="Paste a paragraph you’re proud of. Your co-writer copies its rhythm, only in this story."
+        hint="Paste a paragraph you’re proud of. HalfWriter copies its rhythm, only in this story."
       >
         <textarea
           rows={5}
@@ -131,7 +131,7 @@ export default function StylePage() {
         />
       </Block>
 
-      <Block title="Rules for your co-writer">
+      <Block title="Rules for HalfWriter">
         <ul>
           {rules.map(r => (
             <Item

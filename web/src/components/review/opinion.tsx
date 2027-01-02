@@ -75,7 +75,7 @@ export default function Opinion({ project }: { project: Project }) {
       on={Boolean(review?.finished)}
       onChange={on => setFinished(project, on)}
       label="This book has its ending"
-      hint="Then your co-writer also says what was left open. Until then, it takes for granted that you’ll get to it."
+      hint="Then HalfWriter also says what was left open. Until then, it takes for granted that you’ll get to it."
     />
   )
 
@@ -101,7 +101,7 @@ export default function Opinion({ project }: { project: Project }) {
       )}
       {!written ? (
         <Empty title="Nothing to read yet" action={<LinkButton look="primary" href={`/projects/${project.id}/write`}>Start writing</LinkButton>}>
-          Once there is something on the page, your co-writer can tell you how it reads.
+          Once there is something on the page, HalfWriter can tell you how it reads.
         </Empty>
       ) : !connected && !review?.at ? (
         <Empty title="Connect an AI to hear what it thinks" action={<ConnectButton />}>
@@ -111,7 +111,7 @@ export default function Opinion({ project }: { project: Project }) {
         !reading && (
           <>
             <Empty title="Have your book read by an editor" action={<Button look="cowriter" onClick={() => void reviewBook(project.id)}>Read my book</Button>}>
-              Your co-writer reads every chapter in order, and tells you what works and what may not. All of your story is sent to the AI you connected.
+              HalfWriter reads every chapter in order, and tells you what works and what may not. All of your story is sent to the AI you connected.
               <span className="tnum mt-3 block text-base text-ink-3">{howMuch}</span>
             </Empty>
             <div className="mx-auto max-w-lg">{finished}</div>
@@ -148,7 +148,7 @@ export default function Opinion({ project }: { project: Project }) {
           ) : open.length ? (
             <p className="mt-8 text-ink-2">Nothing about this.</p>
           ) : (
-            !reading && !unread.length && <Empty title={sorted.length ? 'All sorted' : 'Nothing to say'}>Your co-writer read the whole book {ago(review!.at!)}. It can miss things.</Empty>
+            !reading && !unread.length && <Empty title={sorted.length ? 'All sorted' : 'Nothing to say'}>HalfWriter read the whole book {ago(review!.at!)}. It can miss things.</Empty>
           )}
           {!reading && (Boolean(review?.lost) || moved > 0) && (
             <p className="mt-6 text-sm text-ink-3">

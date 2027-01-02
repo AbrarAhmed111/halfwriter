@@ -1,6 +1,6 @@
 import { notify, notifyOops } from '@/components/ui/toast'
 import { emptyProject } from '@/data'
-import { accountKey, keptIn, onSmall, readSaved, SEEN_KEY, STORAGE_KEY, writeSaved } from '@/utils/storage'
+import { accountKey, keptIn, onSmall, readSaved, SAMPLE, SEEN_KEY, STORAGE_KEY, writeSaved } from '@/utils/storage'
 import type { Project, Talk } from '@/utils/types'
 import { ais } from './aisSlice'
 import { type Box, CHANGED, openBox, type Place, Shut, type Things } from './box'
@@ -186,7 +186,7 @@ export function copies(): { name: string; body: string }[] {
   )
   const said = waiting.flatMap(it =>
     'messages' in it
-      ? [[it.title, ...it.messages.map(m => `${m.from === 'you' ? 'You' : 'Co-writer'}: ${m.text.join('\n')}`)].join('\n\n')]
+      ? [[it.title, ...it.messages.map(m => `${m.from === 'you' ? 'You' : 'HalfWriter'}: ${m.text.join('\n')}`)].join('\n\n')]
       : [],
   )
   if (said.length) files.push({ name: 'Conversations.txt', body: said.join('\n\n\n') })
@@ -480,7 +480,9 @@ export async function strayStories(): Promise<Project[]> {
   }
 }
 const straysIn = (from: Box<Project>) =>
-  Object.values(shelfOf(from.things()).projects).filter(story => !untouchedExample(story))
+  Object.values(shelfOf(from.things()).projects)
+    // The sample is for looking around. It is only worth moving once somebody wrote in it.
+    .filter(story => !untouchedExample(story) && !(story.id === SAMPLE && !story.days))
 
 /** Moves those stories into the account. They leave the browser once the account has them. */
 export async function bringStrays() {

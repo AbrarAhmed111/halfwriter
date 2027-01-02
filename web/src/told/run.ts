@@ -149,7 +149,7 @@ export async function look(at: Where, id: string): Promise<void> {
       let read = toldIn((await ask('told', context)).text, sections)
       // Some models say something else first and forget the rest.
       if (!read.clear) read = toldIn((await ask('told', context)).text, sections)
-      if (!read.clear) throw new WriterError('Your co-writer gave no clear answer. Try again.')
+      if (!read.clear) throw new WriterError('HalfWriter gave no clear answer. Try again.')
       facts = read.facts
       const open = read.asks.filter(a => !known?.some(k => k.answer && k.question === a.question))
       set(at, id, { facts, asks: [...(known ?? []).filter(k => k.answer), ...open] })

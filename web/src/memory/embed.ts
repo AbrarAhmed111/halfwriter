@@ -49,7 +49,7 @@ export async function embed(texts: string[], purpose: 'query' | 'passage', signa
     body: JSON.stringify({ ai, texts, purpose }),
     signal,
   })
-  if (!response.ok) throw new EmbedError('We couldn’t reach HalfWriter’s server.')
+  if (!response.ok) throw new EmbedError('We couldn’t reach our server.')
   const reply: { model: string | null; vectors: number[][]; tokens: number; failures: Failure[] } = await response.json()
   reply.failures.forEach(f => store.dispatch(ais.keyFailed({ ...f, now: Date.now() })))
   if (!reply.model) throw new EmbedError(embedProblem(id, reply.failures), isStuck(reply.failures))

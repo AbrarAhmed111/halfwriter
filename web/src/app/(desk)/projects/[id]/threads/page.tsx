@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { AddClue, ClueLinks } from '@/components/review/clues'
+import { FindQuestions } from '@/components/review/find-questions'
 import { Origins } from '@/components/story/origins'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
@@ -35,18 +36,23 @@ export default function PlotPage() {
     return (
       <StoryPage project={project} tab="plot">
         <Empty
-          title="No open questions yet"
+          title={now ? 'No open questions noted yet' : 'No open questions yet'}
           action={
             <>
-              <LinkButton look="primary" href={`/projects/${project.id}/write`}>
-                Start writing
-              </LinkButton>
+              {now ? (
+                <FindQuestions project={project} />
+              ) : (
+                <LinkButton look="primary" href={`/projects/${project.id}/write`}>
+                  Start writing
+                </LinkButton>
+              )}
               <AddClue project={project} />
             </>
           }
         >
-          Good stories make readers wonder. The questions yours raises will
-          collect here, so you never forget to answer one.
+          {now
+            ? 'Good stories make readers wonder. An AI can read your pages and list what they leave open. All of your story is sent to it.'
+            : 'Good stories make readers wonder. The questions yours raises will collect here, so you never forget to answer one.'}
         </Empty>
       </StoryPage>
     )
@@ -219,7 +225,7 @@ function Question({
             <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
               <div>
                 <p className="font-semibold">Meant to be unclear</p>
-                <p className="text-sm text-ink-2">Your co-writer won’t try to answer it or call it a mistake.</p>
+                <p className="text-sm text-ink-2">HalfWriter won’t try to answer it or call it a mistake.</p>
               </div>
               <Toggle label="Meant to be unclear" on={Boolean(thread.unclear)} onChange={on => app(library.threadUnclear({ project: project.id, id: thread.id, on }))} />
             </div>

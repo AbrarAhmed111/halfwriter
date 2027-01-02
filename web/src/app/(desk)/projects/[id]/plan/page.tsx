@@ -6,20 +6,13 @@ import { Origins } from '@/components/story/origins'
 import { AddLine, Block, Item, Standings } from '@/components/story/parts'
 import { AddPlan, PlanItem } from '@/components/story/plan-item'
 import { StoryPage } from '@/components/story/story-page'
+import { WholeStory } from '@/components/story/whole-story'
 import { LinkButton } from '@/components/ui/button'
 import { today } from '@/memory/notes'
 import { useApp, useProject } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { cn, plansOf, uid } from '@/utils/text'
-import type { Intent, Overview, Plan } from '@/utils/types'
-
-const about: { id: keyof Overview; label: string; hint: string; secret?: boolean }[] = [
-  { id: 'premise', label: 'What is it about?', hint: 'The story in a sentence or two' },
-  { id: 'themes', label: 'What is it really about?', hint: 'Loyalty, grief, what people owe each other' },
-  { id: 'conflicts', label: 'Who wants what, and what is in the way?', hint: 'The main conflicts' },
-  { id: 'direction', label: 'Where is it going?', hint: 'How things build from here' },
-  { id: 'ending', label: 'How does it end?', hint: 'Your co-writer keeps this to itself', secret: true },
-]
+import type { Intent, Plan } from '@/utils/types'
 
 export default function PlanPage() {
   const app = useApp()
@@ -46,35 +39,17 @@ export default function PlanPage() {
       tab="plan"
       actions={
         <LinkButton look="pencil" href={`/projects/${project.id}/talk`}>
-          <MessageCircle className="h-[18px] w-[18px]" /> Talk it through
+          <MessageCircle className="h-[18px] w-[18px]" /> Ask HalfWriter
         </LinkButton>
       }
     >
-      <Block title="The whole story" hint="Your co-writer reads this every time, so you never have to explain it again.">
-        <div className="space-y-5">
-          {about.map(a => (
-            <div key={a.id}>
-              <label className="block">
-                <span className="font-semibold">{a.label}</span>
-                <textarea
-                  rows={2}
-                  className="field mt-1.5 text-md leading-relaxed"
-                  placeholder={a.hint}
-                  value={project.overview?.[a.id] ?? ''}
-                  onChange={e =>
-                    app(library.projectEdited({ ...at, change: { overview: { ...project.overview, [a.id]: e.target.value } } }))
-                  }
-                />
-              </label>
-              <Origins project={project} id={`overview:${a.id}`} className="mt-1.5" />
-            </div>
-          ))}
-        </div>
+      <Block title="The whole story" hint="HalfWriter reads this every time, so you never have to explain it again.">
+        <WholeStory project={project} />
       </Block>
 
       <Block
         title="What’s to come"
-        hint="Your co-writer writes toward these, and never gives one away before its chapter."
+        hint="HalfWriter writes toward these, and never gives one away before its chapter."
       >
         <ul>
           {plans

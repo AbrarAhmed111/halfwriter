@@ -45,7 +45,7 @@ export function Updates({ project }: { project: Project }) {
           <div className="min-w-0 flex-1 basis-64">
             <h2 className="text-lg font-bold tracking-tight">Do your notes still match your story?</h2>
             <p className="mt-1 text-ink-2">
-              {fresh} {fresh === 1 ? 'scene is' : 'scenes are'} new or different since your co-writer last looked. It reads them, and you decide what changes.
+              {fresh} {fresh === 1 ? 'scene is' : 'scenes are'} new or different since HalfWriter last looked. It reads them, and you decide what changes.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">

@@ -4,6 +4,8 @@ import { Brain, ChevronDown, Copy, RotateCcw, Trash2, TriangleAlert } from 'luci
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConnectButton } from '@/components/settings/connect-button'
+import { SampleButton } from '@/components/sample/button'
+import { RecordedTalk } from '@/components/sample/talk'
 import { AskReading } from '@/components/story/ask-reading'
 import { ChapterPick } from '@/components/story/chapter-pick'
 import { Composer } from '@/components/story/composer'
@@ -29,6 +31,7 @@ import { anyConnected } from '@/store/aisSlice'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { living, type Said } from '@/store/livingSlice'
+import { SAMPLE } from '@/utils/storage'
 import { chaptersOf, cn, writtenChapters } from '@/utils/text'
 import type { Basis, Entity, Meeting, Project } from '@/utils/types'
 
@@ -40,6 +43,12 @@ const MODES: Record<Mode, string> = {
   own: 'You decide what they may know, for this talk only.',
 }
 
+/** Their own page, where most talks begin. */
+const backTo = (project: Project, person?: Entity) => ({
+  href: `/projects/${project.id}/bible${person ? `?entry=${person.id}` : ''}`,
+  label: person?.name ?? 'People',
+})
+
 /** A talk with someone from the story. It is only kept when the author asks for that, and never becomes part of the story. */
 export default function MeetPage() {
   const project = useProject()!
@@ -50,14 +59,19 @@ export default function MeetPage() {
   const person = people.find(p => p.id === who) ?? people[0]
   const written = writtenChapters(project) > 0
 
+  // The sample story comes with a talk, for who wants to see one before connecting an AI.
+  if (person && !connected && project.id === SAMPLE) return <RecordedTalk project={project} back={backTo(project, person)} />
   if (!person || !written || !connected)
     return (
-      <Page title="Talk to a character" className="max-w-3xl">
+      <Page title="Talk to a character" back={backTo(project, person)} className="max-w-3xl">
         <Empty
           title={!connected ? 'Connect an AI to talk to your characters' : person ? 'Write a little first' : 'Nobody to talk to yet'}
           action={
             !connected ? (
-              <ConnectButton />
+              <>
+                <ConnectButton />
+                <SampleButton page="meet?who=wren" />
+              </>
             ) : (
               <LinkButton look="primary" href={`/projects/${project.id}/${person ? 'write' : 'bible'}`}>
                 {person ? 'Start writing' : 'Add a person'}
@@ -145,6 +159,7 @@ function Talk({ project, person, people, onWho }: { project: Project; person: En
   return (
     <Page
       title={`Talk to ${name}`}
+      back={backTo(project, person)}
       lead="A rehearsal: nothing here changes your story or your notes."
       className="max-w-3xl"
       dock={

@@ -28,7 +28,7 @@ const jobs: { id: keyof Prefs['models']; name: string }[] = [
 ]
 
 const keptHere =
-  'Your keys are kept in this browser and never saved on our server. They go along only when you ask your co-writer for something. Signing out removes them.'
+  'Your keys are kept in this browser and never saved on our server. They go along only when you ask HalfWriter for something. Signing out removes them.'
 
 export default function SettingsPage() {
   const app = useApp()
@@ -60,8 +60,8 @@ export default function SettingsPage() {
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
 
         <Section
-          title="Your co-writer"
-          lead="Choose the AI that helps you write. HalfWriter is free, so you only pay the AI company, if anything."
+          title="The AI behind HalfWriter"
+          lead="Choose the AI that helps you write. The app is free, so you only pay the AI company, if anything."
         >
           {user && <SaveKeys className="mb-6 rounded-lg bg-desk-soft p-5" />}
           <AiOrder
@@ -80,7 +80,7 @@ export default function SettingsPage() {
                   onUse={() => {
                     const before = prefs.models
                     set({ models: { ...before, writing: id, analysis: id, continuity: id } })
-                    notifyDone(`${a.name} is your co-writer now`, () => set({ models: before }))
+                    notifyDone(`HalfWriter uses ${a.name} now`, () => set({ models: before }))
                   }}
                 />
               )
@@ -107,7 +107,7 @@ export default function SettingsPage() {
             {user && (
               <p>
                 Your keys are encrypted and saved to your account. We decrypt them only when you ask
-                your co-writer for something.
+                HalfWriter for something.
                 {browserKeys(mine).length > 0 && ' Keys you kept in this browser stay only here.'}
               </p>
             )}

@@ -155,8 +155,8 @@ export default function TalkPage() {
         </p>
       )}
       <p className="mb-5 max-w-[60ch] text-md text-ink-2">
-        Talk through where your story is going. Nothing you say here changes it. When you tell something new,
-        you’re asked whether to save it.
+        Talk through where your story is going. These conversations are kept. Nothing you say changes your story, and when
+        you tell something new, you’re asked whether to save it.
       </p>
       {box}
       <Starters ideas={starts} onPick={send} className="mt-4" />

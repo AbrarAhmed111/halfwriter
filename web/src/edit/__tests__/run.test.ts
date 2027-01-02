@@ -243,7 +243,7 @@ it('makes a change the author asked for in the chat, in one go, and names it so'
   expect(sceneOf(5).html).toBe(before)
   accept(id, doc(id).changes.map(c => c.id))
   expect(sceneOf(5).html).not.toBe(before)
-  expect(story().snapshots[0].label).toBe('Change from the chat')
+  expect(story().snapshots[0].label).toBe('Change you asked for')
   expect(reopen(id, doc(id).changes.map(c => c.id))).toBe(true)
   expect(sceneOf(5).html).toBe(before)
 })

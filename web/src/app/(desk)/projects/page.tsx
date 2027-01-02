@@ -4,6 +4,7 @@ import { Ellipsis, Library, Plus, Settings2, Trash2, Upload } from 'lucide-react
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { SaveKeys } from '@/components/settings/save-keys'
+import { SampleButton } from '@/components/sample/button'
 import { DeskBar } from '@/components/shell/desk-bar'
 import { BringStories } from '@/components/story/bring-stories'
 import { Bin } from '@/components/story/bin'
@@ -63,8 +64,8 @@ export default function StoriesPage() {
           <section className="mt-8 grid items-center gap-x-12 gap-y-10 rounded-2xl bg-paper p-6 shadow-sheet sm:p-12 lg:grid-cols-[1fr_26rem]">
             <div>
             <p className="max-w-lg text-lg text-ink-2">
-              You don’t need a plan. Pick what kind of story it is, write one sentence, and your
-              co-writer helps from there.
+              You don’t need a plan. Pick what kind of story it is, write one sentence, and
+              HalfWriter helps from there.
             </p>
             <div className="mt-8 flex flex-wrap gap-2">
               <Button look="primary" size="lg" onClick={() => setCreating(true)}>
@@ -74,6 +75,9 @@ export default function StoriesPage() {
                 Bring in my writing
               </LinkButton>
             </div>
+            <SampleButton look="quiet" className="-ml-3 mt-3">
+              Look around a sample story first
+            </SampleButton>
             </div>
             <Example className="m-0 max-w-none p-0">
               <PageExample />

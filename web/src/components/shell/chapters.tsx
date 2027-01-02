@@ -4,12 +4,17 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  Check,
+  ChevronDown,
+  CircleDashed,
   Ellipsis,
   FilePlus2,
   History,
   Pencil as PencilIcon,
   Plus,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Menu, type MenuItem } from '@/components/ui/overlay'
@@ -18,6 +23,7 @@ import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { goesBothWays, isPast } from '@/store/series'
 import store from '@/store/store'
+import { FOLDED_KEY, readSaved, writeSaved } from '@/utils/storage'
 import { chaptersOf, cn } from '@/utils/text'
 import type { Chapter, Part, Project, Scene } from '@/utils/types'
 import { usePlace } from './nav'
@@ -25,6 +31,18 @@ import { useGo } from './useGo'
 
 type Drag = { type: 'chapter' | 'scene'; id: string }
 type Drop = { id: string; after: boolean }
+
+/** Chapters after which finding one by eye takes a while. */
+const MANY = 8
+
+/** Whether somebody called every scene of it done. */
+export const isDone = (chapter: Chapter) => chapter.scenes.length > 0 && chapter.scenes.every(s => s.status === 'done')
+
+/** Whether a chapter is one the writer looks for, by its name or its number. */
+export const isSought = (chapter: Chapter, no: number, query: string) => {
+  const q = query.trim().toLowerCase().replace(/^chapter (?=\d)/, '')
+  return !q || (/^\d+$/.test(q) && String(no) === q) || chapter.title.toLowerCase().includes(q)
+}
 
 /** Every chapter in order. The open one also lists its scenes when it has several. */
 export function Chapters({ project }: { project: Project }) {
@@ -44,14 +62,43 @@ export function Chapters({ project }: { project: Project }) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const [undone, setUndone] = useState(false)
+  const all = chaptersOf(project)
+  const many = all.length > MANY
+  const filtering = many && (Boolean(query.trim()) || undone)
+  const shows = (c: Chapter) => !filtering || (isSought(c, numbers.get(c.id)!, query) && !(undone && isDone(c)))
+  const found = filtering ? all.filter(shows).length : all.length
+
+  const [folded, setFolded] = useState<string[]>(() => readSaved<Record<string, string[]>>(FOLDED_KEY)?.[project.id] ?? [])
+  const fold = (next: string[]) => {
+    setFolded(next)
+    writeSaved(FOLDED_KEY, { ...readSaved<Record<string, string[]>>(FOLDED_KEY), [project.id]: next })
+  }
 
   // Centre the open scene on arrival, then only nudge it into view as it changes.
   const arrived = useRef(false)
   const openScene = project.current
+  // A scene opened from somewhere else shows itself, also in a part that was folded.
+  const seen = useRef(openScene)
+  const home = project.parts.find(p => p.chapters.some(c => c.id === currentChapter))?.id
   useEffect(() => {
-    list.current
-      ?.querySelector('[data-open=true]')
-      ?.scrollIntoView({ block: arrived.current ? 'nearest' : 'center' })
+    if (seen.current === openScene) return
+    seen.current = openScene
+    if (home && folded.includes(home)) fold(folded.filter(id => id !== home))
+  })
+  useEffect(() => {
+    const box = list.current
+    const row = box?.querySelector('[data-open=true]')
+    if (box && row) {
+      // Only the list moves. Everything around it would come along with scrollIntoView.
+      const at = row.getBoundingClientRect()
+      const view = box.getBoundingClientRect()
+      const middle = at.top - view.top - (view.height - at.height) / 2
+      if (!arrived.current) box.scrollTop += middle
+      else if (at.top < view.top) box.scrollTop -= view.top - at.top
+      else if (at.bottom > view.bottom) box.scrollTop += at.bottom - view.bottom
+    }
     arrived.current = true
   }, [openScene])
 
@@ -175,6 +222,14 @@ export function Chapters({ project }: { project: Project }) {
             },
           ]
         : []),
+      {
+        label: isDone(chapter) ? 'Not done yet' : 'Mark as done',
+        icon: isDone(chapter) ? <CircleDashed /> : <Check />,
+        onSelect: () => {
+          const status = isDone(chapter) ? ('drafting' as const) : ('done' as const)
+          chapter.scenes.forEach(s => app(library.sceneEdited({ ...at, scene: s.id, change: { status } })))
+        },
+      },
       'divider',
       {
         label: 'Remove chapter',
@@ -272,7 +327,7 @@ export function Chapters({ project }: { project: Project }) {
     'opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
 
   return (
-    <div className="mt-6 flex min-h-0 flex-1 flex-col">
+    <div className="mt-6 flex min-h-[17rem] flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between px-3 pb-1 pl-6">
         <h2 className="text-sm font-semibold text-ink-3">Chapters</h2>
         <button
@@ -284,22 +339,79 @@ export function Chapters({ project }: { project: Project }) {
         </button>
       </div>
 
+      {many && (
+        <div className="shrink-0 px-3 pb-2">
+          <div className="relative">
+            <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Escape' || !query) return
+                e.stopPropagation()
+                setQuery('')
+              }}
+              aria-label="Find a chapter"
+              placeholder="Name or number"
+              className="h-9 w-full rounded-[10px] border border-transparent bg-ink/[0.05] pl-9 pr-9 placeholder:text-ink-2 focus:border-pencil focus:outline-none coarse:h-11"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Show every chapter"
+                onClick={() => setQuery('')}
+                className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-ink-3 hover:text-ink coarse:h-10 coarse:w-10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          {all.some(isDone) && (
+            <button
+              type="button"
+              aria-pressed={undone}
+              onClick={() => setUndone(!undone)}
+              className={cn(
+                'mt-1.5 flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-ink/[0.06] hover:text-ink coarse:h-10',
+                undone && 'bg-key-wash text-ink hover:bg-key-wash',
+              )}
+            >
+              <CircleDashed aria-hidden className="h-3.5 w-3.5" /> Only what isn’t done
+            </button>
+          )}
+          <p role="status" className="sr-only">
+            {filtering ? `${found} of ${all.length} chapters shown` : ''}
+          </p>
+        </div>
+      )}
+
       <div
         ref={list}
-        className="fade-ends min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-0.5"
+        className="fade-ends min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-0.5"
       >
-        {project.parts.map((part, p) => (
+        {!found && <p className="px-3 py-2 text-ink-2">No chapter like that.</p>}
+        {project.parts.map((part, p) => {
+          const inside = part.chapters.filter(c => !c.archived && shows(c))
+          if (filtering && !inside.length) return null
+          const shut = !filtering && project.parts.length > 1 && folded.includes(part.id)
+          return (
           <section key={part.id} aria-label={part.title}>
             {project.parts.length > 1 && (
-              <h3
-                className={cn('px-3 pb-1 text-sm text-ink-3', p > 0 && 'pt-4')}
-              >
-                {part.title}
+              <h3 className={cn('pb-0.5', p > 0 && 'pt-3')}>
+                <button
+                  type="button"
+                  aria-expanded={!shut}
+                  disabled={filtering}
+                  onClick={() => fold(shut ? folded.filter(id => id !== part.id) : [...folded, part.id])}
+                  className="flex h-8 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm font-medium text-ink-2 transition-colors enabled:hover:bg-ink/[0.05] enabled:hover:text-ink coarse:h-11"
+                >
+                  <span className="truncate">{part.title}</span>
+                  {shut && <span className="tnum text-ink-3">{inside.length}</span>}
+                  <ChevronDown aria-hidden className={cn('ml-auto h-4 w-4 shrink-0 text-ink-3 transition-transform duration-200', shut && '-rotate-90')} />
+                </button>
               </h3>
             )}
-            {part.chapters
-              .filter(c => !c.archived)
-              .map(chapter => {
+            {!shut && inside.map(chapter => {
                 const active = chapter.id === currentChapter
                 const several = active && chapter.scenes.length > 1
                 const here = active && !several && writing
@@ -361,6 +473,12 @@ export function Chapters({ project }: { project: Project }) {
                               <span className="sr-only">
                                 Something here doesn’t match
                               </span>
+                            </span>
+                          )}
+                          {isDone(chapter) && (
+                            <span title="Done" className="shrink-0 text-good">
+                              <Check aria-hidden className="h-3.5 w-3.5" />
+                              <span className="sr-only">Done</span>
                             </span>
                           )}
                         </button>
@@ -434,7 +552,8 @@ export function Chapters({ project }: { project: Project }) {
                 )
               })}
           </section>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

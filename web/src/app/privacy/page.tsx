@@ -18,7 +18,7 @@ export default function PrivacyPage() {
       </ul>
 
       <h2>What an AI gets to read</h2>
-      <p>Nothing, until you connect one. Then, each time you ask for something, the parts of your story it needs go through our server to the AI you chose: pages, notes, what is planned, and the conversation. “What your co-writer read” on the Memory page shows what was sent.</p>
+      <p>Nothing, until you connect one. Then, each time you ask for something, the parts of your story it needs go through our server to the AI you chose: pages, notes, what is planned, and the conversation. “What HalfWriter read” on the Memory page shows what was sent.</p>
       <ul>
         <li>Checking your story, reviewing it and reading it closely send all of it, or all that changed.</li>
         <li>Some things run by themselves, and only if you turned them on: reading along while you write, chapter summaries, reading each scene for who knows what, and searching by meaning.</li>

@@ -148,7 +148,7 @@ export default function ImportPage() {
       setTrouble(
         error instanceof WriterError
           ? error.message
-          : 'Your co-writer couldn’t finish reading.',
+          : 'HalfWriter couldn’t finish reading.',
       )
     }
     if (signal.aborted) return
@@ -455,7 +455,7 @@ export default function ImportPage() {
                   >
                     <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" />
                     <AiMark made={reader} />
-                    Your co-writer is still reading. You don’t have to wait.
+                    HalfWriter is still reading. You don’t have to wait.
                   </p>
                 )}
                 {reading === 'done' && (

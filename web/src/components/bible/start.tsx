@@ -70,7 +70,7 @@ export function Start({ project, lines }: { project: Project; lines?: ImportLine
             {num(picked.words)} words in {num(picked.parts)} {picked.parts === 1 ? 'section' : 'sections'}
           </p>
           <p className="mt-4 max-w-[60ch]">
-            Your co-writer reads it, compares it with what your story already knows, and shows you every change it
+            HalfWriter reads it, compares it with what your story already knows, and shows you every change it
             suggests. Nothing in your story changes until you approve it.
           </p>
           <div className="mt-6 flex flex-wrap gap-2">

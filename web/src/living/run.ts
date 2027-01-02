@@ -47,7 +47,7 @@ export async function noticeStory(id: string) {
       const now = storyOf(id)
       if (!made || !now || stop.signal.aborted) return
       const answer = readUpdates(made.text, now, batch)
-      if (!answer.clear && !answer.updates.length) throw new WriterError('Your co-writer gave no clear answer. Try again, or pick another AI in Settings.')
+      if (!answer.clear && !answer.updates.length) throw new WriterError('HalfWriter gave no clear answer. Try again, or pick another AI in Settings.')
       found += answer.updates.length
       lost += answer.lost
       // A scene counts as read only when the answer was whole, and by the words that were sent.
@@ -56,7 +56,7 @@ export async function noticeStory(id: string) {
         updates: answer.updates.map(u => ({ ...u, ...(made.ai && { ai: made.ai }) })),
         ...(answer.clear && { stamps: batch.stamps }),
       }))
-      if (!answer.clear) throw new WriterError('Your co-writer stopped before it was done. Look again for the rest.')
+      if (!answer.clear) throw new WriterError('HalfWriter stopped before it was done. Look again for the rest.')
     }
     if (found) notify(`Found ${found} ${found === 1 ? 'thing' : 'things'} your notes could say`)
     else if (lost) notify('Read what is new. Some of what was found couldn’t be shown')

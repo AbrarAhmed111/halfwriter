@@ -89,8 +89,8 @@ export async function checkStory(id: string, { changed = false, only }: { change
       ai = made.ai
       const answer = readAnswer(made.text, story, turn, known, notes)
       // The facts come last, so once there are some, every conflict was written down.
-      if (made.cut && !answer.known.length) throw new WriterError('Your co-writer stopped before it was done. Check again to look for more.')
-      if (!answer.clear) throw new WriterError('Your co-writer gave no clear answer. Try again, or pick another AI in Settings.')
+      if (made.cut && !answer.known.length) throw new WriterError('HalfWriter stopped before it was done. Check again to look for more.')
+      if (!answer.clear) throw new WriterError('HalfWriter gave no clear answer. Try again, or pick another AI in Settings.')
       kept.push(...answer.known)
       lost += answer.lost
     }

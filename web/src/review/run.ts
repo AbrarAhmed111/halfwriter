@@ -104,9 +104,9 @@ export async function reviewBook(id: string, { everything = false } = {}) {
       const read = storyOf(id)
       if (!made || !read) return
       const answer = readAnswer(made.text, read, turn, refs)
-      if (!answer.clear) throw new WriterError('Your co-writer gave no clear answer. Try again, or pick another AI in Settings.')
+      if (!answer.clear) throw new WriterError('HalfWriter gave no clear answer. Try again, or pick another AI in Settings.')
       // Without its last line, there may have been more. This part is read again next time.
-      if (made.cut || !answer.done) throw new WriterError('Your co-writer stopped before it was done. Read again to go on from there.')
+      if (made.cut || !answer.done) throw new WriterError('HalfWriter stopped before it was done. Read again to go on from there.')
       ai = made.ai
       lost += answer.lost
 

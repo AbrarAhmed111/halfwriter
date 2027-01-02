@@ -60,7 +60,7 @@ function says(text: string, more: { cut?: boolean; lose?: boolean; hang?: boolea
     options.onStage?.(ai)
     if ('read' in job) options.onRead?.({ type: 'read', sent: job.read.pieces.map(p => ({ id: p.id, tokens: 1, short: false })), left: [], budget: 1, window: 1 })
     if (text) options.onText(text, ai)
-    if (more.lose) throw new MockWriterError('We couldn’t reach HalfWriter’s server.', true)
+    if (more.lose) throw new MockWriterError('We couldn’t reach our server.', true)
     if (more.hang) await new Promise(done => options.signal.addEventListener('abort', done))
     return options.signal.aborted ? null : { text, cut: Boolean(more.cut), ai }
   })

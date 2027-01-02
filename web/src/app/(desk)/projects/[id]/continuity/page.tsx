@@ -8,12 +8,12 @@ import {
   Square,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { stands } from '@/check/conflicts'
 import { canReadLess, checkStory, isSameProse, stopCheck, touched } from '@/check/run'
-import { CheckTabs, viewOf } from '@/components/review/tabs'
+import { CheckTabs, useCheckView } from '@/components/review/tabs'
 import { ConnectButton } from '@/components/settings/connect-button'
+import { SampleButton } from '@/components/sample/button'
 import { Page } from '@/components/shell/page'
 import { AiMark } from '@/components/ui/ai-mark'
 import { NoteLink } from '@/components/story/note-link'
@@ -59,7 +59,14 @@ function Opening() {
 
 export default function CheckPage() {
   const project = useProject()!
-  const view = viewOf(useSearchParams())
+  const view = useCheckView()
+  // Said in the address, so connecting an AI later doesn't change the page under the writer.
+  useEffect(() => {
+    const url = new URL(location.href)
+    if (url.searchParams.get('view')) return
+    url.searchParams.set('view', view)
+    window.history.replaceState(null, '', url)
+  }, [view])
   useEffect(() => {
     const timer = setTimeout(() => void Promise.all([loadKnowledge(), loadOpinion(), loadRepeats(), loadPace()]).catch(() => {}), 300)
     return () => clearTimeout(timer)
@@ -136,7 +143,7 @@ function Contradictions() {
       title="Check"
       lead={
         issue
-          ? `Your co-writer found ${open.length} ${open.length === 1 ? 'thing that doesn’t' : 'things that don’t'} match. It can be wrong, so you decide what’s right.`
+          ? `HalfWriter found ${open.length} ${open.length === 1 ? 'thing that doesn’t' : 'things that don’t'} match. It can be wrong, so you decide what’s right.`
           : undefined
       }
       className="max-w-4xl"
@@ -206,13 +213,16 @@ function Contradictions() {
             </LinkButton>
           }
         >
-          Once there is something on the page, your co-writer can look for things that don’t match.
+          Once there is something on the page, HalfWriter can look for things that don’t match.
         </Empty>
       ) : !connected ? (
         <Empty
           title="Connect an AI to check your story"
           action={
-            <ConnectButton />
+            <>
+              <ConnectButton />
+              <SampleButton page="continuity" />
+            </>
           }
         >
           It reads your whole story and shows you what can’t both be true.
@@ -231,7 +241,7 @@ function Contradictions() {
         >
           {checked
             ? `Nothing is waiting from the check ${ago(checked.at)}, but the text is different now.${less ? ` ${scenes === 1 ? 'One scene is' : `${scenes} scenes are`} new or changed. Those are held against the pages and notes they may touch, which costs far less than reading everything.` : ''}`
-            : 'Your co-writer reads every chapter and shows you what can’t both be true. All of your story is sent to the AI you connected.'}
+            : 'HalfWriter reads every chapter and shows you what can’t both be true. All of your story is sent to the AI you connected.'}
         </Empty>
       ) : (
         <div className="py-10 text-center">
@@ -244,7 +254,7 @@ function Contradictions() {
               </LinkButton>
             }
           >
-            Your co-writer read the whole story {ago(checked.at)}. It can miss things.
+            HalfWriter read the whole story {ago(checked.at)}. It can miss things.
             {checked.lost
               ? ` It also noticed ${checked.lost} ${checked.lost === 1 ? 'thing' : 'things'} I couldn’t find in your text. Check again to retry.`
               : ''}

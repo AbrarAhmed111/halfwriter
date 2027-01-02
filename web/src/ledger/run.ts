@@ -5,6 +5,7 @@ import { library } from '@/store/librarySlice'
 import { reads } from '@/store/readsSlice'
 import store from '@/store/store'
 import { usableOf } from '@/utils/ais'
+import { SAMPLE } from '@/utils/storage'
 import { chaptersOf, countWords, toPlain } from '@/utils/text'
 import type { Project } from '@/utils/types'
 import { compose, WriterError } from '@/utils/writer'
@@ -33,6 +34,8 @@ export function loadReads(id: string): Promise<void> {
   if (known) return known
   const now = (async () => {
     const all = await (await shelfFor(owner)).all(id)
+    // The sample story comes with its own. What was read here since counts more.
+    if (id === SAMPLE) all.unshift(...(await import('@/sample/story')).sampleReads())
     if (getState().memory.owner === owner) dispatch(reads.fetched({ project: id, reads: Object.fromEntries(all.map(r => [r.scene, r])) }))
   })().finally(() => fetching.delete(key))
   fetching.set(key, now)
@@ -76,7 +79,7 @@ export async function readStory(id: string, signal: AbortSignal, due: (scene: st
         if (!made || signal.aborted || getState().memory.owner !== owner) return
         const answer = readScene(made.text, story, scene, ask)
         // Half a record would pass for the whole one.
-        if (!answer.clear) throw new WriterError(`Your co-writer didn’t finish reading “${found.title}”. We’ll try again later.`)
+        if (!answer.clear) throw new WriterError(`HalfWriter didn’t finish reading “${found.title}”. We’ll try again later.`)
         parts.push(answer.read)
         ai = made.ai
       }

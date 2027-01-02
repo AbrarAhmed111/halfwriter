@@ -280,7 +280,7 @@ function Keys({
       )}
       {!keys.length && ai.keys && (
         <p className="mb-4 text-sm text-ink-2">
-          A key lets HalfWriter use your account with {ai.account}.{' '}
+          A key lets the app use your account with {ai.account}.{' '}
           <a href={ai.keys} target="_blank" rel="noreferrer" className="font-semibold text-pencil hover:underline">
             Get one from {ai.account}
           </a>
@@ -369,7 +369,7 @@ function Models({ ai, access }: { ai: AiInfo; access?: AiAccess }) {
       <Field label="Model">{field('model', ai.model)}</Field>
       <Field label="Backup model">{field('backup', '')}</Field>
       <p className="-mt-1 text-sm text-ink-3 sm:col-span-2">
-        If a key runs out, the next one takes over. When none works, your co-writer tries the backup
+        If a key runs out, the next one takes over. When none works, HalfWriter tries the backup
         model, then the next AI in your list.
       </p>
     </div>
@@ -401,7 +401,7 @@ function LocalAi({
       }}
     >
       <p className="mb-4 text-ink-2">
-        Open {ai.name} on your computer first. This works when HalfWriter runs on the same computer.
+        Open {ai.name} on your computer first. This works when the app runs on the same computer.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Address">

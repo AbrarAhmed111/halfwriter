@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { useRouter } from '@/components/shell/nav'
 import { Cover } from '@/components/story/cover'
 import { genres } from '@/components/story/new-story'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ export function StorySettings({ project, onClose }: { project: Project | null; o
 
 function SettingsForm({ project, onClose }: { project: Project; onClose: () => void }) {
   const app = useApp()
+  const router = useRouter()
   const [title, setTitle] = useState(project.title)
   const [author, setAuthor] = useState(project.author ?? '')
   const [genre, setGenre] = useState(project.genre)
@@ -41,10 +43,7 @@ function SettingsForm({ project, onClose }: { project: Project; onClose: () => v
     else setProblem(true)
   }
 
-  return (
-    <form
-      onSubmit={e => {
-        e.preventDefault()
+  const save = () => {
         onClose()
         const was = {
           title: project.title,
@@ -65,6 +64,13 @@ function SettingsForm({ project, onClose }: { project: Project; onClose: () => v
         notifyDone('Story settings saved', () =>
           app(library.projectEdited({ project: project.id, change: was })),
         )
+  }
+
+  return (
+    <form
+      onSubmit={e => {
+        e.preventDefault()
+        save()
       }}
     >
       <div className="flex items-center gap-5">
@@ -138,6 +144,29 @@ function SettingsForm({ project, onClose }: { project: Project; onClose: () => v
             onChange={e => setTarget(e.target.value)}
           />
         </label>
+      </div>
+
+      <div className="mt-6 border-t border-line pt-4">
+        <p className="font-medium">What HalfWriter goes by</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[
+            ['Style', 'voice'],
+            ['Memory', 'memory'],
+          ].map(([label, page]) => (
+            <Button
+              key={page}
+              size="sm"
+              disabled={opening}
+              onClick={() => {
+                // What was changed here is kept, as leaving would lose it.
+                save()
+                router.push(`/projects/${project.id}/${page}`)
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <div className="mt-7 flex justify-end gap-2">

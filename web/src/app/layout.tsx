@@ -29,7 +29,7 @@ const typewriter = Courier_Prime({
 export const metadata: Metadata = {
   title: { default: 'HalfWriter', template: '%s | HalfWriter' },
   description:
-    'Write your story with an AI co-writer that remembers everything in it. Free and open source.',
+    'Write your story with an AI that remembers everything in it. Free and open source.',
   openGraph: { type: 'website', siteName: 'HalfWriter' },
   twitter: { card: 'summary_large_image' },
 }

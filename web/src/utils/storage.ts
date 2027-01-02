@@ -55,5 +55,14 @@ export const SEEN_KEY = 'halfwriter-account-here'
 /** The last goals a writer was told they met, by story. */
 export const TOLD_KEY = 'halfwriter-goals-told'
 
+/** The sample story, for who wants to look around first. It is an ordinary story with a name of its own. */
+export const SAMPLE = 'sample-story'
+
+/** Parts whose chapters are folded away in the menu, by story. */
+export const FOLDED_KEY = 'halfwriter-folded'
+
+/** Set once a signed-out writer was told that their stories are only in this browser. */
+export const WARNED_KEY = 'halfwriter-only-here-told'
+
 /** Holds a sentence typed on the front page until its story is created. */
 export const FIRST_LINE = 'halfwriter-first-line'

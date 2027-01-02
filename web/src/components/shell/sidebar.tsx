@@ -7,13 +7,16 @@ import {
   CircleCheckBig,
   Download,
   LibraryBig,
+  MessageCircle,
   PanelLeft,
   PenLine,
   Search,
   Settings2,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import { storyPages } from '@/components/story/story-pages'
 import { StorySettings } from '@/components/story/story-settings'
 import { Progress } from '@/components/ui/bits'
 import { Bump, Tick, useLinger } from '@/components/ui/done'
@@ -180,10 +183,16 @@ function Contents({
       label: 'Story',
       slug: 'bible',
       icon: BookOpen,
-      on: ['bible', 'plan', 'talk', 'meet', 'timeline', 'threads', 'voice', 'memory', 'import'],
+      on: ['bible', 'plan', 'meet', 'timeline', 'threads', 'import'],
       count: project.facts.filter(f => f.status === 'proposed').length,
       means: 'new things noticed',
       look: 'bg-pencil-wash text-pencil',
+    },
+    {
+      label: 'HalfWriter',
+      slug: 'talk',
+      icon: MessageCircle,
+      on: ['talk', 'voice', 'memory'],
     },
     {
       label: 'Check',
@@ -195,9 +204,14 @@ function Contents({
       look: 'bg-draft-wash text-draft',
     },
   ]
+  const params = useSearchParams()
+  const entry = here === 'bible' && project.entities.find(e => e.id === params.get('entry'))
+  const inWorld = entry ? entry.kind !== 'character' : params.get('view') === 'world'
+  /** The page of the story that is open. A talk with someone belongs to people. */
+  const open = here === 'bible' ? (inWorld ? 'world' : 'people') : here === 'meet' ? 'people' : storyPages.find(p => p.path === here)?.id
   const today = wordsOn(project, useToday())
   const met = today >= project.dailyGoal
-  const issues = places[2].count
+  const issues = places.find(p => p.slug === 'continuity')!.count
   const cleared = useLinger(Boolean(issues), 2400) && !issues
 
   return (
@@ -266,14 +280,18 @@ function Contents({
         </IconButton>
       </div>
 
-      <nav aria-label="Story" className="space-y-0.5 px-3">
+      {/* On a short screen the pages and the chapters scroll as one, so neither squeezes the other out. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <nav aria-label="Story" className="shrink-0 space-y-0.5 px-3 pt-0.5">
         {places.map(p => {
           const on = p.on.includes(here)
+          const inside = p.slug === 'bible' && on
           return (
+            <div key={p.slug}>
             <Link
-              key={p.slug}
               href={`${base}/${p.slug}`}
-              aria-current={on ? 'page' : undefined}
+              // With its pages listed below, one of those is the page.
+              aria-current={on ? (inside ? 'true' : 'page') : undefined}
               className={cn(
                 'flex h-10 items-center gap-3 rounded px-3 text-md font-semibold text-ink-2 transition-colors hover:bg-ink/[0.05] hover:text-ink coarse:h-11',
                 on && 'bg-paper text-ink shadow-sheet hover:bg-paper',
@@ -297,11 +315,31 @@ function Contents({
                 <Tick className="h-[18px] w-[18px] text-good" />
               )}
             </Link>
+            {inside && (
+              <ul className="my-1 ml-[1.35rem] border-l border-line-strong/70 pl-2.5">
+                {storyPages.map(s => (
+                  <li key={s.id}>
+                    <Link
+                      href={`${base}/${s.path}`}
+                      aria-current={s.id === open ? 'page' : undefined}
+                      className={cn(
+                        'flex h-8 items-center rounded-[10px] px-2.5 font-medium text-ink-2 transition-colors hover:bg-ink/[0.05] hover:text-ink coarse:h-11',
+                        s.id === open && 'bg-ink/[0.07] font-semibold text-ink',
+                      )}
+                    >
+                      {s.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            </div>
           )
         })}
       </nav>
 
       <Chapters project={project} />
+      </div>
 
       <div className="shrink-0 space-y-2 p-3">
         <button

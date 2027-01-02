@@ -39,7 +39,7 @@ function LayerCard({ layer: l, person, open }: { layer: Layer; person: boolean; 
       </div>
       {l.way !== 'after' && (
         <p className="mt-1 text-sm text-ink-3">
-          Your co-writer won’t give away what happens there{l.way === 'both' && ' in chapters set before it'}.
+          HalfWriter won’t give away what happens there{l.way === 'both' && ' in chapters set before it'}.
         </p>
       )}
       {(l.role || l.summary) && (

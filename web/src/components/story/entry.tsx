@@ -420,7 +420,7 @@ export function Entry({
               items={entity.unaware ?? []}
               onChange={unaware => set({ unaware })}
               icon={<Lock className="text-ink-3" />}
-              note={`Your co-writer won’t let ${first} mention these.`}
+              note={`HalfWriter won’t let ${first} mention these.`}
             />
             <FindsOut
               first={first}
@@ -557,7 +557,7 @@ function FindsOut({ first, items, chapter, onChange }: { first: string; items: L
         placeholder="Add something they find out"
         onAdd={text => !items.some(i => i.text === text) && onChange([...items, { text, chapter }])}
       />
-      <p className="mt-4 text-sm text-ink-3">Until that chapter, your co-writer treats it as something {first} doesn’t know.</p>
+      <p className="mt-4 text-sm text-ink-3">Until that chapter, HalfWriter treats it as something {first} doesn’t know.</p>
     </section>
   )
 }

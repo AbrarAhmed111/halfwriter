@@ -12,8 +12,8 @@ test('the chat rewords a chapter when asked, and saves what it is told', async (
   })
   await bring(page, copyOf())
   await page.goto('/projects/harbour/write')
-  const chat = page.getByRole('complementary', { name: 'Chat' })
-  if (!(await chat.isVisible())) await page.getByRole('button', { name: /^chat|co-writer/i }).first().click()
+  const chat = page.getByRole('complementary', { name: 'HalfWriter' })
+  if (!(await chat.isVisible())) await page.getByRole('button', { name: 'HalfWriter', exact: true }).click()
   const box = chat.getByRole('combobox', { name: 'Your question' })
   const say = async (text: string) => {
     await box.fill(text)

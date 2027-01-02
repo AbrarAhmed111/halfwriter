@@ -211,7 +211,7 @@ export default function HistoryPage() {
                 {before
                   ? spans.every(s => s.type === 'same')
                     ? 'No change from the version before.'
-                    : `Compared with ${clock(before.at)}. ${shown.by === 'ai' ? `Blue words came from ${(shown.ai && lookOf(shown.ai)?.name) ?? 'your co-writer'}.` : 'Underlined words are new.'}`
+                    : `Compared with ${clock(before.at)}. ${shown.by === 'ai' ? `Blue words came from ${(shown.ai && lookOf(shown.ai)?.name) ?? 'HalfWriter'}.` : 'Underlined words are new.'}`
                   : 'The first version.'}
               </p>
               <div className="mt-5 whitespace-pre-line text-[1.125rem] leading-[1.75]">
