@@ -11,12 +11,15 @@ export function Editable({
   label,
   className,
   placeholder,
+  autoFocus,
 }: {
   value: string
   onSave: (value: string) => void
   label: string
   className?: string
   placeholder?: string
+  /** For a field that the writer just asked for. */
+  autoFocus?: boolean
 }) {
   const [draft, setDraft] = useState(value)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -31,6 +34,7 @@ export function Editable({
     <textarea
       ref={box}
       rows={1}
+      autoFocus={autoFocus}
       aria-label={label}
       placeholder={placeholder}
       value={draft}

@@ -14,6 +14,7 @@ import { listEdits, parasFor, removeEdit, requestsFor, startEdit } from '@/edit/
 import type { Mode } from '@/edit/types'
 import { anyConnected } from '@/store/aisSlice'
 import { useStore } from '@/store/hooks'
+import { examplesFor } from '@/utils/examples'
 import { ago, chaptersOf, cn, countWords, locate, num } from '@/utils/text'
 import type { Project } from '@/utils/types'
 
@@ -120,7 +121,7 @@ export function Start({ project, scene, only }: { project: Project; scene?: stri
               value={wish}
               maxLength={300}
               onChange={e => setWish(e.target.value)}
-              placeholder="Keep the long sentences in the storm scene"
+              placeholder={examplesFor(project).keep}
               className="mt-2 block h-11 w-full rounded-lg border border-line bg-raised px-3.5 font-normal placeholder:text-ink-3"
             />
           </label>

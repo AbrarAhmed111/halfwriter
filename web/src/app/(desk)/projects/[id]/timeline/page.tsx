@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ConnectButton } from '@/components/settings/connect-button'
 import { SampleButton } from '@/components/sample/button'
 import { AskReading } from '@/components/story/ask-reading'
+import { Moments, type Moment } from '@/components/story/moments'
 import { Source } from '@/components/story/source'
 import { StoryPage } from '@/components/story/story-page'
 import { AiMark } from '@/components/ui/ai-mark'
@@ -34,7 +35,7 @@ export default function TimelinePage() {
   const notes = useMemo(() => inStoryOrder(project.events), [project.events])
   const [picked, setPicked] = useState<'notes' | 'pages' | null>(null)
   const view = picked ?? (notes.length || !pages.length ? 'notes' : 'pages')
-  const everything: (StoryEvent & { scene?: string; quote?: string; when?: string })[] = view === 'notes' ? notes : pages
+  const everything: Moment[] = view === 'notes' ? notes : pages
   /** Only what this person is part of. Empty stands for everyone. */
   const [who, setWho] = useState('')
   const cast = project.entities.filter(x => everything.some(e => e.who.includes(x.id)))
@@ -98,7 +99,7 @@ export default function TimelinePage() {
   const xStory = (i: number) => PAD + (i / Math.max(1, events.length - 1)) * (W - PAD * 2)
   const xTold = (chapter: number) =>
     PAD + ((chapter - 1) / (total - 1)) * (W - PAD * 2)
-  const pick = (id: string) => {
+  const show = (id: string) => {
     setActive(id)
     rows.current[id]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
@@ -145,6 +146,7 @@ export default function TimelinePage() {
         <AskReading project={project} />
       </div>
       {!events.length && <p className="text-ink-2">None in your notes yet.</p>}
+      <Moments project={project} events={events} seasons={seasons} cast={cast} late={late} active={active} onPick={setActive} onShow={show} />
       {compare && events.length > 0 && (
         <figure className="pop-in -mx-5 mb-12 overflow-x-auto px-5 sm:mx-0 sm:px-0">
           <p className="mb-4 max-w-xl text-md text-ink-2">
@@ -232,7 +234,7 @@ export default function TimelinePage() {
                   <g
                     key={e.id}
                     onPointerEnter={() => setActive(e.id)}
-                    onClick={() => pick(e.id)}
+                    onClick={() => show(e.id)}
                     className="cursor-pointer"
                   >
                     <path
@@ -305,7 +307,7 @@ export default function TimelinePage() {
                   onPointerEnter={() => compare && setActive(e.id)}
                   className={cn(
                     'relative flex flex-wrap items-start gap-x-5 gap-y-2 rounded-lg pb-7 pl-9 pr-3 transition-colors',
-                    compare && e.id === active && 'bg-desk-soft',
+                    e.id === active && 'bg-desk-soft',
                   )}
                 >
                   {/* The line runs from one marker to the next, and stops at the last. */}

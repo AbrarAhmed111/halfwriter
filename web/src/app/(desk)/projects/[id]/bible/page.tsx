@@ -1,8 +1,9 @@
 'use client'
 
 import { Plus } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from '@/components/shell/nav'
 import { Connect, standingOf } from '@/components/story/connect'
 import { Entry } from '@/components/story/entry'
@@ -10,13 +11,17 @@ import { Noticed } from '@/components/story/noticed'
 import { PersonCard } from '@/components/story/person-card'
 import { StoryPage } from '@/components/story/story-page'
 import { Updates } from '@/components/story/updates'
-import { Empty } from '@/components/ui/bits'
+import { Empty, Segmented } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/overlay'
 import { useApp, useProject } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
 import { uid, writtenChapters } from '@/utils/text'
+import { tiesOf } from '@/utils/ties'
 import type { Entity, EntityKind } from '@/utils/types'
+
+// Only asked for by those who look at it.
+const TieMap = dynamic(() => import('@/components/story/tie-map').then(m => m.TieMap))
 
 const world: { kind: EntityKind; many: string; one: string }[] = [
   { kind: 'location', many: 'Places', one: 'place' },
@@ -35,6 +40,7 @@ export default function PeopleAndWorldPage() {
 
   const picked = project.entities.find(e => e.id === params.get('entry'))
   const inWorld = params.get('view') === 'world'
+  const ties = useMemo(() => tiesOf(project.entities), [project.entities])
   const open = (id: string) => router.push(`${base}?entry=${id}`)
   const add = (kind: EntityKind, name: string) => {
     const id = uid(kind)
@@ -112,6 +118,8 @@ export default function PeopleAndWorldPage() {
     )
 
   const people = project.entities.filter(e => e.kind === 'character')
+  const map = ties.length > 0 && params.get('view') === 'ties'
+  const tied = new Set(ties.flatMap(t => [t.from.id, t.to.id]))
   return (
     <StoryPage
       project={project}
@@ -133,7 +141,20 @@ export default function PeopleAndWorldPage() {
         </p>
       )}
       <Connect project={connecting ? project : null} onClose={() => setConnecting(false)} />
-      <List list={people} all={project.entities} onOpen={open} talk={writtenChapters(project) > 0 ? id => `/projects/${project.id}/meet?who=${id}` : undefined} />
+      {ties.length > 0 && (
+        <Segmented
+          label="How to show them"
+          className="mb-6 w-max"
+          value={map ? 'ties' : 'people'}
+          onChange={v => router.push(v === 'ties' ? `${base}?view=ties` : base)}
+          options={[{ id: 'people', label: 'Everyone' }, { id: 'ties', label: 'How they’re tied' }]}
+        />
+      )}
+      {map ? (
+        <TieMap ties={ties} alone={people.filter(p => !tied.has(p.id))} onOpen={open} />
+      ) : (
+        <List list={people} all={project.entities} onOpen={open} talk={writtenChapters(project) > 0 ? id => `/projects/${project.id}/meet?who=${id}` : undefined} />
+      )}
       {!people.length && (
         <Empty title="Nobody here yet">
           Just write. When someone new turns up in your story, they’ll show up

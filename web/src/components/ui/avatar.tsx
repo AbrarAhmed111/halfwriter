@@ -7,13 +7,14 @@ import type { Entity } from '@/utils/types'
 
 /** Worked out once for each version of a story's people, however many pictures are on the page. */
 const casts = new WeakMap<Entity[], ReturnType<typeof castHues>>()
-function useHue(name: string) {
+/** The colour each person of the open story has. */
+export function useHues() {
   const id = useParams<{ id?: string }>()?.id
   const entities = useStore(s => (id ? s.library.projects[id]?.entities : undefined))
-  if (!entities) return hueOf(name)
+  if (!entities) return hueOf
   let cast = casts.get(entities)
   if (!cast) casts.set(entities, (cast = castHues(entities)))
-  return cast(name)
+  return cast
 }
 
 const icons = { location: MapPin, item: Gem, faction: Shield, lore: Scroll }
@@ -33,7 +34,7 @@ export function Avatar({
   entity: Pick<Entity, 'kind' | 'name' | 'portrait'>
   size?: keyof typeof sizes
 }) {
-  const hue = useHue(entity.name)
+  const hue = useHues()(entity.name)
   if (entity.portrait)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- it is already small, and kept in the story

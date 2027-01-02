@@ -9,6 +9,7 @@ import { Tick } from '@/components/ui/done'
 import { Dialog } from '@/components/ui/overlay'
 import { useApp } from '@/store/hooks'
 import { library } from '@/store/librarySlice'
+import { examplesFor } from '@/utils/examples'
 import { cn, type Place } from '@/utils/text'
 import type { Project, Scene } from '@/utils/types'
 
@@ -51,7 +52,7 @@ export function SceneDetails({
               className="field"
               list="places"
               value={scene.place}
-              placeholder="An old lighthouse"
+              placeholder={examplesFor(project).place}
               onChange={e => set({ place: e.target.value })}
             />
             <datalist id="places">

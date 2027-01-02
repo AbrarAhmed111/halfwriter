@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, BookOpen, Camera, Check, Ellipsis, ImageOff, Lock, MessageCircle, Trash2, Unlink, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Camera, Check, Ellipsis, ImageOff, Lock, MessageCircle, Plus, Trash2, Unlink, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useRef, useState, type ReactNode } from 'react'
 import { SidebarButton } from '@/components/shell/sidebar'
@@ -264,21 +264,7 @@ export function Entry({
           <>
             {person && (
               <Block title="Who they are inside">
-                <div className="space-y-4">
-                  {inside.map(f => (
-                    <div key={f.id}>
-                      <p className="text-sm font-semibold text-ink-2">{f.label}</p>
-                      <Editable
-                        label={f.label}
-                        placeholder={f.hint}
-                        value={entity[f.id] ?? ''}
-                        onSave={text => set({ [f.id]: text })}
-                        className="text-md"
-                      />
-                    </div>
-                  ))}
-                  <Nature entity={entity} onSave={set} />
-                </div>
+                <Inside entity={entity} onSave={set} />
               </Block>
             )}
             <Block title="Things to remember">
@@ -436,20 +422,50 @@ export function Entry({
   )
 }
 
-/** The rest of what makes someone act like themself. Folded away until there is something in it. */
-function Nature({ entity, onSave }: { entity: Entity; onSave: (change: Partial<Entity>) => void }) {
-  const [open, setOpen] = useState(NATURE.some(n => entity[n.id]))
-  if (!open)
-    return (
-      <Button size="sm" onClick={() => setOpen(true)}>Add fears, values and more</Button>
-    )
-  return NATURE.map(n => (
-    <div key={n.id}>
-      <p className="text-sm font-semibold text-ink-2">{n.label}</p>
-      <Editable label={n.label} placeholder={n.hint} value={entity[n.id] ?? ''} onSave={text => onSave({ [n.id]: text })} className="text-md" />
+/** What is known of someone's inner life. What isn't known yet waits as a button, so no empty questions are in the way. */
+function Inside({ entity, onSave }: { entity: Entity; onSave: (change: Partial<Entity>) => void }) {
+  /** What the writer asked for here. The last one has the cursor. */
+  const [asked, setAsked] = useState<string[]>([])
+  const fields = [...inside, ...NATURE]
+  const shown = fields.filter(f => entity[f.id] || asked.includes(f.id))
+  const waiting = inside.filter(f => !shown.includes(f))
+  const rest = NATURE.filter(f => !shown.includes(f))
+  const add = (ids: string[]) => setAsked(was => [...was, ...ids.slice(1), ids[0]])
+  return (
+    <div className="space-y-4">
+      {shown.map(f => (
+        <div key={f.id}>
+          <p className="text-sm font-semibold text-ink-2">{f.label}</p>
+          <Editable
+            label={f.label}
+            placeholder={f.hint}
+            value={entity[f.id] ?? ''}
+            onSave={text => onSave({ [f.id]: text })}
+            autoFocus={f.id === asked.at(-1)}
+            className="text-md"
+          />
+        </div>
+      ))}
+      {waiting.length + rest.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {waiting.map(f => <Ask key={f.id} onClick={() => add([f.id])}>{f.label}</Ask>)}
+          {rest.length > 0 && <Ask onClick={() => add(rest.map(f => f.id))}>Fears, values and more</Ask>}
+        </div>
+      )}
     </div>
-  ))
+  )
 }
+
+const Ask = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3.5 font-medium text-ink-2 hover:border-ink-3 hover:text-ink coarse:h-11"
+  >
+    <Plus aria-hidden className="h-3.5 w-3.5" />
+    <span className="sr-only">Add</span> {children}
+  </button>
+)
 
 const Block = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="mt-9">

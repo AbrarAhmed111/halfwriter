@@ -25,3 +25,12 @@ export function toldLate(events: { id: string; chapter: number }[]): Set<string>
   }
   return late
 }
+
+/** A line for each person, with the moments they are in. Those in the most come first. */
+export function lanesOf<T extends { id: string }>(events: { who: string[] }[], cast: T[], most: number): { person: T; at: number[] }[] {
+  return cast
+    .map(person => ({ person, at: events.flatMap((e, i) => (e.who.includes(person.id) ? [i] : [])) }))
+    .filter(l => l.at.length)
+    .sort((a, b) => b.at.length - a.at.length)
+    .slice(0, most)
+}

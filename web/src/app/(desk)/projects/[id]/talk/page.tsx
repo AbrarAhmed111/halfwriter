@@ -19,6 +19,7 @@ import { present } from '@/components/write/history'
 import { ask, stop, talkOf } from '@/memory/converse'
 import { useApp, useProject, useStore } from '@/store/hooks'
 import { liveKey, memory } from '@/store/memorySlice'
+import { examplesFor } from '@/utils/examples'
 import { ago, uid } from '@/utils/text'
 import type { Talk } from '@/utils/types'
 
@@ -27,7 +28,6 @@ const starts = [
   'What would make the ending hit harder?',
   'Which characters don’t have a strong enough reason for what they do?',
   'What have I set up and not paid off yet?',
-  'What could go wrong with my plan?',
 ]
 
 const counted = (talk: Talk) => {
@@ -38,6 +38,7 @@ const counted = (talk: Talk) => {
 /** Conversations about where the story goes. They are kept, and searched when they matter again. */
 export default function TalkPage() {
   const project = useProject()!
+  const examples = useMemo(() => examplesFor(project), [project])
   const app = useApp()
   const router = useRouter()
   const params = useSearchParams()
@@ -100,7 +101,7 @@ export default function TalkPage() {
       onStop={() => stop(at)}
       busy={busy}
       label="What’s on your mind?"
-      placeholder={talk ? 'Say more, or ask something else' : 'What if John survives the fire?'}
+      placeholder={talk ? 'Say more, or ask something else' : examples.whatIf}
       box={field}
       rows={talk ? 1 : 2}
       className="rounded-xl"
@@ -159,7 +160,7 @@ export default function TalkPage() {
         you tell something new, you’re asked whether to save it.
       </p>
       {box}
-      <Starters ideas={starts} onPick={send} className="mt-4" />
+      <Starters ideas={[examples.ask ?? 'What could go wrong with my plan?', ...starts]} onPick={send} className="mt-4" />
       {talks.length > 0 && (
         <section className="mt-12">
           <div className="flex flex-wrap items-center justify-between gap-3">

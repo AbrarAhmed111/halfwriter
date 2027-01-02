@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/tip'
 import { notify, notifyDone } from '@/components/ui/toast'
 import { linksOf, newClue, spotFor, withoutSpot, withSpot, type Role } from '@/review/clues'
+import { examplesFor } from '@/utils/examples'
 import { chaptersOf } from '@/utils/text'
 import type { Project, Spot, Thread } from '@/utils/types'
 import { useThread } from './useThread'
@@ -137,7 +138,7 @@ export function AddClue({ project }: { project: Project }) {
     >
       <label className="block text-sm font-semibold">
         What do you plant?
-        <input autoFocus className="field mt-1 block w-full font-normal" value={name} maxLength={80} placeholder="The key in the piano" onChange={e => setName(e.target.value)} />
+        <input autoFocus className="field mt-1 block w-full font-normal" value={name} maxLength={80} placeholder={examplesFor(project).clue} onChange={e => setName(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-3">
         <SceneSelect project={project} label="Planted" value={scene} onChange={id => (setScene(id), setMissed(false))} />
