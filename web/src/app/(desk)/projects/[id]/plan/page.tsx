@@ -75,7 +75,7 @@ export default function PlanPage() {
                 type="button"
                 aria-label={`More about ${i.text}`}
                 onClick={() => open(i)}
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+                className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
               >
                 <ChevronDown className="h-[18px] w-[18px]" />
               </button>

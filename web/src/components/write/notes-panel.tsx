@@ -190,7 +190,7 @@ export function NotesPanel({
             <button
               type="button"
               onClick={onDetails}
-              className="rounded-full px-2.5 py-1 text-sm font-semibold text-ink-2 hover:bg-ink/[0.06] hover:text-ink"
+              className="tap rounded-full px-2.5 py-1 text-sm font-semibold text-ink-2 hover:bg-ink/[0.06] hover:text-ink"
             >
               {people.length || setting ? 'Change' : 'Add'}
             </button>

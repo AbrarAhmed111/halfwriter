@@ -329,12 +329,14 @@ export function AuthShell({
     <div className="grid min-h-dvh grid-rows-[auto_1fr] gap-x-5 bg-desk p-3 sm:p-5 lg:grid-cols-[1.1fr_1fr] lg:grid-rows-1">
       <div className="relative isolate flex h-52 flex-col overflow-clip rounded-2xl bg-wall p-5 text-white sm:p-8 lg:sticky lg:top-5 lg:h-[calc(100dvh-2.5rem)] lg:min-h-[34rem] lg:p-12">
         {/* The logo's ink and pencil, in colours that show on the wall. */}
-        <Link
-          href="/"
-          className="self-start rounded-full [--ink:255_255_255] [--pencil:var(--wall-soft)]"
-        >
-          <Logo />
-        </Link>
+        <header className="self-start">
+          <Link
+            href="/"
+            className="tap block rounded-full [--ink:255_255_255] [--pencil:var(--wall-soft)]"
+          >
+            <Logo />
+          </Link>
+        </header>
         <p
           key={line}
           aria-hidden

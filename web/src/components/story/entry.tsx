@@ -479,7 +479,7 @@ const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => (
     type="button"
     aria-label={`Remove ${label}`}
     onClick={onClick}
-    className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+    className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
   >
     <X className="h-[18px] w-[18px]" />
   </button>

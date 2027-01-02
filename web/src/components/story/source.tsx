@@ -25,7 +25,7 @@ export function Source({
       title={`${at.chapter.title}, ${at.scene.title}`}
       onClick={() => go(scene, text)}
       className={cn(
-        'tnum inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full bg-ink/[0.06] px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-ink/10 hover:text-ink',
+        'tap tnum inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full bg-ink/[0.06] px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-ink/10 hover:text-ink',
         className,
       )}
     >

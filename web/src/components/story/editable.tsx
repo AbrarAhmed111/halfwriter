@@ -88,7 +88,7 @@ export function Chips({
             type="button"
             aria-label={`Remove ${item}`}
             onClick={() => onChange(items.filter(i => i !== item))}
-            className="grid h-6 w-6 place-items-center rounded-full text-ink-3 hover:bg-ink/10 hover:text-ink"
+            className="tap grid h-6 w-6 place-items-center rounded-full text-ink-3 hover:bg-ink/10 hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>

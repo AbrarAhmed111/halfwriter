@@ -20,7 +20,7 @@ export function KnownHere({ project, scene, people }: { project: Project; scene:
             type="button"
             aria-expanded={open === p.id}
             onClick={() => setOpen(open === p.id ? undefined : p.id)}
-            className="flex w-full items-center gap-1.5 rounded py-1 text-left font-semibold text-ink-2 hover:text-ink"
+            className="flex w-full items-center gap-1.5 rounded py-1 text-left font-semibold coarse:py-3 text-ink-2 hover:text-ink"
           >
             <ChevronDown aria-hidden className={cn('h-4 w-4 transition-transform', open !== p.id && '-rotate-90')} /> {shortName(p)}
           </button>

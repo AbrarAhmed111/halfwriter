@@ -97,10 +97,10 @@ export function Switch({
   return (
     <div className="flex items-start justify-between gap-6">
       <label htmlFor={id} className="min-w-0 cursor-pointer">
-        <span className="block font-medium">{label}</span>
-        {hint && <span className="mt-0.5 block text-ink-2">{hint}</span>}
+        <span id={`${id}-name`} className="block font-medium">{label}</span>
+        {hint && <span id={`${id}-hint`} className="mt-0.5 block text-ink-2">{hint}</span>}
       </label>
-      <Toggle id={id} on={on} onChange={onChange} />
+      <Toggle id={id} named={`${id}-name`} described={hint && `${id}-hint`} on={on} onChange={onChange} />
     </div>
   )
 }
@@ -110,11 +110,16 @@ export const Toggle = ({
   onChange,
   id,
   label,
+  named,
+  described,
 }: {
   on: boolean
   onChange: (on: boolean) => void
   id?: string
   label?: string
+  /** The ids of the text beside it that names and explains it. */
+  named?: string
+  described?: string
 }) => (
   <button
     id={id}
@@ -122,9 +127,11 @@ export const Toggle = ({
     role="switch"
     aria-checked={on}
     aria-label={label}
+    aria-labelledby={named}
+    aria-describedby={described}
     onClick={() => onChange(!on)}
     className={cn(
-      'relative h-[26px] w-11 shrink-0 rounded-full transition-colors duration-200',
+      'tap relative h-[26px] w-11 shrink-0 rounded-full transition-colors duration-200',
       on ? 'bg-pencil' : 'bg-line-strong',
     )}
   >

@@ -277,7 +277,7 @@ function Contradictions() {
             type="button"
             aria-expanded={showSorted}
             onClick={() => setShowSorted(s => !s)}
-            className="flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
+            className="tap flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
           >
             Already sorted ({sorted.length})
             <ChevronDown

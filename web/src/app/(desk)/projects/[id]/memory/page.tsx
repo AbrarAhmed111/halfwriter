@@ -157,7 +157,7 @@ function Matters({ project, onOpen }: { project: Project; onOpen: (group: string
           </li>
         ))}
       </ul>
-      <button type="button" onClick={() => onOpen('plot')} className="mt-2 text-sm font-semibold text-ink-2 hover:text-ink">Read all of it</button>
+      <button type="button" onClick={() => onOpen('plot')} className="tap mt-2 text-sm font-semibold text-ink-2 hover:text-ink">Read all of it</button>
     </section>
   )
 }

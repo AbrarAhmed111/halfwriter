@@ -142,7 +142,7 @@ export function Moments({
             {late.has(chosen.id) && 'Readers find out later. '}
             <span className="inline-flex gap-4">
               {scene && <Source project={project} scene={scene} text={chosen.quote} />}
-              <button type="button" onClick={() => onShow(chosen.id)} className="font-semibold text-ink-2 hover:text-ink hover:underline">
+              <button type="button" onClick={() => onShow(chosen.id)} className="tap font-semibold text-ink-2 hover:text-ink hover:underline">
                 Show in the list
               </button>
             </span>

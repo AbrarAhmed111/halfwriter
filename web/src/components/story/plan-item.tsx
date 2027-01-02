@@ -50,8 +50,9 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
 
   return (
     <li ref={row} id={plan.id} className="border-b border-line py-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:flex-nowrap sm:items-start">
+        {/* On a phone the words get the whole width, and the buttons go below. */}
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <Editable
             label="What happens"
             value={plan.text}
@@ -72,7 +73,7 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
           aria-expanded={open}
           aria-label={`More about ${plan.text}`}
           onClick={() => setOpen(o => !o)}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+          className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
         >
           <ChevronDown className={cn('h-[18px] w-[18px] transition-transform', open && 'rotate-180')} />
         </button>
@@ -83,7 +84,7 @@ export function PlanItem({ project, plan, start }: { project: Project; plan: Pla
             app(library.planRemoved({ ...at, id: plan.id }))
             notify('Removed from your plan', () => app(library.planPut({ ...at, plan })))
           }}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+          className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
         >
           <X className="h-[18px] w-[18px]" />
         </button>
@@ -204,7 +205,7 @@ const Pick = ({ on, onClick, children }: { on: boolean; onClick: () => void; chi
     aria-pressed={on}
     onClick={onClick}
     className={cn(
-      'flex h-8 items-center gap-1 rounded-full px-3 text-sm font-semibold transition-colors',
+      'flex h-8 items-center gap-1 rounded-full px-3 text-sm coarse:h-11 coarse:px-4 font-semibold transition-colors',
       on ? 'bg-key text-key-ink' : 'bg-ink/[0.06] text-ink-2 hover:bg-ink/10 hover:text-ink',
     )}
   >

@@ -134,7 +134,7 @@ export default function DownloadPage() {
               type="button"
               aria-expanded={more}
               onClick={() => setMore(m => !m)}
-              className="flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
+              className="tap flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
             >
               More choices
               <ChevronDown className={cn('h-4 w-4 transition-transform', more && 'rotate-180')} />

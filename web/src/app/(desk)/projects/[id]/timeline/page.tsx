@@ -148,7 +148,7 @@ export default function TimelinePage() {
       {!events.length && <p className="text-ink-2">None in your notes yet.</p>}
       <Moments project={project} events={events} seasons={seasons} cast={cast} late={late} active={active} onPick={setActive} onShow={show} />
       {compare && events.length > 0 && (
-        <figure className="pop-in -mx-5 mb-12 overflow-x-auto px-5 sm:mx-0 sm:px-0">
+        <figure tabIndex={0} aria-label="When it happens, beside the chapter that tells it" className="pop-in -mx-5 mb-12 overflow-x-auto px-5 sm:mx-0 sm:px-0">
           <p className="mb-4 max-w-xl text-md text-ink-2">
             Top: when it happens in your story. Bottom: the chapter where
             readers find out. Lines that cross are told out of order.
@@ -375,7 +375,7 @@ function Cause({ project, event, events }: { project: Project; event: StoryEvent
       Because of
       <select
         aria-label={`What led to “${event.title}”`}
-        className="max-w-[16rem] cursor-pointer truncate rounded border border-transparent bg-transparent py-0.5 font-medium text-ink-2 hover:border-line"
+        className="max-w-[16rem] cursor-pointer truncate rounded border border-transparent bg-transparent py-0.5 font-medium text-ink-2 hover:border-line coarse:h-10"
         value={event.because ?? ''}
         onChange={e => app(library.eventBecause({ project: project.id, id: event.id, because: e.target.value || undefined }))}
       >

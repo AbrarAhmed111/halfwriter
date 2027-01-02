@@ -69,7 +69,7 @@ export function TieMap({ ties, alone, onOpen }: {
               className={cn('transition-opacity duration-150', !t.on && 'opacity-10')}
               style={{ color: `hsl(${hue(t.from.name)} 45% var(--tint-ink))` }}
             >
-              <path d={t.d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
+              <path d={t.d} pathLength={1} className="draw" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
               <path d="M-9 -5.5 L1 0 L-9 5.5 Z" transform={t.tip} fill="currentColor" />
             </g>
           ))}
@@ -119,8 +119,8 @@ export function TieMap({ ties, alone, onOpen }: {
         </h2>
         {picked && (
           <span className="flex gap-4 font-semibold">
-            <button type="button" onClick={() => setWho(null)} className="text-ink-2 hover:text-ink hover:underline">Show everyone</button>
-            <button type="button" onClick={() => onOpen(picked.id)} className="text-ink-2 hover:text-ink hover:underline">Open {firstName(picked.name)}</button>
+            <button type="button" onClick={() => setWho(null)} className="tap text-ink-2 hover:text-ink hover:underline">Show everyone</button>
+            <button type="button" onClick={() => onOpen(picked.id)} className="tap text-ink-2 hover:text-ink hover:underline">Open {firstName(picked.name)}</button>
           </span>
         )}
       </div>

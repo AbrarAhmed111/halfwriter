@@ -235,3 +235,37 @@ test('a person shows only what is known, and the rest is one click away', async 
   await page.goto('/projects/harbour/talk')
   await expect(page.getByPlaceholder('What if Mara is wrong about everything?')).toBeVisible()
 })
+
+test('a new story shows its own cover while it is named, and switches say what they do', async ({ page }) => {
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Start a story' }).click()
+  await page.getByRole('button', { name: 'Mystery' }).click()
+  const dialog = page.getByRole('dialog')
+  await page.getByLabel('Name of your story').fill('Nightjar')
+  await expect(dialog.locator('svg text')).toHaveText('Nightjar')
+  const colour = (at: typeof dialog) => at.locator('svg[viewBox="0 0 200 300"] rect').first().getAttribute('fill')
+  const promised = await colour(dialog)
+  await dialog.getByRole('button', { name: 'Start writing' }).click()
+  await expect(editor(page)).toBeVisible()
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  expect(await colour(page.getByRole('main'))).toBe(promised)
+  await page.goto('/settings')
+  await expect(page.getByRole('switch').first()).toBeVisible()
+  for (const one of await page.getByRole('switch').all()) await expect(one).toHaveAccessibleName(/\w/)
+})
+
+test('small buttons are big enough for a finger', async ({ browser }) => {
+  const phone = await browser.newContext({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })
+  const page = await phone.newPage()
+  await page.goto('/projects/sample-story/plan')
+  const remove = page.getByRole('button', { name: /^Remove Wren stops/ })
+  await remove.scrollIntoViewIfNeeded()
+  const { x, y, width, height } = (await remove.boundingBox())!
+  expect(height).toBeLessThan(44)
+  // Just outside what can be seen still counts.
+  const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('button')?.getAttribute('aria-label'), [x + width / 2, y - 4])
+  expect(hit).toMatch(/^Remove Wren stops/)
+  const words = page.getByRole('textbox', { name: 'What happens' })
+  expect((await words.boundingBox())!.width).toBeGreaterThan(300)
+  await phone.close()
+})

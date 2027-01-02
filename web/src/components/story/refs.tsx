@@ -29,7 +29,7 @@ export const Refs = ({ project, ids }: { project: Project; ids?: string[] }) =>
         <Link
           key={id}
           href={`/projects/${project.id}/${at.path}`}
-          className="inline-flex h-7 max-w-[16rem] items-center rounded-full bg-ink/[0.06] px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-ink/10 hover:text-ink"
+          className="tap inline-flex h-7 max-w-[16rem] items-center rounded-full bg-ink/[0.06] px-3 text-sm font-semibold text-ink-2 transition-colors hover:bg-ink/10 hover:text-ink"
         >
           <span className="truncate">{at.name}</span>
         </Link>

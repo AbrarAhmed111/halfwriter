@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from '@/components/shell/nav'
 import { useState } from 'react'
 import { BookPick } from '@/components/story/connect'
+import { Cover } from '@/components/story/cover'
 import { Segmented } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlay'
@@ -27,20 +28,27 @@ export const genres = [
 ]
 const lengths = { short: 7_500, book: 80_000 }
 
+/** The address a story with this name gets, and with it its cover. */
+function idFor(title: string, taken: Record<string, unknown>) {
+  const slug =
+    title
+      .toLowerCase()
+      .replace(/[^\p{L}\d]+/gu, '-')
+      .replace(/^-|-$/g, '') || 'untitled'
+  let id = slug
+  for (let n = 2; taken[id]; n++) id = `${slug}-${n}`
+  return id
+}
+const UNTITLED = 'Untitled story'
+
 /** Starts a story and opens its first page. */
 export function useNewStory() {
   const app = useApp()
   const router = useRouter()
   const projects = useStore(s => s.library.projects)
   return (story: { title: string; genre: string; target: number; firstLine?: string; follows?: Follows }) => {
-    const title = story.title.trim() || 'Untitled story'
-    const slug =
-      title
-        .toLowerCase()
-        .replace(/[^\p{L}\d]+/gu, '-')
-        .replace(/^-|-$/g, '') || 'untitled'
-    let id = slug
-    for (let n = 2; projects[id]; n++) id = `${slug}-${n}`
+    const title = story.title.trim() || UNTITLED
+    const id = idFor(title, projects)
     app(library.projectAdded({ id, title, genre: story.genre, target: story.target, follows: story.follows }))
     if (story.firstLine) {
       const text = story.firstLine
@@ -58,7 +66,9 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
   const create = useNewStory()
   const [genre, setGenre] = useState('')
   const [title, setTitle] = useState('')
-  const books = useStore(s => onShelf(s.library.projects).length)
+  const projects = useStore(s => s.library.projects)
+  const books = onShelf(projects).length
+  const named = title.trim() || UNTITLED
   const [follows, setFollows] = useState<Follows>()
   const [length, setLength] = useState<keyof typeof lengths>('book')
   const close = () => {
@@ -103,15 +113,23 @@ export function NewStory({ open, onClose }: { open: boolean; onClose: () => void
             close()
           }}
         >
-          <input
-            autoFocus
-            aria-label="Name of your story"
-            className="field h-14 text-lg font-semibold"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-            placeholder="Untitled story"
-          />
-          <p className="mt-2 text-sm text-ink-3">No name yet? Leave it empty. You can change it any time.</p>
+          <div className="flex items-center gap-5">
+            {/* The very cover it will have, drawn as the name is typed. */}
+            <div aria-hidden className="w-20 shrink-0 sm:w-28">
+              <Cover project={{ id: idFor(named, projects), title: named }} className="w-full" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <input
+                autoFocus
+                aria-label="Name of your story"
+                className="field h-14 text-lg font-semibold"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder={UNTITLED}
+              />
+              <p className="mt-2 text-sm text-ink-3">No name yet? Leave it empty. You can change it any time.</p>
+            </div>
+          </div>
           <Segmented
             label="How long will it be?"
             className="mt-6"

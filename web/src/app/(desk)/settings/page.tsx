@@ -150,7 +150,7 @@ export default function SettingsPage() {
             type="button"
             aria-expanded={more}
             onClick={() => setMore(m => !m)}
-            className="mt-6 flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
+            className="tap mt-6 flex items-center gap-1.5 rounded-full font-semibold text-ink-2 hover:text-ink"
           >
             Use different AIs for different jobs
             <ChevronDown className={cn('h-4 w-4 transition-transform', more && 'rotate-180')} />

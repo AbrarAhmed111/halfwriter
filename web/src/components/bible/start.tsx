@@ -150,7 +150,7 @@ export function Start({ project, lines }: { project: Project; lines?: ImportLine
                   type="button"
                   aria-label={`Delete ${l.name}`}
                   onClick={() => setRemoving(l)}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+                  className="tap grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
                 >
                   <Trash2 className="h-[18px] w-[18px]" />
                 </button>

@@ -39,7 +39,7 @@ export const Item = ({
       type="button"
       aria-label={`Remove ${label}`}
       onClick={onRemove}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+      className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
     >
       <X className="h-[18px] w-[18px]" />
     </button>
@@ -99,7 +99,7 @@ export const Standings = ({
     aria-label={`How sure are you about: ${label}`}
     value={value}
     onChange={e => onChange(e.target.value as Standing)}
-    className={cn('h-7 shrink-0 cursor-pointer rounded-full border-0 px-2.5 text-xs font-semibold', looks[value][1])}
+    className={cn('h-7 shrink-0 cursor-pointer rounded-full border-0 px-2.5 text-xs font-semibold coarse:h-10 coarse:px-3.5', looks[value][1])}
   >
     {(Object.keys(looks) as Standing[]).map(s => (
       <option key={s} value={s} className="bg-raised text-ink">

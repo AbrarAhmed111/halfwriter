@@ -115,15 +115,15 @@ function Week({ project }: { project: Project }) {
         {num(wordsOn(project, today))} of {num(project.dailyGoal)} words today
       </p>
       <ol className="mt-5 flex h-32 gap-2">
-        {week.map(({ day, words }) => (
+        {week.map(({ day, words }, i) => (
           <li key={day} title={`${num(words)} words`} className="flex flex-1 flex-col items-center justify-end gap-2">
             <span className="sr-only">
               {day === today ? 'Today' : dayName(day, { weekday: 'long' })}: {num(words)} {words === 1 ? 'word' : 'words'}
             </span>
             <span
               aria-hidden
-              className={cn('w-full rounded-[4px]', !words ? 'bg-line-strong' : words >= project.dailyGoal ? 'bg-good' : 'bg-key')}
-              style={{ height: words ? `max(4px, ${(words / top) * 75}%)` : 2 }}
+              className={cn('grow w-full rounded-[4px]', !words ? 'bg-line-strong' : words >= project.dailyGoal ? 'bg-good' : 'bg-key')}
+              style={{ height: words ? `max(4px, ${(words / top) * 75}%)` : 2, animationDelay: `${i * 35}ms` }}
             />
             <span aria-hidden className={cn('text-xs', day === today ? 'font-bold text-ink' : 'text-ink-3')}>
               {day === today ? 'Today' : dayName(day, { weekday: 'short' })}

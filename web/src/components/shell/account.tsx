@@ -184,7 +184,7 @@ export function AccountMenu({ wide }: { wide?: boolean }) {
             <button
               type="button"
               aria-label="Account menu"
-              className="grid rounded-full transition-opacity hover:opacity-85"
+              className="tap grid rounded-full transition-opacity hover:opacity-85"
             >
               <Face initials={person?.initials} picture={picture} />
             </button>

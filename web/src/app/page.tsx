@@ -165,19 +165,19 @@ export default function Home() {
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-9 sm:px-8">
         <Logo />
         <nav aria-label="More" className="flex flex-wrap gap-x-6 gap-y-2 font-medium text-ink-2">
-          <Link href="/projects" className="hover:text-ink">
+          <Link href="/projects" className="tap hover:text-ink">
             Your stories
           </Link>
-          <Link href="/import" className="hover:text-ink">
+          <Link href="/import" className="tap hover:text-ink">
             Bring in your writing
           </Link>
-          <Link href={CODE} className="hover:text-ink">
+          <Link href={CODE} className="tap hover:text-ink">
             The code on GitHub
           </Link>
-          <Link href="/privacy" className="hover:text-ink">
+          <Link href="/privacy" className="tap hover:text-ink">
             Privacy
           </Link>
-          <Link href="/terms" className="hover:text-ink">
+          <Link href="/terms" className="tap hover:text-ink">
             Terms
           </Link>
         </nav>

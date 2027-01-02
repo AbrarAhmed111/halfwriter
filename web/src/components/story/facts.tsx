@@ -138,7 +138,7 @@ function Row({ project, fact }: { project: Project; fact: Fact }) {
           <button
             type="button"
             aria-label="Options"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+            className="tap grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
           >
             <Ellipsis className="h-[18px] w-[18px]" />
           </button>

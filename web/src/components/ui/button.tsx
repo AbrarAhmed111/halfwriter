@@ -20,7 +20,7 @@ const button = cva(
         danger: 'border border-proof-line bg-raised text-proof hover:bg-proof-wash',
       },
       size: {
-        sm: 'h-8 px-3.5 text-sm',
+        sm: 'tap h-8 px-3.5 text-sm',
         md: 'h-10 px-4 text-base',
         lg: 'h-12 px-6 text-md',
       },
